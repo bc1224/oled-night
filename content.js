@@ -2,7 +2,7 @@
   "use strict";
   const chrome = globalThis.browser || globalThis.chrome;
 
-  const VERSION = "0.6.103";
+  const VERSION = "0.6.104";
   const Settings = globalThis.OledNightSettings;
   const DEFAULTS = Settings.DEFAULTS;
   const MEDIA_SELECTOR = "img, picture, video, canvas, svg, iframe, object, embed, shreddit-player, shreddit-async-loader, shreddit-media-lightbox, zoomable-img";
@@ -2835,6 +2835,8 @@
           if (!backdrop.image && colorsApi().luminance(backdrop.color) > 0.65) found["faded-icon"] = "1";
         }
         imageDecisions.push([img, found]);
+        const picture = img.parentElement?.localName === "picture" ? img.parentElement : null;
+        if (picture && DARKENING_BLENDS.test(ctx.style(picture).mixBlendMode)) imageDecisions.push([picture, { blend: "normal" }]);
         if (rect.width >= 12 && rect.height >= (rect.width >= 64 ? 8 : 12) && rect.width <= 420 && rect.height <= 160) logoCandidates.push(img);
         else logoSeen.set(img, img.complete ? img.currentSrc || img.src : "");
       }

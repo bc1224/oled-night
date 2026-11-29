@@ -522,12 +522,16 @@ try {
   await page.go(site("127.0.0.1", "shop.html"), 1800);
   check("multiply-blended product photos stay visible", (await css("product", "mixBlendMode")) === "normal" && (await css("promo", "mixBlendMode")) === "normal");
   check("picture product photos stay visible", (await css("pictureProduct", "mixBlendMode")) === "normal" && await page.eval("document.getElementById('pictureProduct').hasAttribute('data-oled-night')"));
+  check("darken-blended picture wrapper keeps its product photo visible", (await css("blendPicture", "mixBlendMode")) === "normal");
   check('image matte preserves product photo', (await css('groceryMatte','backgroundColor')) === 'rgb(248, 247, 245)' && (await css('groceryMatte','mixBlendMode')) === 'darken' && await page.eval("document.getElementById('groceryPhoto').naturalWidth > 0"));
   await page.eval("const tile = document.querySelector('.tile:has(picture)').cloneNode(true); tile.querySelector('img').id = 'latePictureProduct'; document.body.append(tile)"); await sleep(100);
   check("late picture product photos stay visible", (await css("latePictureProduct", "mixBlendMode")) === "normal");
   check("dark transparent logo is flipped light", (await page.eval("document.getElementById('logo').hasAttribute('data-oled-night-logo')")) && /invert/.test(await css("logo", "filter")));
   check("colored logo and photos are left alone", (await css("colorLogo", "filter")) === "none" && (await css("photo", "filter")) === "none");
   check("dark square app icon keeps its original colors", (await css("darkAppIcon", "filter")) === "none" && !(await page.eval("document.getElementById('darkAppIcon').hasAttribute('data-oled-night-logo')")));
+  await setSettings({globalEnabled:false}); await sleep(300);
+  check("off restores darken blend on picture wrapper", (await css("blendPicture", "mixBlendMode")) === "darken");
+  await resetSettings();
 
   // Icons drawn through masks, text-clipped backgrounds, and charts that add shapes later.
   await page.go(site("127.0.0.1", "ink.html"), 2600);
