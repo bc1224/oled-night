@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.104
+
+- Product photos on stores that darken-blend the photo wrapper (for example REI) no longer render almost black.
+- Toggle switches built from a hidden checkbox (common on store checkout pages) keep a visible knob on dark pages.
+
 ## 0.6.103
 
 - Short tagline images under a site logo (for example an 11px slogan strip) are readable on dark pages.

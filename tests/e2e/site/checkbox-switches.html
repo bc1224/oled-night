@@ -1,0 +1,21 @@
+<!doctype html><meta charset="utf-8"><title>Checkbox switches</title>
+<style>
+body{background:#fff;color:#222;font:16px system-ui;margin:24px}
+.card{background:#f4f4f6;border-radius:8px;padding:16px;margin-bottom:12px;max-width:420px}
+.switch{position:relative;display:inline-block;width:44px;height:24px;vertical-align:middle}
+.switch input{opacity:0;width:0;height:0}
+.slider{position:absolute;cursor:pointer;inset:0;background:#ccc;border-radius:24px;transition:.2s}
+.slider::before{position:absolute;content:"";height:18px;width:18px;left:3px;bottom:3px;background:#fff;border-radius:50%;transition:.2s}
+input:checked+.slider{background:#2196f3}
+input:checked+.slider::before{transform:translateX(20px)}
+.knob-span{position:absolute;inset:0;background:#d6d6d6;border-radius:24px}
+.knob-span .knob{position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff}
+input:checked~.knob-span .knob{transform:translateX(20px)}
+.appearance{appearance:none;-webkit-appearance:none;position:relative;width:44px;height:24px;border-radius:24px;background:#c8c8c8;margin:0;vertical-align:middle}
+.appearance::before{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff}
+.appearance:checked{background:#2196f3}
+.appearance:checked::before{transform:translateX(20px)}
+</style>
+<div class="card"><label class="switch"><input id="sliderInput" type="checkbox"><span id="slider" class="slider"></span></label> Free shipping for a year</div>
+<div class="card"><label class="switch"><input id="knobInput" type="checkbox"><span class="knob-span"><span id="knob" class="knob"></span></span></label> Delivery protection</div>
+<div class="card"><input id="appearanceSwitch" class="appearance" type="checkbox" role="switch"> Email updates</div>
