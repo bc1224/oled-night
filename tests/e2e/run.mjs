@@ -533,6 +533,23 @@ try {
   check("off restores darken blend on picture wrapper", (await css("blendPicture", "mixBlendMode")) === "darken");
   await resetSettings();
 
+  await page.go(site("127.0.0.1", "checkbox-switches.html"), 1200);
+  const knobRatios = () => page.eval(`(() => {
+    const luminance = color => { const [r, g, b] = color.match(/[0-9.]+/g).map(Number).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
+    const bg = (el, pseudo) => luminance(getComputedStyle(el, pseudo).backgroundColor);
+    const ratio = (a, b) => Math.round((Math.max(a, b) + .05) / (Math.min(a, b) + .05) * 100) / 100;
+    const slider = document.getElementById("slider"), knob = document.getElementById("knob"), appearance = document.getElementById("appearanceSwitch");
+    return [ratio(bg(slider), bg(slider, "::before")), ratio(bg(knob.parentElement), bg(knob)), ratio(bg(appearance), bg(appearance, "::before"))];
+  })()`);
+  const uncheckedRatios = await knobRatios();
+  check("checkbox switches: unchecked knob stands out from its track", uncheckedRatios.every(ratio => ratio >= 3), JSON.stringify(uncheckedRatios));
+  await page.eval("for (const input of document.querySelectorAll('input')) input.click()"); await sleep(400);
+  const checkedRatios = await knobRatios();
+  check("checkbox switches: checked knob stands out from its track", checkedRatios.every(ratio => ratio >= 3), JSON.stringify(checkedRatios));
+  await setSettings({globalEnabled:false}); await sleep(300);
+  check("checkbox switches: off restores authored knobs", (await css("slider", "backgroundColor", "::before")) === "rgb(255, 255, 255)" && (await css("knob", "backgroundColor")) === "rgb(255, 255, 255)");
+  await resetSettings();
+
   // Icons drawn through masks, text-clipped backgrounds, and charts that add shapes later.
   await page.go(site("127.0.0.1", "ink.html"), 2600);
   check("masked icons turn light, not invisible", lum(await css("maskIcon", "backgroundColor")) > 0.5);

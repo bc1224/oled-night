@@ -803,6 +803,7 @@
   function isDataFill(element, computed, ctx, pseudo = false) {
     if (computed.backgroundImage !== "none" || paintsInk(computed, pseudo ? undefined : element)) return false;
     if (!pseudo && (element.childElementCount || element.textContent.trim())) return false;
+    if (!pseudo && element.matches("input, select, textarea")) return false;
     const paint = colorsApi().parseColor(computed.backgroundColor);
     if (!paint || paint.a < .08) return false;
     const track = pseudo ? element : element.parentElement;
@@ -864,13 +865,23 @@
   // A switch's moving knob is state ink, not a second panel to crush to
   // black. Bound this to compact, empty, rounded children or generated knobs
   // of semantic switches; generated knobs otherwise follow surface mapping.
+  function checkboxSwitchTrack(control, ctx) {
+    if (!control) return false;
+    const checkbox = control.matches('input[type="checkbox"]') ? control :
+      control.parentElement?.querySelector(':scope > input[type="checkbox"]');
+    if (!checkbox || checkbox.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_PRECEDING) return false;
+    const track = ctx.style(control), w = parseFloat(track.width), h = parseFloat(track.height);
+    return h >= 12 && h <= 40 && w >= h * 1.4 && w <= 96 && parseFloat(track.borderTopLeftRadius) >= h / 3;
+  }
+
   function switchThumb(element, computed, ctx, pseudo = false) {
     if (ctx.mode === "crush" && !ctx.recolorLightRegions) return null;
     if (!pseudo && element.childElementCount) return null;
     const control = pseudo ? element : element.parentElement;
     const role = control?.getAttribute("role");
     if (role !== "switch" &&
-        !(control?.localName === "button" && (!pseudo || !role) && control.hasAttribute("aria-checked"))) return null;
+        !(control?.localName === "button" && (!pseudo || !role) && control.hasAttribute("aria-checked")) &&
+        !checkboxSwitchTrack(control, ctx)) return null;
     if ((!pseudo && element.textContent.trim()) || computed.backgroundImage !== "none" ||
         (pseudo && computed.content !== '""' && computed.content !== "''")) return null;
     const w = parseFloat(computed.width), h = parseFloat(computed.height);
