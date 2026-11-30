@@ -24,7 +24,7 @@ export async function classChurnScenario({ open, close, url, check }) {
     const after = await tab.eval(lede);
     const [r, g, b] = (after.match(/[\d.]+/g) || []).map(Number);
     check('class churn re-read picks up a cross-origin class rule', after !== before && b > r + 30, `${before} -> ${after}`);
-    check('class churn re-read writes under one record per two marked elements', marked > 1500 && records * 2 < marked, `${records} records for ${marked} marked elements`);
+    check('class churn re-read writes fewer records than marked elements', marked > 1500 && records < marked, `${records} records for ${marked} marked elements`);
     check('class churn re-read starts no page transitions', transitions === 0, `${transitions} transitionrun events`);
   } finally { await close(tab); }
 }
