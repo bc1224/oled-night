@@ -119,3 +119,17 @@ An optional `BENCH_PROFILE=1` run captures `dist/benchmark-rows.cpuprofile` for 
 | rows.html | load event | 35 ms | 747 ms (samples 780, 747, 42) |
 
 Browser CPU was noisy in this run (light.html plain samples 49, 1,017 and 42 ms), so renderer task time is the steadier comparison. Dark Reader was not rerun. The README "Performance" section quotes this table.
+
+## 0.6.105: pages with a session recorder (November 30, 2026)
+
+A public review reported high CPU on g1.globo.com. The page runs Microsoft Clarity, which scans the whole document for every attribute change. Ad scripts on g1 keep changing classes on `<html>`, so OLED Night re-read the page in idle chunks and each chunk switched a measure attribute on and off for every marked element. 0.6.105 switches whole subtrees with one attribute instead.
+
+Main-thread busy time in the first 60 s of g1, headless Chrome 156, Windows 11, live page:
+
+| Build | Runs | Busy time |
+|---|---|---|
+| OLED Night 0.6.104 | 3 | 35.4, 47.4, 40.8 s |
+| OLED Night 0.6.105 (released package) | 2 | 26.4, 23.8 s |
+| Extension off | 3 | about 8 to 10 s |
+
+With 0.6.105 the page goes quiet after about 30 s instead of 50 to 90 s. This is a partial fix: g1 is still about 15 s busier in its first minute than with the extension off. Firefox timing was not measured. Wikipedia (no session recorder) showed no change.
