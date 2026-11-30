@@ -551,6 +551,29 @@ try {
   check("checkbox switches: off restores authored knobs", (await css("slider", "backgroundColor", "::before")) === "rgb(255, 255, 255)" && (await css("knob", "backgroundColor")) === "rgb(255, 255, 255)");
   await resetSettings();
 
+  await page.go(site("127.0.0.1", "progress-tracker.html"), 1200);
+  const trackerRatios = await page.eval(`(() => {
+    const luminance = color => { const [r, g, b] = color.match(/[0-9.]+/g).map(Number).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
+    const bg = id => luminance(getComputedStyle(document.getElementById(id)).backgroundColor);
+    const ratio = (a, b) => Math.round((Math.max(a, b) + .05) / (Math.min(a, b) + .05) * 100) / 100;
+    const card = luminance(getComputedStyle(document.querySelector(".card")).backgroundColor);
+    return { fill: ratio(bg("doneFill"), card), partFill: ratio(bg("partFill"), bg("partTrack")), track: ratio(bg("emptyTrack"), card) };
+  })()`);
+  check("progress tracker: thick fill on a thin track stands out from the card", trackerRatios.fill >= 3 && trackerRatios.partFill >= 1.5, JSON.stringify(trackerRatios));
+  check("progress tracker: the unfinished track stays visible on the card", trackerRatios.track >= 1.8, JSON.stringify(trackerRatios));
+  await setSettings({globalEnabled:false}); await sleep(300);
+  check("progress tracker: off restores authored bar colors", (await css("doneFill", "backgroundColor")) === "rgb(0, 61, 50)" && (await css("emptyTrack", "backgroundColor")) === "rgb(151, 148, 149)");
+  await resetSettings();
+
+  await page.go(site("127.0.0.1", "slotted-badge.html"), 1500);
+  const badgeRatio = await page.eval(`(() => {
+    const luminance = color => { const [r, g, b] = color.match(/[0-9.]+/g).map(Number).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
+    const ink = luminance(getComputedStyle(document.getElementById("price")).color);
+    const pill = luminance(getComputedStyle(document.querySelector("price-pill").shadowRoot.querySelector(".pill")).backgroundColor);
+    return Math.round((Math.max(ink, pill) + .05) / (Math.min(ink, pill) + .05) * 100) / 100;
+  })()`);
+  check("slotted price text over a photo reads against its darkened shadow pill", badgeRatio >= 4.5, String(badgeRatio));
+
   // Icons drawn through masks, text-clipped backgrounds, and charts that add shapes later.
   await page.go(site("127.0.0.1", "ink.html"), 2600);
   check("masked icons turn light, not invisible", lum(await css("maskIcon", "backgroundColor")) > 0.5);
@@ -764,6 +787,8 @@ try {
     check(`masks${variant}: a gradient-masked button maps its surface with its label`, ratio(ctaBg, ctaInk) >= 4.5, `${ctaInk} on ${ctaBg}`);
     check(`masks${variant}: a fade-masked row maps its surface with its text`, ratio(fadeBg, fadeInk) >= 4.5, `${fadeInk} on ${fadeBg}`);
     if (!variant) check("masks: a shaped url() mask still paints its background as ink", lum(iconInk) > 0.5, iconInk);
+    if (!variant) check("masks: an empty loading skeleton behind an opaque gradient mask is darkened, not kept as light ink", lum(await css("skeleton", "backgroundColor")) < .05, await css("skeleton", "backgroundColor"));
+    if (!variant) check("masks: a spinner ring cut by a transparent gradient mask still paints its background as ink", lum(await css("ring", "backgroundColor")) > .5, await css("ring", "backgroundColor"));
   }
   // Email "bulletproof" buttons use a thick same-color border as padding.
   await page.go(site("127.0.0.1", "email-button.html"));

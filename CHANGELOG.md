@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.106
+
+- Thin progress bars, such as Amazon's package tracker, show the filled part and the remaining track clearly on dark pages.
+- Text placed inside a component's pill or badge (for example Etsy prices over product photos) takes light ink that matches the darkened pill.
+- Gray loading placeholders on store pages (for example Costco) turn dark instead of flashing light gray.
+
 ## 0.6.105
 
 - Pages that keep changing classes on the whole page while session recorders run (for example the g1 news site) settle sooner after loading.
