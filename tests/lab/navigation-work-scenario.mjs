@@ -38,17 +38,20 @@ export async function initialSheetLoadScenario(){
   checks.push({coverage:'text',name:'opaque stylesheet CSSOM disable and restore still repaint text',ok:disabled===gray&&restored===red,detail:JSON.stringify({disabled,restored,gray,red})});
   // Change the sheet after the first idle chunks have painted but before
   // they reach the last row. Earlier text needs a revisit, the last row does not.
-  const measured = {attributes:true, attributeFilter:['data-oled-night-measure-self'], attributeOldValue:true};
+  const measured = {attributes:true, subtree:true, attributeFilter:['data-oled-night-measure', 'data-oled-night-measure-self'], attributeOldValue:true};
+  const reads = (records, node) => records.filter(r => r.oldValue === null && (r.attributeName === 'data-oled-night-measure' ? r.target.contains(node) : r.target === node)).length;
+  const middle = document.querySelector('#article .row:nth-child(40) > span'), last = document.querySelector('#article .row:last-child > span');
   let changedMidScan = false, tailReads = 0;
-  const midScan = new MutationObserver(() => {
+  const midScan = new MutationObserver(records => {
+    if (!reads(records, middle)) return;
     midScan.disconnect();
     changedMidScan = ink() === gray;
     foreign.sheet.disabled = false;
     foreign.dispatchEvent(new Event('load'));
   });
-  const tail = new MutationObserver(records => { tailReads += records.filter(r => r.oldValue === null).length; });
-  midScan.observe(document.querySelector('#article .row:nth-child(40) > span'), measured);
-  tail.observe(document.querySelector('#article .row:last-child > span'), measured);
+  const tail = new MutationObserver(records => { tailReads += reads(records, last); });
+  midScan.observe(document, measured);
+  tail.observe(document, measured);
   try {
     foreign.sheet.disabled = true;
     foreign.dispatchEvent(new Event('load'));
