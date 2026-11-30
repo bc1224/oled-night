@@ -2,7 +2,7 @@
   "use strict";
   const chrome = globalThis.browser || globalThis.chrome;
 
-  const VERSION = "0.6.105";
+  const VERSION = "0.6.106";
   const Settings = globalThis.OledNightSettings;
   const DEFAULTS = Settings.DEFAULTS;
   const MEDIA_SELECTOR = "img, picture, video, canvas, svg, iframe, object, embed, shreddit-player, shreddit-async-loader, shreddit-media-lightbox, zoomable-img";
@@ -613,7 +613,7 @@
   function backdropOf(element, ctx) {
     const chain = [];
     let result = { color: ctx.pageColor, mapped: "#000000" };
-    for (let node = element; node; node = parentAcrossShadow(node)) {
+    for (let node = element; node; node = node.assignedSlot || parentAcrossShadow(node)) {
       // <html>/<body> are painted black by our root rule; use their original color.
       if (node === document.documentElement || node === document.body) break;
       if (ctx.backdrop.has(node)) { result = ctx.backdrop.get(node); break; }
@@ -678,9 +678,15 @@
     if (/text/.test(computed.webkitBackgroundClip || computed.backgroundClip || "")) return true;
     const mask = computed.maskImage || computed.webkitMaskImage;
     if (!mask || mask === "none") return false;
+    if (opaqueGradientMask(mask)) return false;
     if (element && !/url\(|image-set\(|element\(/i.test(mask) &&
         (element.childElementCount || element.textContent.trim())) return false;
     return true;
+  }
+
+  function opaqueGradientMask(mask) {
+    if (/url\(|image-set\(|element\(|transparent|\//i.test(mask)) return false;
+    return [...mask.matchAll(/rgba\(([^)]*)\)/gi)].every(match => parseFloat(match[1].split(",")[3]) >= 1);
   }
 
   const surfaceMappings = new Map();
@@ -816,9 +822,22 @@
     if (!base || base.a < .5) return false;
     const w = parseFloat(computed.width), h = parseFloat(computed.height);
     const tw = parseFloat(trackStyle.width), th = parseFloat(trackStyle.height);
-    const horizontal = h > 0 && h <= 24 && tw >= Math.max(24,3*h) && Math.abs(h-th) <= 1 && w >= 0 && w <= tw+1;
-    const vertical = w > 0 && w <= 24 && th >= Math.max(24,3*w) && Math.abs(w-tw) <= 1 && h >= 0 && h <= th+1;
+    const sharesAxis = (fill, track) => fill >= track - 1 && fill <= Math.max(track + 1, Math.min(3 * track, 12));
+    const horizontal = h > 0 && h <= 24 && tw >= Math.max(24,3*h) && sharesAxis(h, th) && w >= 0 && w <= tw+1;
+    const vertical = w > 0 && w <= 24 && th >= Math.max(24,3*w) && sharesAxis(w, tw) && h >= 0 && h <= th+1;
     return horizontal || vertical;
+  }
+
+  function isThinDataTrack(element, computed, ctx) {
+    const count = element.childElementCount;
+    if (count < 1 || count > 2 || computed.backgroundImage !== "none") return false;
+    const w = parseFloat(computed.width), h = parseFloat(computed.height);
+    const thickness = Math.min(w, h), length = Math.max(w, h);
+    if (!(thickness > 0 && thickness <= 6 && length >= Math.max(24, 6 * thickness))) return false;
+    const colors = colorsApi(), paint = colors.parseColor(computed.backgroundColor);
+    if (!paint || paint.a < .5 || colors.chroma(paint) >= .15) return false;
+    if (paintsInk(computed, element) || element.textContent.trim()) return false;
+    return [...element.children].some(child => isDataFill(child, ctx.style(child), ctx));
   }
 
   // A design system can put role="radio"/"checkbox" on the whole option card
@@ -1141,6 +1160,8 @@
     if ((mode === "oled" || mode === "soft") && isDataFill(element, computed, ctx)) {
       found.bg = colors.mapDataPaint(colors.parseColor(computed.backgroundColor));
       found.data = "1";
+    } else if ((mode === "oled" || mode === "soft") && isThinDataTrack(element, computed, ctx)) {
+      found.bg = "rgb(88 88 96)";
     }
     if ((mode === "oled" || mode === "soft") && isControlStroke(element, computed, ctx)) {
       // currentColor can already inherit our light foreground during a

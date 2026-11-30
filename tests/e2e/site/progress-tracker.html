@@ -1,0 +1,23 @@
+<!doctype html><meta charset="utf-8"><title>Package progress tracker</title>
+<style>
+body{background:#fff;color:#0f1111;font:14px system-ui;margin:24px}
+.card{background:#fff;border:1px solid #d5d9d9;border-radius:8px;padding:16px;max-width:760px}
+.milestones{display:flex}
+.milestone{flex:1;display:flex;align-items:center;height:20px}
+.marker{width:16px;height:16px;border-radius:50%;border:2px solid #979495;background:#fff;flex:none}
+.marker.active{border-color:#003d32}
+.bar{position:relative;flex:1;height:3px;background:#979495}
+.bar-progress{position:absolute;left:0;top:0;height:8px;transform:translateY(-4px);background:#003d32}
+.labels{display:flex;margin-top:12px}.labels div{flex:1}
+</style>
+<div class="card">
+  <h2>Shipped</h2>
+  <div class="milestones">
+    <div class="milestone"><div class="marker active"></div><div class="bar"><div id="doneFill" class="bar-progress" style="width:100%"></div></div></div>
+    <div class="milestone"><div class="marker active"></div><div id="partTrack" class="bar"><div id="partFill" class="bar-progress" style="width:40%"></div></div></div>
+    <div class="milestone"><div class="marker"></div><div id="emptyTrack" class="bar"><div class="bar-progress" style="width:0"></div></div></div>
+    <div class="milestone"><div class="marker"></div></div>
+  </div>
+  <div class="labels"><div>Ordered</div><div>Shipped</div><div>Out for delivery</div><div>Delivered</div></div>
+  <hr id="rule" style="height:3px;border:0;background:#979495">
+</div>
