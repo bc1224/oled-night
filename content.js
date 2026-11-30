@@ -193,6 +193,8 @@
   let refreshFrame = null;
   let refreshIdle = false;
   let refreshBatchLimit = 32;
+  let refreshEpoch = 0;
+  const surfaceEpoch = new WeakMap();
   let lastPaintFrame = null;
   const retainedHeadFrames = new WeakMap();
   let parsedShadowCursor = null;
@@ -950,6 +952,7 @@
     else nativeInk.delete(element);
     const found = {};
     originalSurface.set(element, surfaceInfo(computed));
+    surfaceEpoch.set(element, refreshEpoch);
     if (ctx.mode === "none" || preservesRobinhoodControl(element, ctx)) return found;
     // Some stores paint a pale, darken-blended matte *above* a product photo.
     // Turning that matte black hides a fully loaded image (Amazon Grocery).
@@ -2254,11 +2257,13 @@
         // The unread tail will already see this change. Remember its nodes
         // weakly so the follow-up pass only repaints what can still be stale.
         state.fresh = new WeakSet();
+        refreshEpoch++;
         state.again = true; scheduleRefresh(); return true;
       }
       if (root.contains(owner)) refreshRoots.delete(owner);
     }
     if (refreshRoots.size >= MAX_PENDING_OBSERVED_PAINT) return false;
+    refreshEpoch++;
     refreshRoots.set(root, { cursor: refreshElements(root), again: false, fresh: null });
     scheduleRefresh();
     return true;
@@ -2613,6 +2618,8 @@
     const marked = [...paintList, ...list.images].filter((element) => element.isConnected && element.hasAttribute(MARK));
     const markedSet = new Set(marked);
     const insideSubtreeRoot = element => !!subtreeRoots?.some(root => root === element || root.contains(element));
+    const freshNonInheritedSurface = element => !!subtreeRoots && surfaceEpoch.get(element) === refreshEpoch &&
+      originalSurface.has(element) && !INHERITED_KEYS.test(element.getAttribute(MARK) || "");
     let inheritsMappedInk = false;
     let foregroundOnly = true;
     if (!ancestorMeasurement) {
@@ -2639,6 +2646,7 @@
       for (const element of inheritanceRoots) for (let parent = inheritanceParent(element); parent; parent = inheritanceParent(parent)) {
         if (ancestors.has(parent)) break;
         ancestors.add(parent);
+        if (freshNonInheritedSurface(parent)) continue;
         const surface = originalSurface.get(parent);
         if (surface?.retained && surface.color) retainedAncestors.set(parent, surface);
         originalSurface.delete(parent);
