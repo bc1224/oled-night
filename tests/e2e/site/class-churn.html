@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Class churn</title>
+<script>document.write('<link rel="stylesheet" href="http://localhost:' + location.port + '/class-churn.css">');</script>
+<style>
+  body { margin: 0; background: #fff; color: #222; font: 14px/1.4 sans-serif; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; padding: 12px; }
+  .card { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 10px; }
+  .card h3 { margin: 0; color: #111; font-size: 15px; }
+  .card .tag { background: #eef2f7; color: #555; padding: 1px 6px; border-radius: 4px; }
+  .card .lede { color: #444; }
+  .card a { color: #0b57d0; transition: color .3s; }
+  .card footer { display: flex; justify-content: space-between; color: #777; }
+  .card button { background: #f1f3f4; color: #222; border: 1px solid #ccc; border-radius: 4px; }
+</style>
+</head>
+<body>
+<x-badge></x-badge>
+<main class="grid" id="grid"></main>
+<script>
+  customElements.define("x-badge", class extends HTMLElement {
+    constructor() { super(); this.attachShadow({ mode: "open" }).innerHTML = '<style>span{background:#fff;color:#333;padding:2px 6px}</style><span>Live</span>'; }
+  });
+  let cards = "";
+  for (let i = 0; i < 150; i++) cards += `<article class="card"><header><h3>Headline ${i}</h3><span class="tag">News</span></header><p class="lede">Lede text for story ${i}</p><ul><li><a href="#">Related a</a></li><li><a href="#">Related b</a></li><li><a href="#">Related c</a></li></ul><footer><time>${i}h</time><button>Share</button></footer></article>`;
+  document.getElementById("grid").innerHTML = cards;
+</script>
+</body>
+</html>

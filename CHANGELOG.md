@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.105
+
+- Pages that keep changing classes on the whole page while session recorders run (for example the g1 news site) settle sooner after loading.
+
 ## 0.6.104
 
 - Product photos on stores that darken-blend the photo wrapper (for example REI) no longer render almost black.
