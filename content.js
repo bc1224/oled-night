@@ -2185,6 +2185,11 @@
     } else if (!isMedia(node)) batch.push(node);
   }
 
+  function completeSubtrees(traversed, open) {
+    const complete = new Set(traversed.filter(node => !open.has(node) && node !== document.documentElement && node !== document.body));
+    return [...complete].filter(node => !complete.has(node.parentElement) && (node.hasAttribute(MARK) || node.querySelector(`[${MARK}]`)));
+  }
+
   function scheduleRefresh() {
     if (!observer || document.hidden || refreshFrame !== null || !refreshRoots.size) return;
     const run = (timestamp, deadline) => {
@@ -2196,6 +2201,7 @@
       if (document.timeline && lastPaintFrame === timestamp) { scheduleRefresh(); return; }
       const batch = []; batch.icons = new Set(); batch.images = new Set();
       let count = 0;
+      const traversed = [], open = new Set();
       // Idle time is the budget. Each batch pays a fixed forced style recalc on
       // large documents, so tiny batches multiplied the total work: Wikipedia
       // spent about 8 s in 565 batches of 8 to 17 nodes after load.
@@ -2203,26 +2209,30 @@
       const limit = Math.max(24, Math.min(256, Math.round(refreshBatchLimit * budget / 6)));
       for (const [root, state] of refreshRoots) {
         if (!root.isConnected) { refreshRoots.delete(root); continue; }
+        let last = null, finished = false;
         while (count < limit) {
           const next = state.cursor.next();
           if (next.done) {
             if (state.again) { state.cursor = refreshElements(root); state.again = false; }
             else refreshRoots.delete(root);
+            finished = true;
             break;
           }
           const node = next.value;
           if (!node.isConnected) continue;
           // Keep traversal bounded even when the follow-up pass skips paint.
           count++;
+          last = node; traversed.push(node);
           if (state.fresh?.has(node)) continue;
           appendRefresh(batch, node);
           if (state.again) state.fresh.add(node);
         }
+        if (!finished) for (let node = last; node; node = parentAcrossShadow(node)) open.add(node);
         if (count >= limit) break;
       }
       if (batch.length || batch.icons.size || batch.images.size) {
         const started = performance.now();
-        processBatch(batch, [], batch, true);
+        processBatch(batch, [], batch, true, completeSubtrees(traversed, open));
         // Retained paint can wait for idle time. Adapt below the existing
         // 96-node cap so complex CSS does not consume an entire input frame.
         const elapsed = performance.now() - started;
@@ -2562,7 +2572,7 @@
     sharedBackgroundScope = key;
   }
 
-  function processBatch(list, trees, selves, ancestorMeasurement = false) {
+  function processBatch(list, trees, selves, ancestorMeasurement = false, subtreeRoots = null) {
     measuredElements += list.length + (list.icons?.size || 0) + (list.images?.size || 0);
     const arrivedSheets = [];
     for (const [link, pending] of unavailableSheets) {
@@ -2602,6 +2612,7 @@
     const inheritanceRoots = [...paintList, ...list.icons];
     const marked = [...paintList, ...list.images].filter((element) => element.isConnected && element.hasAttribute(MARK));
     const markedSet = new Set(marked);
+    const insideSubtreeRoot = element => !!subtreeRoots?.some(root => root === element || root.contains(element));
     let inheritsMappedInk = false;
     let foregroundOnly = true;
     if (!ancestorMeasurement) {
@@ -2631,7 +2642,7 @@
         const surface = originalSurface.get(parent);
         if (surface?.retained && surface.color) retainedAncestors.set(parent, surface);
         originalSurface.delete(parent);
-        if (parent.hasAttribute(MARK) && !markedSet.has(parent)) {
+        if (parent.hasAttribute(MARK) && !markedSet.has(parent) && !insideSubtreeRoot(parent)) {
           measuredSelf.push(parent); calmSelf.add(parent); added.push(parent);
         }
       }
@@ -2641,6 +2652,7 @@
     const deep = (element) => INHERITED_KEYS.test(element.getAttribute(MARK)) && !element.matches("input, textarea, select");
     if (ancestorMeasurement || (marked.length <= MANY_MARKED && !marked.some(deep))) {
       for (const element of marked) {
+        if (insideSubtreeRoot(element)) continue;
         const keys = element.getAttribute(MARK);
         measuredSelf.push(element);
         if (PSEUDO_KEYS.test(keys)) measuredPseudo.push(element);
@@ -2651,6 +2663,7 @@
         // overrides on unrelated siblings. The page keeps its previous dark
         // paint between chunks; each chunk reads current, rather than cached,
         // ancestor colors and backdrops, including across shadow boundaries.
+        for (const root of subtreeRoots || []) if (root.isConnected) { measured.push(root); calm.push(root); }
         includeAncestors();
       }
     } else {
@@ -2722,7 +2735,7 @@
         const props = property === "all" ? ["opacity", "transform", "translate", "rotate", "scale", "height", "width", "max-height", "max-width", "min-height", "min-width", "top", "right", "bottom", "left", "grid-template-rows", "grid-template-columns", "clip-path"] : [property];
         for (const prop of props) if (prop !== "none" && !COLOR_TRANSITION.test(prop)) retained.push(`${prop} ${durations[index % durations.length]} ${easing[index % easing.length]} ${delays[index % delays.length]}`);
       });
-      if (colorTransition) calmSelf.add(node);
+      if (colorTransition && !calm.some(root => root === node || root.contains(node))) calmSelf.add(node);
       else if (!PSEUDO_KEYS.test(node.getAttribute(MARK) || '')) calmSelf.delete(node);
       // A layout-only ancestor needs no color guard. Writing the inherited
       // motion variable there would invalidate its whole article subtree.
