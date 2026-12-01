@@ -227,6 +227,8 @@
   // Open shadow roots (web components) we style and watch. Page stylesheets
   // never reach inside them, so each gets our rules adopted directly.
   const shadowRoots = new Set();
+  const fetchedSheets = new WeakMap();
+  let sheetTextRequests = 0;
   // Only fully styled, ordinary offscreen branches can retain their existing
   // dark paint. New/uncertain content stays eager. Bound observer ownership.
   const deferredPaint = new Set();
@@ -1974,6 +1976,13 @@
     return root;
   }
 
+  function startShadowDiscoveryWalk() {
+    parsedShadowCursor = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_ELEMENT, {
+      acceptNode: node => node.matches(PRESERVE) || isExternalOverlay(node) || isMedia(node) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
+    });
+    scheduleShadowDiscovery();
+  }
+
   function scheduleShadowDiscovery() {
     if (!observer || document.hidden || (!unresolvedShadowHosts.size && !parsedShadowCursor) || shadowDiscoveryFrame !== null) return;
     shadowDiscoveryFrame = requestAnimationFrame(() => {
@@ -3592,6 +3601,54 @@
   // A sticky-header class on the page does not necessarily restyle its article.
   // Narrow only with a complete readable CSSOM proof. Unknown selectors,
   // imports, shadow scopes and inherited root paint retain the full scan.
+  function requestSheetText(sheet) {
+    const done = text => {
+      if (typeof text !== 'string' || /@import/i.test(text)) { fetchedSheets.set(sheet, null); return; }
+      try { const parsed = new CSSStyleSheet(); parsed.replaceSync(text); fetchedSheets.set(sheet, parsed.cssRules); }
+      catch { fetchedSheets.set(sheet, null); }
+    };
+    fetchedSheets.set(sheet, 'pending');
+    const message = {type: 'oled-night-sheet-text', href: sheet.href};
+    try {
+      if (globalThis.browser) chrome.runtime.sendMessage(message).then(done, () => done(null));
+      else chrome.runtime.sendMessage(message, text => { void chrome.runtime.lastError; done(text); });
+    } catch { done(null); }
+  }
+
+  function fetchedSheetRules(sheet) {
+    if (!fetchedSheets.has(sheet)) {
+      if (sheet.ownerNode?.localName !== 'link' || !/^https?:/.test(sheet.href || '') || sheetTextRequests >= 16) fetchedSheets.set(sheet, null);
+      else { sheetTextRequests++; requestSheetText(sheet); }
+    }
+    const rules = fetchedSheets.get(sheet);
+    return rules === 'pending' ? null : rules;
+  }
+
+  function shadowContextFree(scopes) {
+    if (!scopes.has('shadowContext')) {
+      let count = 0;
+      const inspect = rules => {
+        for (const rule of rules) {
+          if (++count > 8192 || rule.type === 3 || rule.selectorText?.includes(':host-context')) return false;
+          if (rule.cssRules && !inspect(rule.cssRules)) return false;
+        }
+        return true;
+      };
+      let free = true;
+      try {
+        for (const root of shadowRoots) {
+          for (const sheet of [...root.styleSheets, ...root.adoptedStyleSheets]) {
+            if (sheet === shadowSheet || sheet.ownerNode?.id?.startsWith('oled-night-')) continue;
+            if (!inspect(sheet.cssRules)) { free = false; break; }
+          }
+          if (!free) break;
+        }
+      } catch { free = false; }
+      scopes.set('shadowContext', free);
+    }
+    return scopes.get('shadowContext');
+  }
+
   function classPaintRoots(node, scopes) {
     if (node !== document.body && node !== document.documentElement && !largeScopes.has(node)) return null;
     const previous = classSnapshots.get(node), current = node.getAttribute('class');
@@ -3599,7 +3656,9 @@
     if (previous === current) return [];
     const before = new Set((previous || '').split(/\s+/).filter(Boolean)), after = new Set((current || '').split(/\s+/).filter(Boolean));
     const changed = [...new Set([...before, ...after])].filter(name => before.has(name) !== after.has(name));
-    if (hasDescendantShadow(node) || changed.some(name => !/^[\w-]+$/.test(name))) return null;
+    if (changed.some(name => !/^[\w-]+$/.test(name))) return null;
+    const documentRoot = node === document.documentElement || node === document.body;
+    if (documentRoot ? [...shadowRoots].some(root => root.host === node) || !shadowContextFree(scopes) : hasDescendantShadow(node)) return null;
     if (!scopes.has('classRules')) {
       const selectors = []; let count = 0, valid = true;
       const inspect = rules => {
@@ -3620,8 +3679,10 @@
         for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) {
           if (sheet === shadowSheet || sheet.ownerNode?.id?.startsWith('oled-night-')) continue;
           if (!sheet) { valid = false; break; }
-          if (sheetSnapshots.get(sheet.ownerNode)?.opaque?.sheet === sheet) { valid = false; break; }
-          const rules = sheet.cssRules;
+          let rules;
+          try { rules = sheet.cssRules; }
+          catch (error) { rules = error.name === 'SecurityError' ? fetchedSheetRules(sheet) : null; }
+          if (!rules) { valid = false; if (fetchedSheets.get(sheet) === 'pending') continue; break; }
           topLevelCount += rules.length;
           if (topLevelCount > 8192) { valid = false; break; }
           sheetRules.push(rules);
@@ -3967,7 +4028,12 @@
         if (record.attributeName === 'class') {
           const roots = classPaintRoots(target, backgroundScopes);
           classSnapshots.set(target, target.getAttribute('class'));
-          if (roots) { for (const node of roots) pendingTrees.add(node); continue; }
+          if (roots) {
+            for (const node of roots) pendingTrees.add(node);
+            if (roots.includes(document.body) || roots.includes(document.documentElement)) polarityDirty = true;
+            if (target === document.body || target === document.documentElement) startShadowDiscoveryWalk();
+            continue;
+          }
         }
         // Sites often switch their own theme with a class on <html>/<body>.
         if (target === document.documentElement || target === document.body) polarityDirty = true;
@@ -4910,10 +4976,7 @@
         for (const node of parsingSurfaces) if (node.isConnected) pendingTrees.add(node);
         parsingSurfaces.clear();
         polarityDirty = true; schedule();
-        parsedShadowCursor = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_ELEMENT, {
-          acceptNode: node => node.matches(PRESERVE) || isExternalOverlay(node) || isMedia(node) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
-        });
-        scheduleShadowDiscovery();
+        startShadowDiscoveryWalk();
       }
     }, { once: true });
     addEventListener("load", () => { if (active) { polarityDirty = true; schedule(); } }, { once: true });

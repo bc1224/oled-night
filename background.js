@@ -110,3 +110,32 @@ async function handleInstalled(details) {
 
 chrome.runtime.onInstalled.addListener(handleInstalled);
 chrome.runtime.onStartup.addListener(removeOpenShadowsScript);
+
+const SHEET_TEXT_LIMIT = 1048576, SHEET_PAGE_BYTES = 2097152;
+const sheetTextBudgets = new Map();
+async function fetchSheetText(href) {
+  let url;
+  try { url = new URL(href); } catch { return null; }
+  if (!/^https?:$/.test(url.protocol) || url.username || url.password) return null;
+  const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 4000);
+  try {
+    const response = await fetch(url.href, {credentials: "omit", redirect: "error", cache: "force-cache", referrerPolicy: "no-referrer", signal: controller.signal});
+    if (!response.ok || !/^text\/css\s*(?:;|$)/i.test(response.headers.get("content-type") || "")) return null;
+    if (Number(response.headers.get("content-length")) > SHEET_TEXT_LIMIT) return null;
+    const text = await response.text();
+    return text.length > SHEET_TEXT_LIMIT ? null : text;
+  } catch { return null; }
+  finally { clearTimeout(timer); }
+}
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type !== "oled-night-sheet-text") return;
+  if (sender.id !== chrome.runtime.id || !sender.tab || typeof message.href !== "string") { sendResponse(null); return; }
+  const key = `${sender.tab.id}:${sender.frameId}:${sender.url}`;
+  const budget = sheetTextBudgets.get(key) || {count: 0, bytes: 0};
+  if (budget.count >= 16 || budget.bytes >= SHEET_PAGE_BYTES) { sendResponse(null); return; }
+  if (sheetTextBudgets.size > 256) sheetTextBudgets.clear();
+  budget.count++;
+  sheetTextBudgets.set(key, budget);
+  fetchSheetText(message.href).then(text => { budget.bytes += text?.length || 0; sendResponse(text); }, () => sendResponse(null));
+  return true;
+});

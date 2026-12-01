@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <title>Class churn</title>
-<script>document.write('<link rel="stylesheet" href="http://localhost:' + location.port + '/class-churn.css">');</script>
+<script>document.write('<link rel="stylesheet" href="http://localhost:' + location.port + '/class-churn.css">');
+if (location.search === '?import') document.write('<link rel="stylesheet" href="http://localhost:' + location.port + '/class-churn-import.css">');</script>
 <style>
   body { margin: 0; background: #fff; color: #222; font: 14px/1.4 sans-serif; }
   .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; padding: 12px; }
@@ -18,10 +19,14 @@
 </head>
 <body>
 <x-badge></x-badge>
+<div class="promo-banner">Weekend offer <x-sale></x-sale></div>
 <main class="grid" id="grid"></main>
 <script>
   customElements.define("x-badge", class extends HTMLElement {
-    constructor() { super(); this.attachShadow({ mode: "open" }).innerHTML = '<style>span{background:#fff;color:#333;padding:2px 6px}</style><span>Live</span>'; }
+    constructor() { super(); this.attachShadow({ mode: "open" }).innerHTML = '<style>span{background:#fff;color:#333;padding:2px 6px}' + (location.search === '?host-context' ? ':host-context(.alt) span{color:#c00}' : '') + '</style><span part="label">Live</span>'; }
+  });
+  customElements.define("x-sale", class extends HTMLElement {
+    constructor() { super(); this.attachShadow({ mode: "open" }).innerHTML = '<style>b{font-weight:700}</style><b>Save 20%</b>'; }
   });
   let cards = "";
   for (let i = 0; i < 150; i++) cards += `<article class="card"><header><h3>Headline ${i}</h3><span class="tag">News</span></header><p class="lede">Lede text for story ${i}</p><ul><li><a href="#">Related a</a></li><li><a href="#">Related b</a></li><li><a href="#">Related c</a></li></ul><footer><time>${i}h</time><button>Share</button></footer></article>`;
