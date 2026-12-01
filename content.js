@@ -1976,6 +1976,13 @@
     return root;
   }
 
+  function startShadowDiscoveryWalk() {
+    parsedShadowCursor = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_ELEMENT, {
+      acceptNode: node => node.matches(PRESERVE) || isExternalOverlay(node) || isMedia(node) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
+    });
+    scheduleShadowDiscovery();
+  }
+
   function scheduleShadowDiscovery() {
     if (!observer || document.hidden || (!unresolvedShadowHosts.size && !parsedShadowCursor) || shadowDiscoveryFrame !== null) return;
     shadowDiscoveryFrame = requestAnimationFrame(() => {
@@ -4024,6 +4031,7 @@
           if (roots) {
             for (const node of roots) pendingTrees.add(node);
             if (roots.includes(document.body) || roots.includes(document.documentElement)) polarityDirty = true;
+            if (target === document.body || target === document.documentElement) startShadowDiscoveryWalk();
             continue;
           }
         }
@@ -4968,10 +4976,7 @@
         for (const node of parsingSurfaces) if (node.isConnected) pendingTrees.add(node);
         parsingSurfaces.clear();
         polarityDirty = true; schedule();
-        parsedShadowCursor = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_ELEMENT, {
-          acceptNode: node => node.matches(PRESERVE) || isExternalOverlay(node) || isMedia(node) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
-        });
-        scheduleShadowDiscovery();
+        startShadowDiscoveryWalk();
       }
     }, { once: true });
     addEventListener("load", () => { if (active) { polarityDirty = true; schedule(); } }, { once: true });
