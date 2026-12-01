@@ -8,6 +8,7 @@ const responses = {
   "https://cdn.test/site.css": { status: 200, type: "text/css; charset=utf-8", body: ".a{color:red}" },
   "https://cdn.test/script.js": { status: 200, type: "application/javascript", body: "alert(1)" },
   "https://cdn.test/huge.css": { status: 200, type: "text/css", length: 2000000, body: "" },
+  "https://cdn.test/big.css": { status: 200, type: "text/css", body: "a{}".padEnd(900000, " ") },
   "https://cdn.test/missing.css": { status: 404, type: "text/css", body: "" }
 };
 const context = vm.createContext({
@@ -60,5 +61,10 @@ const ask = (href, sender = page) => new Promise(resolve => {
   assert.equal(await ask("https://cdn.test/site.css", frame), null, "per-page budget stops further requests");
   assert.equal(requests.length, spent);
   assert.equal(await ask("https://cdn.test/site.css", { ...frame, url: "https://budget.test/next" }), ".a{color:red}", "a new page gets a fresh budget");
+  const heavy = { ...page, url: "https://heavy.test/" };
+  for (let i = 0; i < 3; i++) assert.equal((await ask("https://cdn.test/big.css", heavy)).length, 900000);
+  const heavySpent = requests.length;
+  assert.equal(await ask("https://cdn.test/site.css", heavy), null, "per-page byte budget stops further requests");
+  assert.equal(requests.length, heavySpent);
   console.log("sheet text tests passed");
 })().catch(error => { console.error(error); process.exitCode = 1; });

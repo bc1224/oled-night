@@ -27,10 +27,15 @@ export async function classChurnScenario({ open, close, url, check }) {
     await tab.eval(addClass('menu-ready'));
     const neutral = await tab.eval(addClass('has-search'));
     check('class churn skips the page re-read for an unused class despite cross-origin and shadow sheets', neutral < 50, `${neutral} records for ${marked} marked elements`);
+    const sale = `getComputedStyle(document.querySelector('x-sale').shadowRoot.querySelector('b')).color`;
+    const saleBefore = await tab.eval(sale);
     const promo = await tab.eval(addClass('promo'));
     const promoBackground = await tab.eval(`getComputedStyle(document.querySelector('.promo-banner')).backgroundColor`);
+    const saleInk = await tab.eval(sale);
     check('class churn repaints the few targets of a cross-origin class rule', luminance(promoBackground) < .12 && promo < 200, `${promoBackground}, ${promo} records`);
     await tab.eval(`window.__transitions = 0; document.addEventListener('transitionrun', () => window.__transitions++, true)`);
+    const [saleRed, saleGreen] = (saleInk.match(/[\d.]+/g) || []).map(Number);
+    check('class churn repaints shadow text inside a cross-origin class target', saleInk !== saleBefore && luminance(saleInk) > .3 && saleRed > saleGreen + 30, `${saleBefore} -> ${saleInk} on ${promoBackground}`);
     const records = await tab.eval(addClass('alt'));
     const transitions = await tab.eval('window.__transitions');
     const after = await tab.eval(lede);

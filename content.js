@@ -3675,7 +3675,7 @@
           let rules;
           try { rules = sheet.cssRules; }
           catch (error) { rules = error.name === 'SecurityError' ? fetchedSheetRules(sheet) : null; }
-          if (!rules) { valid = false; continue; }
+          if (!rules) { valid = false; if (fetchedSheets.get(sheet) === 'pending') continue; break; }
           topLevelCount += rules.length;
           if (topLevelCount > 8192) { valid = false; break; }
           sheetRules.push(rules);
