@@ -5,6 +5,7 @@
 - Thin progress bars, such as Amazon's package tracker, show the filled part and the remaining track clearly on dark pages.
 - Text placed inside a component's pill or badge (for example Etsy prices over product photos) takes light ink that matches the darkened pill.
 - Gray loading placeholders on store pages (for example Costco) turn dark instead of flashing light gray.
+- News sites that keep adding classes to the whole page after loading (for example g1) stay responsive sooner. OLED Night now checks such class changes against stylesheets the page loaded from other sites, instead of rereading the whole page each time.
 
 ## 0.6.105
 

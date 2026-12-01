@@ -15,7 +15,7 @@ const context = vm.createContext({
       async set(patch) { writes.push(patch); config = { ...config, ...structuredClone(patch) }; }
     } },
     tabs: { async query() { queries++; return [{ url }]; } },
-    runtime: { onInstalled: { addListener() {} }, onStartup: { addListener() {} } }
+    runtime: { onInstalled: { addListener() {} }, onStartup: { addListener() {} }, onMessage: { addListener() {} } }
   }
 });
 vm.runInContext(fs.readFileSync(require.resolve("../background.js"), "utf8"), context);
