@@ -33,6 +33,12 @@ export async function classChurnScenario({ open, close, url, check }) {
     const promoBackground = await tab.eval(`getComputedStyle(document.querySelector('.promo-banner')).backgroundColor`);
     const saleInk = await tab.eval(sale);
     check('class churn repaints the few targets of a cross-origin class rule', luminance(promoBackground) < .12 && promo < 200, `${promoBackground}, ${promo} records`);
+    const badge = `getComputedStyle(document.querySelector('x-badge').shadowRoot.querySelector('span')).color`;
+    const badgeBefore = await tab.eval(badge);
+    await tab.eval(addClass('hot'));
+    const badgeInk = await tab.eval(badge);
+    const [badgeRed, badgeGreen] = (badgeInk.match(/[\d.]+/g) || []).map(Number);
+    check('class churn repaints a ::part rule gated by a cross-origin root class', badgeInk !== badgeBefore && luminance(badgeInk) > .15 && badgeRed > badgeGreen + 30, `${badgeBefore} -> ${badgeInk}`);
     await tab.eval(`window.__transitions = 0; document.addEventListener('transitionrun', () => window.__transitions++, true)`);
     const [saleRed, saleGreen] = (saleInk.match(/[\d.]+/g) || []).map(Number);
     check('class churn repaints shadow text inside a cross-origin class target', saleInk !== saleBefore && luminance(saleInk) > .3 && saleRed > saleGreen + 30, `${saleBefore} -> ${saleInk} on ${promoBackground}`);

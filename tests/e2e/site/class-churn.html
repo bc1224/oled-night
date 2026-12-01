@@ -23,7 +23,7 @@ if (location.search === '?import') document.write('<link rel="stylesheet" href="
 <main class="grid" id="grid"></main>
 <script>
   customElements.define("x-badge", class extends HTMLElement {
-    constructor() { super(); this.attachShadow({ mode: "open" }).innerHTML = '<style>span{background:#fff;color:#333;padding:2px 6px}' + (location.search === '?host-context' ? ':host-context(.alt) span{color:#c00}' : '') + '</style><span>Live</span>'; }
+    constructor() { super(); this.attachShadow({ mode: "open" }).innerHTML = '<style>span{background:#fff;color:#333;padding:2px 6px}' + (location.search === '?host-context' ? ':host-context(.alt) span{color:#c00}' : '') + '</style><span part="label">Live</span>'; }
   });
   customElements.define("x-sale", class extends HTMLElement {
     constructor() { super(); this.attachShadow({ mode: "open" }).innerHTML = '<style>b{font-weight:700}</style><b>Save 20%</b>'; }
