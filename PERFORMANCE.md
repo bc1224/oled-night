@@ -133,3 +133,17 @@ Main-thread busy time in the first 60 s of g1, headless Chrome 156, Windows 11, 
 | Extension off | 3 | about 8 to 10 s |
 
 With 0.6.105 the page goes quiet after about 30 s instead of 50 to 90 s. This is a partial fix: g1 is still about 15 s busier in its first minute than with the extension off. Firefox timing was not measured. Wikipedia (no session recorder) showed no change.
+
+## 0.6.106: g1 class churn (December 1, 2026)
+
+Ad scripts on g1 keep adding classes to `<html>` and `<body>`. 0.6.105 re-read the page after each one. 0.6.106 first checks whether any stylesheet rule uses the new class, including rules in stylesheets from other sites and in open shadow roots. If no rule uses it, nothing is re-read. To read a stylesheet from another site, the extension downloads it again without cookies, at most 16 sheets and 2 MiB per page.
+
+Main-thread busy time in the first 60 s of g1, headless Chrome 156, Windows 11, live page, released packages run alternately:
+
+| Build | Runs | Busy time |
+|---|---|---|
+| OLED Night 0.6.105 | 3 | 34.1, 39.1, 36.1 s |
+| OLED Night 0.6.106 | 3 | 21.0, 26.0, 28.3 s |
+| Extension off | 1 | 11.4 s |
+
+The page goes quiet after about 20 to 30 s instead of 30 to 40 s. Earlier development builds measured a smaller gain of 5 to 13 s, so the true gain is somewhere in that range. g1 is still busier than with the extension off. The shadow-root scan that keeps the check correct costs about 245 ms in total on g1. CNN, BBC and Wikipedia showed no change, but none of them triggers a stylesheet download, so they do not exercise the new path. Firefox timing was not measured.

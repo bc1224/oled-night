@@ -64,7 +64,10 @@ async function json(response, label) {
     const reasons = Array.isArray(result?.error?.details)
       ? result.error.details.map(detail => typeof detail?.reason === "string"
         ? detail.reason.replace(/[^A-Z_]/g, "").slice(0, 60) : "").filter(Boolean).slice(0, 3) : [];
-    throw new Error(`${label}: HTTP ${response.status}${oauthError}${apiStatus ? ` (${apiStatus})` : ""}${reasons.length ? ` [${reasons.join(", ")}]` : ""}`);
+    const amoDetail = label.startsWith("AMO ") && typeof result?.detail === "string"
+      && /^[A-Za-z0-9 .,;:'()-]{1,200}$/.test(result.detail) && !/[A-Za-z0-9]{16}/.test(result.detail)
+      ? ` (${result.detail})` : "";
+    throw new Error(`${label}: HTTP ${response.status}${oauthError}${apiStatus ? ` (${apiStatus})` : ""}${reasons.length ? ` [${reasons.join(", ")}]` : ""}${amoDetail}`);
   }
   return result;
 }
