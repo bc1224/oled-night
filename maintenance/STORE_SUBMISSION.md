@@ -26,7 +26,7 @@ Chrome description source is `store/LISTING.md`; Firefox description is `store/F
 
 When a necessary fix supersedes a pending Chrome review, the manual workflow's `replace_pending_version` input may name that exact older version. After the exact-source test gate, the uploader cancels only a matching pending review, confirms cancellation, then uploads and submits the newer package. Blank preserves pending reviews. A different version, unknown state or failed confirmation stops replacement. Do not use this for an unrelated pending release or duplicate an already submitted version.
 
-For private Chrome validation details, a manual workflow run can supply `diagnostic_public_key` as a base64-encoded RSA PEM public key. On a Chrome API failure, the workflow saves an AES-256-GCM report with its key encrypted using RSA-OAEP-SHA256, retained for one day. Keep the matching private key outside the repository and delete it after inspection. Public logs contain only sanitized status and reason codes. This option does not change the submission request.
+For private Chrome or Mozilla error details, a manual workflow run can supply `diagnostic_public_key` as a base64-encoded RSA PEM public key. On a Chrome or Mozilla API failure, the workflow saves (in the `store-diagnostic` artifact) an AES-256-GCM report with its key encrypted using RSA-OAEP-SHA256, retained for one day. Keep the matching private key outside the repository and delete it after inspection. Public logs contain only sanitized status and reason codes. This option does not change the submission request.
 
 ## Historical release: 0.6.38
 

@@ -15,7 +15,7 @@ on:
         type: choice
         options: [both, amo, amo-listing, chrome, chrome-theme]
       diagnostic_public_key:
-        description: Optional base64 PEM public key for an encrypted Chrome error report
+        description: Optional base64 PEM public key for encrypted Chrome and Mozilla error reports
         required: false
         type: string
       replace_pending_version:
@@ -85,14 +85,6 @@ jobs:
           else
             echo 'Chrome Web Store submission skipped: OAuth credentials or publisher ID are not configured.' >> "$GITHUB_STEP_SUMMARY"
           fi
-      - name: Save encrypted Chrome diagnostic
-        if: ${{ always() && inputs.diagnostic_public_key != '' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: cws-diagnostic
-          path: dist/cws-error.encrypted.json
-          if-no-files-found: ignore
-          retention-days: 1
       - name: Submit to Mozilla Add-ons
         if: ${{ github.event_name == 'release' || inputs.store == 'both' || inputs.store == 'amo' || inputs.store == 'amo-listing' }}
         id: amo
@@ -100,6 +92,7 @@ jobs:
         env:
           AMO_API_KEY: ${{ secrets.AMO_API_KEY }}
           AMO_API_SECRET: ${{ secrets.AMO_API_SECRET }}
+          CWS_DIAGNOSTIC_PUBLIC_KEY: ${{ inputs.diagnostic_public_key }}
           AMO_TARGET: ${{ inputs.store == 'amo-listing' && '--amo-listing' || '--amo' }}
           # Mozilla allows 3 writes a minute, 10 an hour and 24 a day. The uploader waits out a refusal
           # within this allowance and otherwise stops with the time the limit clears. Do not rerun earlier.
@@ -111,6 +104,14 @@ jobs:
           else
             echo 'AMO submission skipped: API credentials are not configured.' >> "$GITHUB_STEP_SUMMARY"
           fi
+      - name: Save encrypted store diagnostics
+        if: ${{ always() && inputs.diagnostic_public_key != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: store-diagnostic
+          path: dist/*-error.encrypted.json
+          if-no-files-found: ignore
+          retention-days: 1
       - name: Report submission failures
         if: ${{ steps.amo.outcome == 'failure' || steps.chrome.outcome == 'failure' }}
         run: exit 1
