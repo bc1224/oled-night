@@ -34,7 +34,8 @@ function requireEnv(...names) {
 }
 
 function saveEncryptedDiagnostic(result, label) {
-  if (!label.startsWith("Chrome Web Store") || !process.env.CWS_DIAGNOSTIC_PUBLIC_KEY) return;
+  const store = label.startsWith("Chrome Web Store") ? "cws" : label.startsWith("AMO ") ? "amo" : "";
+  if (!store || !process.env.CWS_DIAGNOSTIC_PUBLIC_KEY) return;
   const key = randomBytes(32);
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", key, iv);
@@ -42,21 +43,23 @@ function saveEncryptedDiagnostic(result, label) {
   const encryptedKey = publicEncrypt({
     key: Buffer.from(process.env.CWS_DIAGNOSTIC_PUBLIC_KEY, "base64"), oaepHash: "sha256"
   }, key);
-  const path = join(root, "dist", "cws-error.encrypted.json");
+  const path = join(root, "dist", `${store}-error.encrypted.json`);
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, JSON.stringify({
     algorithm: "RSA-OAEP-SHA256/AES-256-GCM", key: encryptedKey.toString("base64"),
     iv: iv.toString("base64"), tag: cipher.getAuthTag().toString("base64"), data: ciphertext.toString("base64")
   }));
-  console.log("Chrome Web Store diagnostic saved encrypted for the supplied public key.");
+  console.log(`${store === "cws" ? "Chrome Web Store" : "AMO"} diagnostic saved encrypted for the supplied public key.`);
 }
 
 async function json(response, label) {
   let result;
   let notJson = false;
-  try { result = await response.json(); } catch { result = {}; notJson = true; }
+  const text = typeof response.text === "function" ? await response.text().catch(() => "") : "";
+  try { result = typeof response.text === "function" ? JSON.parse(text) : await response.json(); } catch { result = {}; notJson = true; }
   if (!response.ok) {
-    saveEncryptedDiagnostic(result, label);
+    saveEncryptedDiagnostic(label.startsWith("AMO ")
+      ? { label, status: response.status, body: notJson ? text.slice(0, 20000) : result } : result, label);
     // API error messages can contain user data. Keep stdout free of secrets.
     const oauthError = label === "Google OAuth refresh" && typeof result?.error === "string"
       ? ` (${result.error.replace(/[^a-z_]/g, "").slice(0, 40)})` : "";
