@@ -923,6 +923,26 @@
     return h >= 12 && h <= 40 && w >= h * 1.4 && w <= 96 && parseFloat(track.borderTopLeftRadius) >= h / 3;
   }
 
+  function selectedRingMarker(element, computed) {
+    if (computed.boxShadow === "none" || element.childElementCount || element.textContent.trim() || computed.backgroundImage !== "none") return null;
+    const w = parseFloat(computed.width), h = parseFloat(computed.height);
+    if (!(w >= 10 && w <= 24 && Math.abs(w - h) <= 1 && parseFloat(computed.borderTopLeftRadius) >= w / 2 - 1)) return null;
+    const colors = colorsApi();
+    let changed = false;
+    const layers = computed.boxShadow.split(/,(?![^(]*\))/).map(layer => {
+      const token = /\binset\b/.test(layer) && (layer.match(/rgba?\([^)]*\)/) || [])[0];
+      const color = token && colors.parseColor(token);
+      if (!color || color.a < .5 || colors.chroma(color) > .15 || colors.luminance(color) > .2) return layer;
+      const lengths = (layer.replace(token, "").match(/-?[\d.]+(?=px)/g) || []).map(Number);
+      if (lengths.length !== 4) return layer;
+      const [x, y, blur, spread] = lengths;
+      if (x || y || blur > 1 || spread < 3 || spread >= Math.min(w, h) / 2) return layer;
+      changed = true;
+      return layer.replace(token, "rgb(190 190 190)");
+    });
+    return changed ? layers.join(",") : null;
+  }
+
   function isLightOffSwitchTrack(element, computed, ctx) {
     if (element.childElementCount || element.textContent.trim() || computed.backgroundImage !== "none") return false;
     if (element.getAttribute("role") !== "switch" && !checkboxSwitchTrack(element, ctx)) return false;
@@ -1085,6 +1105,8 @@
     if ((mode === "oled" || mode === "soft") && found.bg && isLightOffSwitchTrack(element, computed, ctx)) found.bg = "rgb(88 88 96)";
     const radioMarker = siblingRadioMarker(element, computed, ctx);
     if (radioMarker) found.bg = radioMarker;
+    const stateRing = (mode === "oled" || mode === "soft") && selectedRingMarker(element, computed);
+    if (stateRing) found.shadow = stateRing;
     if ((mode === "oled" || mode === "soft") && found.bg && checkedStateMarker(element, computed)) found.bg = computed.backgroundColor;
     // Its light inner dot is the same state ink, not a surface to darken.
     if ((mode === "oled" || mode === "soft") && found.bg && !element.childElementCount && computed.backgroundImage === "none" &&
