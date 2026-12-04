@@ -943,9 +943,14 @@
     return changed ? layers.join(",") : null;
   }
 
+  function hasSwitchInput(parent) {
+    return !!parent && Array.prototype.some.call(parent.children, child => child.matches('input[role="switch"]'));
+  }
+
   function isLightOffSwitchTrack(element, computed, ctx) {
     if (element.childElementCount || element.textContent.trim() || computed.backgroundImage !== "none") return false;
-    if (element.getAttribute("role") !== "switch" && !checkboxSwitchTrack(element, ctx)) return false;
+    if (element.getAttribute("role") !== "switch" && !checkboxSwitchTrack(element, ctx) &&
+        !hasSwitchInput(element.previousElementSibling)) return false;
     const colors = colorsApi(), fill = colors.parseColor(computed.backgroundColor);
     return !!fill && fill.a >= .5 && colors.chroma(fill) <= .15 && colors.luminance(fill) > .5;
   }
@@ -962,7 +967,8 @@
     const role = control?.getAttribute("role");
     if (role !== "switch" &&
         !(control?.localName === "button" && (!pseudo || !role) && control.hasAttribute("aria-checked")) &&
-        !checkboxSwitchTrack(control, ctx)) return null;
+        !checkboxSwitchTrack(control, ctx) &&
+        !(!pseudo && parseFloat(computed.borderTopLeftRadius) >= Math.min(w, h) / 2 - 1 && hasSwitchInput(control))) return null;
     const colors = colorsApi(), paint = colors.parseColor(computed.backgroundColor);
     if (!paint || paint.a < .5 || colors.chroma(paint) > .15) return null;
     const track = colors.parseColor(ctx.style(control).backgroundColor);
@@ -1102,7 +1108,8 @@
     }
     const thumb = switchThumb(element, computed, ctx);
     if (thumb) found.bg = thumb;
-    if ((mode === "oled" || mode === "soft") && found.bg && isLightOffSwitchTrack(element, computed, ctx)) found.bg = "rgb(88 88 96)";
+    if ((mode === "oled" || mode === "soft") && found.bg && isLightOffSwitchTrack(element, computed, ctx))
+      found.bg = parseFloat(computed.opacity) < .6 ? computed.backgroundColor : "rgb(88 88 96)";
     const radioMarker = siblingRadioMarker(element, computed, ctx);
     if (radioMarker) found.bg = radioMarker;
     const stateRing = (mode === "oled" || mode === "soft") && selectedRingMarker(element, computed);

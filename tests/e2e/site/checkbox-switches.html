@@ -17,6 +17,11 @@ input:checked~.knob-span .knob{transform:translateX(20px)}
 .appearance:checked::before{transform:translateX(20px)}
 .ring-radio{display:inline-block;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:inset 0 0 0 1px rgba(26,26,26,.4);vertical-align:middle}
 .ring-radio.on{box-shadow:inset 0 0 0 5px #000}
+.mui-root{display:inline-flex;position:relative;width:58px;height:38px;padding:12px;box-sizing:border-box;vertical-align:middle}
+.mui-base{position:absolute;top:0;left:0;padding:9px;border-radius:50%}
+.mui-base input{position:absolute;opacity:0;width:300%;height:100%;top:0;left:-100%;margin:0}
+.mui-thumb{display:block;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 2px 1px -1px rgba(0,0,0,.2),0 1px 1px 0 rgba(0,0,0,.14)}
+.mui-track{width:100%;height:100%;border-radius:7px;background:#000;opacity:.38}
 .panel{background:#fff;border-radius:8px;padding:16px;max-width:420px}
 .stripe-slider{position:relative;display:inline-block;padding:0;border:0;background:none;vertical-align:middle}
 .stripe-slider input{position:absolute;opacity:0;width:0;height:0}
@@ -30,3 +35,4 @@ input:checked~.knob-span .knob{transform:translateX(20px)}
 <div class="card"><input id="appearanceSwitch" class="appearance" type="checkbox" role="switch"> Email updates</div>
 <div class="panel" id="stripePanel"><button class="stripe-slider" type="button"><input id="stripeInput" type="checkbox" readonly tabindex="-1"><label id="stripeTrack" class="stripe-track"></label></button> Recurring payment</div>
 <div class="panel" id="ringPanel"><div><span id="ringRadioOn" class="ring-radio on"></span> Card</div><div><span id="ringRadioOff" class="ring-radio"></span> Bank</div></div>
+<div class="panel" id="muiPanel"><span class="mui-root"><span class="mui-base"><input id="muiInput" type="checkbox" role="switch" aria-label="Wifi"><span id="muiThumb" class="mui-thumb"></span></span><span class="mui-track"></span></span> Wifi</div>

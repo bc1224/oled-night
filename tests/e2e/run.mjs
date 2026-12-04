@@ -560,6 +560,13 @@ try {
     return {ring, ratio: ratio(luminance(ring), luminance(getComputedStyle(document.getElementById("ringPanel")).backgroundColor)), center: on.backgroundColor};
   })()`);
   check("checkbox switches: a selected radio drawn by a thick dark ring stays visible", ringRadio.ratio >= 3, JSON.stringify(ringRadio));
+  const muiThumb = await page.eval(`(() => {
+    const luminance = color => { const [r, g, b] = color.match(/[0-9.]+/g).map(Number).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
+    const ratio = (a, b) => Math.round((Math.max(a, b) + .05) / (Math.min(a, b) + .05) * 100) / 100;
+    const thumb = getComputedStyle(document.getElementById("muiThumb")).backgroundColor, panel = getComputedStyle(document.getElementById("muiPanel")).backgroundColor;
+    return {thumb, panel, ratio: ratio(luminance(thumb), luminance(panel))};
+  })()`);
+  check("checkbox switches: a knob beside its hidden role=switch input stays visible", muiThumb.ratio >= 3, JSON.stringify(muiThumb));
   await page.eval("for (const input of document.querySelectorAll('input')) input.click()"); await sleep(400);
   const checkedRatios = await knobRatios();
   check("checkbox switches: checked knob stands out from its track", checkedRatios.every(ratio => ratio >= 3), JSON.stringify(checkedRatios));
