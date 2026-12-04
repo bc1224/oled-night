@@ -397,6 +397,12 @@
     return false;
   }
 
+  function hasMoreChildren(parent, limit) {
+    let count = 0;
+    for (let child = parent?.firstElementChild; child; child = child.nextElementSibling) if (++count > limit) return true;
+    return false;
+  }
+
   function parentAcrossShadow(node) {
     if (node.parentElement) return node.parentElement;
     const parent = node.parentNode;
@@ -655,7 +661,7 @@
       // even though no ancestor has a CSS background-image.
       // A small layered card stacks its copy, border and artwork as separate
       // children, so the artwork need not be the adjacent one.
-      const layers = node.parentElement?.childElementCount <= 4 ? node.parentElement.children : [node.previousElementSibling, node.nextElementSibling];
+      const layers = node.parentElement && !hasMoreChildren(node.parentElement, 4) ? node.parentElement.children : [node.previousElementSibling, node.nextElementSibling];
       for (const sibling of layers) {
         if (sibling === node) continue;
         // Most text siblings contain no media. Avoid style/layout reads for
@@ -664,7 +670,7 @@
         // (a store's coupon card). It has no child nodes at all, unlike text.
         if (!sibling || (!sibling.matches("img, video, canvas") && !sibling.childElementCount && sibling.hasChildNodes())) continue;
         const directMedia = sibling?.matches("img, picture, video") || sibling?.firstElementChild?.matches("img, picture, video");
-        if (!sibling || (node.parentElement?.childElementCount > 4 && !directMedia) ||
+        if (!sibling || (hasMoreChildren(node.parentElement, 4) && !directMedia) ||
             !(directMedia || ctx.style(node).position === "absolute" || ctx.style(sibling).position === "absolute")) continue;
         const frame = node.parentElement?.getBoundingClientRect();
         const content = node.getBoundingClientRect();
@@ -911,7 +917,7 @@
   function checkboxSwitchTrack(control, ctx) {
     if (!control) return false;
     const checkbox = control.matches('input[type="checkbox"]') ? control :
-      control.parentElement?.querySelector(':scope > input[type="checkbox"]');
+      Array.prototype.find.call(control.parentElement?.children || [], child => child.matches('input[type="checkbox"]'));
     if (!checkbox || checkbox.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_PRECEDING) return false;
     const track = ctx.style(control), w = parseFloat(track.width), h = parseFloat(track.height);
     return h >= 12 && h <= 40 && w >= h * 1.4 && w <= 96 && parseFloat(track.borderTopLeftRadius) >= h / 3;
@@ -920,16 +926,16 @@
   function switchThumb(element, computed, ctx, pseudo = false) {
     if (ctx.mode === "crush" && !ctx.recolorLightRegions) return null;
     if (!pseudo && element.childElementCount) return null;
-    const control = pseudo ? element : element.parentElement;
-    const role = control?.getAttribute("role");
-    if (role !== "switch" &&
-        !(control?.localName === "button" && (!pseudo || !role) && control.hasAttribute("aria-checked")) &&
-        !checkboxSwitchTrack(control, ctx)) return null;
     if ((!pseudo && element.textContent.trim()) || computed.backgroundImage !== "none" ||
         (pseudo && computed.content !== '""' && computed.content !== "''")) return null;
     const w = parseFloat(computed.width), h = parseFloat(computed.height);
     if (!(w >= 8 && w <= 32 && h >= 8 && h <= 32 && w / h >= .5 && w / h <= 2 &&
         parseFloat(computed.borderTopLeftRadius) >= Math.min(w, h) / 4)) return null;
+    const control = pseudo ? element : element.parentElement;
+    const role = control?.getAttribute("role");
+    if (role !== "switch" &&
+        !(control?.localName === "button" && (!pseudo || !role) && control.hasAttribute("aria-checked")) &&
+        !checkboxSwitchTrack(control, ctx)) return null;
     const colors = colorsApi(), paint = colors.parseColor(computed.backgroundColor);
     if (!paint || paint.a < .5 || colors.chroma(paint) > .15) return null;
     const track = colors.parseColor(ctx.style(control).backgroundColor);
@@ -954,7 +960,7 @@
     const colors = colorsApi(), paint = colors.parseColor(computed.backgroundColor);
     if (!paint || paint.a < .5 || colors.chroma(paint) > .15 || isProductMedia(element)) return null;
     for (let scope = element.parentElement, depth = 0; scope && depth < 3; scope = scope.parentElement, depth++) {
-      if (scope.childElementCount > 8) continue;
+      if (hasMoreChildren(scope, 8)) continue;
       const control = Array.from(scope.children).find(child => child.matches('input[type="radio"]'));
       if (!control) continue;
       if (!control.checked || control.matches(':disabled, [aria-disabled="true"]')) return null;
@@ -2658,7 +2664,7 @@
     // Ordinary already-styled buttons/menus need no scope analysis. Pay for
     // this proof only for repeated containers or unstyled text leaves.
     const mayReusePaint = list.some(node => paintContainers.has(node) ||
-      (node.childElementCount && node.parentElement?.childElementCount >= 32 && node.getRootNode() === document) ||
+      (node.firstElementChild && hasMoreChildren(node.parentElement, 31) && node.getRootNode() === document) ||
       (!node.hasAttribute(MARK) && /^(p|span|b|strong|em|i|small)$/.test(node.localName) &&
         node.parentElement?.getAttribute(MARK)?.split(' ').includes('fg')));
     const paintScope = mayReusePaint ? simplePaintScope() : null;
@@ -2772,7 +2778,12 @@
     // transition guards still invalidates styles across those rows twice per
     // batch. Keep the guards only when this batch can actually animate; old
     // pseudo overrides retain the conservative path for generated transitions.
-    const transitionScopes = new Map();
+    const transitionScopes = new Map(), styles = new Map();
+    const computedStyle = node => {
+      let computed = styles.get(node);
+      if (!computed) { computed = getComputedStyle(node); styles.set(node, computed); }
+      return computed;
+    };
     const mayTransition = node => {
       // A complete authored scope with no transition declarations needs no
       // pre-measurement computed-style pass. Reinspect each batch for CSSOM
@@ -2789,7 +2800,7 @@
           try { if (!node.matches(rules)) return false; } catch {} // Unknown selectors retain the native read.
         }
       }
-      return getComputedStyle(node).transitionDuration.split(",").some(duration => parseFloat(duration) > 0);
+      return computedStyle(node).transitionDuration.split(",").some(duration => parseFloat(duration) > 0);
     };
     const needsCalm = list.icons.size > 0 || [...paintList, ...list.images].some(node =>
       PSEUDO_KEYS.test(node.getAttribute(MARK) || "") || mayTransition(node));
@@ -2798,7 +2809,7 @@
     // Retain list timing/delays; commas inside cubic-bezier() are not separators.
     const motion = [];
     if (needsCalm) for (const node of new Set([...paintList, ...list.images])) {
-      const style = getComputedStyle(node);
+      const style = computedStyle(node);
       const split = value => value.split(/,(?![^()]*\))/).map(part => part.trim());
       const properties = split(style.transitionProperty), durations = split(style.transitionDuration);
       const easing = split(style.transitionTimingFunction), delays = split(style.transitionDelay);
@@ -2858,7 +2869,7 @@
         batchPolarity = null;
       }
     }
-    const styles = new Map(), generatedScopes = new Map();
+    const generatedScopes = new Map();
     const ctx = {
       mode: modeFor(),
       rememberInk: !!paintScope && !paintScope.mayAnimate,
@@ -2879,11 +2890,7 @@
         if (!generatedScopes.has(root)) generatedScopes.set(root, hasAuthoredRules(root, "generated"));
         return generatedScopes.get(root);
       },
-      style(node) {
-        let computed = styles.get(node);
-        if (!computed) { computed = getComputedStyle(node); styles.set(node, computed); }
-        return computed;
-      }
+      style: computedStyle
     };
     if (inheritsMappedInk) {
       // Primary ink and independently owned native ink can stay local on a
@@ -2959,7 +2966,7 @@
     }
     for (const [element, found] of writes) write(element, found, !changed.has(element));
     // Register only repeated, fully styled container rows, never every leaf.
-    for (const [node, found] of writes) if (node.childElementCount && node.parentElement?.childElementCount >= 32 &&
+    for (const [node, found] of writes) if (node.firstElementChild && hasMoreChildren(node.parentElement, 31) &&
       node.hasAttribute(MARK) && node.getRootNode() === document && !node.localName.includes("-")) {
       if (!paintContainers.has(node) && paintContainers.size < MAX_OBSERVED_PAINT) {
         paintContainers.add(node);
