@@ -4310,9 +4310,11 @@
     const UNFLIP = "data-oled-night-unflip", KEEP = "data-oled-night-keep-flip", SCRIM = "data-oled-night-scrim";
     const colors = colorsApi(), queue = new Set();
     const vector = (source) => /^data:image\/svg|\.svg(?:[?#"')]|$)|image\/svg/i.test(source || "");
+    const logo = (img) => /logo|wordmark|brand/i.test(`${img.id} ${img.className} ${img.alt} ${img.currentSrc || img.src}`) ||
+      !!img.closest('header, [role="banner"], a[href="/"]');
     const darkNeutral = (color) => color && colors.luminance(color) < .1 && colors.chroma(color) < .05;
     const visit = (element) => {
-      if (element.localName === "img") { element.toggleAttribute(KEEP, vector(element.currentSrc || element.src)); return; }
+      if (element.localName === "img") { element.toggleAttribute(KEEP, vector(element.currentSrc || element.src) && logo(element)); return; }
       if (element.hasAttribute(SCRIM) || /^(script|style|link|meta|head|svg|path)$/.test(element.localName)) return;
       const style = getComputedStyle(element), image = style.backgroundImage;
       if (image.includes("url(")) {
@@ -4346,14 +4348,14 @@
         if (record.type === "childList") { for (const node of record.addedNodes) if (node.nodeType === Node.ELEMENT_NODE) queue.add(node); }
         else if (!record.attributeName?.startsWith("data-oled-night")) queue.add(record.target);
       }
-      if (queue.size && !frame) frame = requestAnimationFrame(flush);
+      if (queue.size && !frame) frame = setTimeout(flush, 16);
     });
     observer.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style", "src", "srcset"] });
     queue.add(document.documentElement);
-    frame = requestAnimationFrame(flush);
+    frame = setTimeout(flush, 0);
     return () => {
       observer.disconnect();
-      cancelAnimationFrame(frame);
+      clearTimeout(frame);
       for (const element of document.querySelectorAll(`[${UNFLIP}], [${KEEP}], [${SCRIM}]`)) {
         for (const name of [UNFLIP, KEEP, SCRIM]) element.removeAttribute(name);
         element.style.removeProperty("--oln-scrim");
