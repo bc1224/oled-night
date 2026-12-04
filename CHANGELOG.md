@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.107
+
+- "Deepen blacks only" leaves light pages alone. It is meant for sites that are already dark.
+- Dark text over an animated banner that the browser cannot read back stays readable. The banner is dimmed instead of the text turning light on a light sky.
+- Long chat pages that re-render large code blocks (for example grok.com) stay more responsive. A 1600-line block now re-renders in about a third of the time, and opening a long thread full of icons no longer slows down as the thread grows.
+- Switches with a light "off" track stay visible on dark panels, including Stripe checkout options and Material UI switches.
+- Selected radio buttons drawn with a thick dark ring (for example on Stripe checkout) show their selected state on dark pages.
+
 ## 0.6.106
 
 - Thin progress bars, such as Amazon's package tracker, show the filled part and the remaining track clearly on dark pages.
