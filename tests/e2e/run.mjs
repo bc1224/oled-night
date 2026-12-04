@@ -567,12 +567,26 @@ try {
     return {thumb, panel, ratio: ratio(luminance(thumb), luminance(panel))};
   })()`);
   check("checkbox switches: a knob beside its hidden role=switch input stays visible", muiThumb.ratio >= 3, JSON.stringify(muiThumb));
+  const squareSwitch = await page.eval(`(() => {
+    const luminance = color => { const [r, g, b] = color.match(/[0-9.]+/g).map(Number).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
+    const bg = (el, pseudo) => luminance(getComputedStyle(el, pseudo).backgroundColor);
+    const ratio = (a, b) => Math.round((Math.max(a, b) + .05) / (Math.min(a, b) + .05) * 100) / 100;
+    const track = document.getElementById("squareSlider");
+    return {track: ratio(bg(track), bg(document.getElementById("squarePanel"))), knob: ratio(bg(track), bg(track, "::before"))};
+  })()`);
+  check("checkbox switches: a square off switch keeps a visible track and knob", squareSwitch.track >= 2 && squareSwitch.knob >= 3, JSON.stringify(squareSwitch));
+  const pmIcons = await page.eval(`JSON.stringify(['pmCard', 'pmColor'].map(id => { const e = document.getElementById(id); return { id, logo: e.hasAttribute('data-oled-night-logo'), filter: getComputedStyle(e).filter }; }))`).then(JSON.parse);
+  check("checkbox switches: a black payment glyph beside its label turns light", pmIcons[0].logo && /invert/.test(pmIcons[0].filter) && !pmIcons[1].logo && pmIcons[1].filter === "none", JSON.stringify(pmIcons));
   await page.eval("for (const input of document.querySelectorAll('input')) input.click()"); await sleep(400);
   const checkedRatios = await knobRatios();
   check("checkbox switches: checked knob stands out from its track", checkedRatios.every(ratio => ratio >= 3), JSON.stringify(checkedRatios));
   await setSettings({globalEnabled:false}); await sleep(300);
   check("checkbox switches: off restores authored knobs", (await css("slider", "backgroundColor", "::before")) === "rgb(255, 255, 255)" && (await css("knob", "backgroundColor")) === "rgb(255, 255, 255)");
   await resetSettings();
+
+  await page.go(site("127.0.0.1", "dark-checkboxes.html"), 1200);
+  const plateCheck = await page.eval(`JSON.stringify({filter: getComputedStyle(document.getElementById("plateMark")).filter, fill: getComputedStyle(document.querySelector("#plateMark path")).fill, plate: getComputedStyle(document.querySelector("#plateOn+.box"), "::before").borderTopColor})`).then(JSON.parse);
+  check("dark checkboxes: a dark check on a light pseudo plate stays dark", plateCheck.filter === "none" && lum(plateCheck.fill) < .1 && lum(plateCheck.plate) > .5, JSON.stringify(plateCheck));
 
   await page.go(site("127.0.0.1", "progress-tracker.html"), 1200);
   const trackerRatios = await page.eval(`(() => {

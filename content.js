@@ -632,6 +632,23 @@
     if (veiledCanvases.delete(canvas)) canvas.removeAttribute("data-oled-night-veil");
   }
 
+  function pseudoPlate(owner, rect) {
+    if (!owner) return null;
+    const colors = colorsApi();
+    for (const which of ["::before", "::after"]) {
+      const s = getComputedStyle(owner, which);
+      if (!s.content || s.content === "none" || s.content === "normal" || s.display === "none") continue;
+      const w = parseFloat(s.width), h = parseFloat(s.height), bw = parseFloat(s.borderTopWidth) || 0;
+      if (!(w >= rect.width - 1 && h >= rect.height - 1 && w <= 64 && h <= 64)) continue;
+      const inner = Math.min(w, h) - (s.boxSizing === "border-box" ? 2 * bw : 0);
+      const border = s.borderTopStyle !== "none" && colors.parseColor(s.borderTopColor);
+      if (border?.a >= .5 && inner <= 1) return border;
+      const fill = colors.parseColor(s.backgroundColor);
+      if (fill?.a >= .5) return fill;
+    }
+    return null;
+  }
+
   function backdropOf(element, ctx) {
     const chain = [];
     let result = { color: ctx.pageColor, mapped: "#000000" }, canvas = null, over = 0;
@@ -832,6 +849,17 @@
       !!element.closest('a, button, [role="button"], [role="radio"], [aria-haspopup], [data-action]');
   }
 
+  function isLabelledRowIcon(element, computed, source) {
+    if (isProductMedia(element) || !/icon(?:[\W_]|$)/i.test(`${element.className} ${source}`)) return false;
+    const w = parseFloat(computed.width), h = parseFloat(computed.height);
+    if (!(w >= 12 && w <= 32 && h >= 12 && h <= 32)) return false;
+    for (let node = element.parentElement, depth = 0; node && depth < 3; node = node.parentElement, depth++) {
+      const text = node.textContent.trim();
+      if (text) return text.length <= 40 && node.getElementsByTagName("img").length <= 2;
+    }
+    return false;
+  }
+
   // Painted, empty rectangles sharing a track's short axis are bar values,
   // including charts without ARIA roles. Read cached styles, not subtree scans
   // or extra layout measurements. Ordinary panels and standalone separators
@@ -914,13 +942,17 @@
   // A switch's moving knob is state ink, not a second panel to crush to
   // black. Bound this to compact, empty, rounded children or generated knobs
   // of semantic switches; generated knobs otherwise follow surface mapping.
+  function namedSwitchPart(element) {
+    return /(?:^|[\s_-])(?:switch|toggle|slider)(?:$|[\s_-])/i.test(`${element.className} ${element.parentElement?.className || ""}`);
+  }
+
   function checkboxSwitchTrack(control, ctx) {
     if (!control) return false;
     const checkbox = control.matches('input[type="checkbox"]') ? control :
       Array.prototype.find.call(control.parentElement?.children || [], child => child.matches('input[type="checkbox"]'));
     if (!checkbox || checkbox.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_PRECEDING) return false;
     const track = ctx.style(control), w = parseFloat(track.width), h = parseFloat(track.height);
-    return h >= 12 && h <= 40 && w >= h * 1.4 && w <= 96 && parseFloat(track.borderTopLeftRadius) >= h / 3;
+    return h >= 12 && h <= 40 && w >= h * 1.4 && w <= 96 && (parseFloat(track.borderTopLeftRadius) >= h / 3 || namedSwitchPart(control));
   }
 
   function selectedRingMarker(element, computed) {
@@ -962,7 +994,7 @@
         (pseudo && computed.content !== '""' && computed.content !== "''")) return null;
     const w = parseFloat(computed.width), h = parseFloat(computed.height);
     if (!(w >= 8 && w <= 32 && h >= 8 && h <= 32 && w / h >= .5 && w / h <= 2 &&
-        parseFloat(computed.borderTopLeftRadius) >= Math.min(w, h) / 4)) return null;
+        (parseFloat(computed.borderTopLeftRadius) >= Math.min(w, h) / 4 || (pseudo && namedSwitchPart(element))))) return null;
     const control = pseudo ? element : element.parentElement;
     const role = control?.getAttribute("role");
     if (role !== "switch" &&
@@ -1686,7 +1718,8 @@
       // white-on-black together. SVG drop-shadow edges are not reliably painted
       // by every Chrome backend. Colored brands retain their authored paint.
       if (icon && !svg.querySelector('use,image,foreignObject')) {
-        const bg = colors.luminance(backdropOf(svg, ctx).color);
+        const plate = pseudoPlate(svg.parentElement, rect);
+        const bg = colors.luminance(plate || backdropOf(svg, ctx).color);
         let neutral = true, currentColorOnly = true;
         const paints = [], currentParts = [];
         for (const part of svg.querySelectorAll(ICON_PARTS)) {
@@ -1712,6 +1745,7 @@
           /(?:^|[\s_-])logo(?:$|[\s_-])/i.test(`${svg.id} ${svg.getAttribute("class") || ""}`);
         const unreadable = paints.some(c => {
           const ink = colors.luminance(c);
+          if (plate) return (Math.max(bg, ink) + .05) / (Math.min(bg, ink) + .05) < 3;
           // In Automatic mode a light native control inside a dark page is
           // transformed to a dark surface. Its authored backdrop is still
           // light here, so a neutral dark icon also needs inversion.
@@ -1900,7 +1934,8 @@
     const wallLogo = !namedLogo && !isProductMedia(img) && inLogoWall(img);
     // Pixel shape is supporting evidence, never permission to alter a photo.
     // Dark transparent product cutouts can look exactly like sparse black ink.
-    if (isProductMedia(img) || (!namedLogo && !wallLogo && !isControlAsset(img, ctx.style(img), img.currentSrc || img.src))) {
+    const rowIcon = !namedLogo && !wallLogo && !isProductMedia(img) && isLabelledRowIcon(img, ctx.style(img), img.currentSrc || img.src);
+    if (isProductMedia(img) || (!namedLogo && !wallLogo && !rowIcon && !isControlAsset(img, ctx.style(img), img.currentSrc || img.src))) {
       img.removeAttribute(LOGO); img.removeAttribute(LOGO_INK); return;
     }
     if (backdropOf(img, ctx).image) {
@@ -1952,7 +1987,7 @@
           // A filled app icon can have transparent rounded corners and a dark
           // face. Inverting its whole bitmap turns that face white. Reserve
           // inversion for sparse ink, not filled badges of any aspect ratio.
-          const sparseInk = solid / total < 0.4;
+          const sparseInk = solid / total < (rowIcon ? 0.75 : 0.4);
           // Explicitly labelled brand assets keep their original color pixels.
           if (!labelledLogo && sparseInk && light / solid < 0.2 && colorful === 0) img.setAttribute(LOGO, "");
           else if (namedLogo && light / solid < 0.7) { ensureLogoFilter(img); img.setAttribute(LOGO_INK, ""); }

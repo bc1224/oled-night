@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><meta name="color-scheme" content="dark"><title>Dark checkboxes</title>
+<style>
+body{background:#111;color:#ebebeb;font:16px system-ui;margin:24px}
+label{position:relative;display:inline-flex;align-items:center;gap:8px;margin-right:16px}
+label input{position:absolute;opacity:0;inset:0;margin:0}
+.box{position:relative;display:inline-block;width:14px;height:14px}
+.box::before{content:"";position:absolute;inset:0;box-sizing:border-box;width:14px;height:14px;border:2px solid #b0b0b0;border-radius:2px;background:#0e0e0e}
+input:checked+.box::before{border-width:7px;border-color:#d0d0d0}
+.mark{position:absolute;left:2px;top:2px;width:10px;height:10px;fill:#0e0e0e;opacity:0}
+input:checked+.box .mark{opacity:1}
+</style>
+<label><input id="plateOn" type="checkbox" checked><span class="box"><svg id="plateMark" class="mark" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.8 8.4 0.9 5.5l1.2-1.2 1.7 1.7 4.1-4.1 1.2 1.2z"/></svg></span><span>Subscribe</span></label>
+<label><input type="checkbox"><span class="box"><svg class="mark" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.8 8.4 0.9 5.5l1.2-1.2 1.7 1.7 4.1-4.1 1.2 1.2z"/></svg></span><span>Unsubscribe</span></label>
