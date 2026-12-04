@@ -2805,11 +2805,20 @@
     const needsCalm = list.icons.size > 0 || [...paintList, ...list.images].some(node =>
       PSEUDO_KEYS.test(node.getAttribute(MARK) || "") || mayTransition(node));
     if (!needsCalm) { calm.length = 0; calmSelf.clear(); }
+    const calmRoots = new Set(calm);
+    const underCalm = node => {
+      for (let ancestor = node; ancestor; ancestor = ancestor.parentElement) if (calmRoots.has(ancestor)) return true;
+      return false;
+    };
     // Suppress paint transitions without canceling the page's layout motion.
     // Retain list timing/delays; commas inside cubic-bezier() are not separators.
     const motion = [];
     if (needsCalm) for (const node of new Set([...paintList, ...list.images])) {
       const style = computedStyle(node);
+      if (!style.transitionDuration.split(",").some(duration => parseFloat(duration) > 0)) {
+        if (!PSEUDO_KEYS.test(node.getAttribute(MARK) || '')) calmSelf.delete(node);
+        continue;
+      }
       const split = value => value.split(/,(?![^()]*\))/).map(part => part.trim());
       const properties = split(style.transitionProperty), durations = split(style.transitionDuration);
       const easing = split(style.transitionTimingFunction), delays = split(style.transitionDelay);
@@ -2820,11 +2829,11 @@
         const props = property === "all" ? ["opacity", "transform", "translate", "rotate", "scale", "height", "width", "max-height", "max-width", "min-height", "min-width", "top", "right", "bottom", "left", "grid-template-rows", "grid-template-columns", "clip-path"] : [property];
         for (const prop of props) if (prop !== "none" && !COLOR_TRANSITION.test(prop)) retained.push(`${prop} ${durations[index % durations.length]} ${easing[index % easing.length]} ${delays[index % delays.length]}`);
       });
-      if (colorTransition && !calm.some(root => root === node || root.contains(node))) calmSelf.add(node);
+      if (colorTransition && !underCalm(node)) calmSelf.add(node);
       else if (!PSEUDO_KEYS.test(node.getAttribute(MARK) || '')) calmSelf.delete(node);
       // A layout-only ancestor needs no color guard. Writing the inherited
       // motion variable there would invalidate its whole article subtree.
-      if (retained.length && (calmSelf.has(node) || calm.some(root => root === node || root.contains(node)))) {
+      if (retained.length && (calmSelf.has(node) || underCalm(node))) {
         motion.push([node, retained.join(", ")]);
       }
     }
@@ -2957,11 +2966,11 @@
       if (unchanged(element, found)) continue;
       changed.add(element);
       if (!needsCalm && !PSEUDO_KEYS.test(Object.keys(found).join(" "))) continue;
-      if (!calmSelf.has(element) && !calm.some(root => root === element || root.contains(element)) &&
+      if (!calmSelf.has(element) && !underCalm(element) &&
           !PSEUDO_KEYS.test(Object.keys(found).join(' '))) continue;
       if (calmSelf.has(element) || element.closest(`[${NOANIM}]`)) continue;
       const keys = `${element.getAttribute(MARK) || ""} ${Object.keys(found).join(" ")}`;
-      if (INHERITED_KEYS.test(keys)) calm.push(element); else calmSelf.add(element);
+      if (INHERITED_KEYS.test(keys)) { calm.push(element); calmRoots.add(element); } else calmSelf.add(element);
       element.setAttribute(INHERITED_KEYS.test(keys) ? NOANIM : NOANIM_SELF, "");
     }
     for (const [element, found] of writes) write(element, found, !changed.has(element));
