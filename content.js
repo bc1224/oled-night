@@ -923,6 +923,13 @@
     return h >= 12 && h <= 40 && w >= h * 1.4 && w <= 96 && parseFloat(track.borderTopLeftRadius) >= h / 3;
   }
 
+  function isLightOffSwitchTrack(element, computed, ctx) {
+    if (element.childElementCount || element.textContent.trim() || computed.backgroundImage !== "none") return false;
+    if (element.getAttribute("role") !== "switch" && !checkboxSwitchTrack(element, ctx)) return false;
+    const colors = colorsApi(), fill = colors.parseColor(computed.backgroundColor);
+    return !!fill && fill.a >= .5 && colors.chroma(fill) <= .15 && colors.luminance(fill) > .5;
+  }
+
   function switchThumb(element, computed, ctx, pseudo = false) {
     if (ctx.mode === "crush" && !ctx.recolorLightRegions) return null;
     if (!pseudo && element.childElementCount) return null;
@@ -1075,6 +1082,7 @@
     }
     const thumb = switchThumb(element, computed, ctx);
     if (thumb) found.bg = thumb;
+    if ((mode === "oled" || mode === "soft") && found.bg && isLightOffSwitchTrack(element, computed, ctx)) found.bg = "rgb(88 88 96)";
     const radioMarker = siblingRadioMarker(element, computed, ctx);
     if (radioMarker) found.bg = radioMarker;
     if ((mode === "oled" || mode === "soft") && found.bg && checkedStateMarker(element, computed)) found.bg = computed.backgroundColor;

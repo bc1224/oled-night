@@ -15,7 +15,15 @@ input:checked~.knob-span .knob{transform:translateX(20px)}
 .appearance::before{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff}
 .appearance:checked{background:#2196f3}
 .appearance:checked::before{transform:translateX(20px)}
+.panel{background:#fff;border-radius:8px;padding:16px;max-width:420px}
+.stripe-slider{position:relative;display:inline-block;padding:0;border:0;background:none;vertical-align:middle}
+.stripe-slider input{position:absolute;opacity:0;width:0;height:0}
+.stripe-track{display:block;position:relative;width:32px;height:20px;box-sizing:border-box;border-radius:10px;background:rgb(227,232,238);border:1px solid rgba(42,47,69,.05)}
+.stripe-track::before{content:"";position:absolute;left:0;top:0;width:18px;height:18px;border-radius:50%;background:#fff}
+.stripe-slider input:checked+.stripe-track{background:#0570de}
+.stripe-slider input:checked+.stripe-track::before{transform:translateX(12px)}
 </style>
 <div class="card"><label class="switch"><input id="sliderInput" type="checkbox"><span id="slider" class="slider"></span></label> Free shipping for a year</div>
 <div class="card"><label class="switch"><input id="knobInput" type="checkbox"><span class="knob-span"><span id="knob" class="knob"></span></span></label> Delivery protection</div>
 <div class="card"><input id="appearanceSwitch" class="appearance" type="checkbox" role="switch"> Email updates</div>
+<div class="panel" id="stripePanel"><button class="stripe-slider" type="button"><input id="stripeInput" type="checkbox" readonly tabindex="-1"><label id="stripeTrack" class="stripe-track"></label></button> Recurring payment</div>

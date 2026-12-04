@@ -544,6 +544,14 @@ try {
   })()`);
   const uncheckedRatios = await knobRatios();
   check("checkbox switches: unchecked knob stands out from its track", uncheckedRatios.every(ratio => ratio >= 3), JSON.stringify(uncheckedRatios));
+  const offTrack = await page.eval(`(() => {
+    const luminance = color => { const [r, g, b] = color.match(/[0-9.]+/g).map(Number).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
+    const bg = (el, pseudo) => luminance(getComputedStyle(el, pseudo).backgroundColor);
+    const ratio = (a, b) => Math.round((Math.max(a, b) + .05) / (Math.min(a, b) + .05) * 100) / 100;
+    const track = document.getElementById("stripeTrack");
+    return {track: ratio(bg(track), bg(document.getElementById("stripePanel"))), knob: ratio(bg(track), bg(track, "::before"))};
+  })()`);
+  check("checkbox switches: a light off track stays visible on its dark panel", offTrack.track >= 2 && offTrack.knob >= 3, JSON.stringify(offTrack));
   await page.eval("for (const input of document.querySelectorAll('input')) input.click()"); await sleep(400);
   const checkedRatios = await knobRatios();
   check("checkbox switches: checked knob stands out from its track", checkedRatios.every(ratio => ratio >= 3), JSON.stringify(checkedRatios));
