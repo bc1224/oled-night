@@ -169,6 +169,7 @@
   let canvasPaint = new WeakMap();
   let canvasVisits = new WeakMap();
   let canvasWatch = null;
+  const veiledCanvases = new Set();
   let mediaCopyMeasurements = new WeakSet();
   let textTiers = new WeakMap();
   // Each sampled logo remembers the source it was sampled from, so a lazy
@@ -546,7 +547,8 @@
       if (!copies) mediaCopies.set(node, copies = new Set());
       copies.add(copy);
     }
-    return candidates.some(media => {
+    let unread = null;
+    const painted = candidates.some(media => {
       const underlay = media.getBoundingClientRect();
       if (!underlay.width || !underlay.height || !content.width || !content.height) return false;
       const overlapWidth = Math.max(0, Math.min(underlay.right, content.right) - Math.max(underlay.left, content.left));
@@ -567,11 +569,12 @@
       // see-through particles over the page. Only its pixels can tell, and a
       // WebGL buffer is readable only during a frame, so the answer arrives
       // later and repairs the copies that depend on it.
-      if (media.localName === "canvas" && !canvasOpaque(media)) return false;
       for (let node = media; node && node !== sibling.parentElement; node = node.parentElement)
         if (parseFloat(ctx.style(node).opacity) < 0.1) return false;
+      if (media.localName === "canvas" && !canvasOpaque(media)) { unread ||= media; return false; }
       return true;
     });
+    return painted || unread;
   }
 
   // Lazy artwork draws only while it is on screen, so an unanswered canvas
@@ -604,6 +607,7 @@
       } catch { canvasWatch?.unobserve(canvas); return; } // Tainted or zero-sized: stays unknown.
       if (alpha >= 0.6) {
         canvasPaint.set(canvas, true);
+        unveilCanvas(canvas);
         canvasWatch?.unobserve(canvas);
         const copies = mediaCopies.get(canvas);
         if (copies) { queueMediaCopies(copies); schedule(); }
@@ -612,9 +616,19 @@
     requestAnimationFrame(probe);
   }
 
+  function veilCanvas(canvas) {
+    if (veiledCanvases.has(canvas) || canvasPaint.get(canvas)) return;
+    veiledCanvases.add(canvas);
+    canvas.setAttribute("data-oled-night-veil", "");
+  }
+
+  function unveilCanvas(canvas) {
+    if (veiledCanvases.delete(canvas)) canvas.removeAttribute("data-oled-night-veil");
+  }
+
   function backdropOf(element, ctx) {
     const chain = [];
-    let result = { color: ctx.pageColor, mapped: "#000000" };
+    let result = { color: ctx.pageColor, mapped: "#000000" }, canvas = null, over = 0;
     for (let node = element; node; node = node.assignedSlot || parentAcrossShadow(node)) {
       // <html>/<body> are painted black by our root rule; use their original color.
       if (node === document.documentElement || node === document.body) break;
@@ -655,6 +669,7 @@
         const frame = node.parentElement?.getBoundingClientRect();
         const content = node.getBoundingClientRect();
         const media = frame && mediaUnderlay(sibling, frame, content, ctx, node);
+        if (media?.localName === "canvas") { if (!canvas) { canvas = media; over = chain.length; } continue; }
         // A <picture> can have a zero-sized inline box when its absolutely
         // positioned image fills the slide. mediaUnderlay validates the actual
         // rendered image bounds and overlap, so the wrapper's box is irrelevant.
@@ -664,6 +679,11 @@
         }
       }
       if (result.image) break;
+    }
+    if (canvas && !result.image) {
+      const veiled = { ...result, canvas };
+      for (let index = 0; index < chain.length; index++) ctx.backdrop.set(chain[index], index < over ? veiled : result);
+      return veiled;
     }
     for (const node of chain) ctx.backdrop.set(node, result);
     return result;
@@ -1348,6 +1368,7 @@
         if (found.field && !element.matches(':disabled, [aria-disabled="true"]')) tier = 1;
         textTiers.set(element, tier);
         found.fg = colors.mapForeground(text, tier);
+        if (backdrop.canvas && colors.luminance(text) < 0.2) veilCanvas(backdrop.canvas);
       }
     }
     // A large structural wrapper with no own text or generated content needs
@@ -2170,6 +2191,21 @@
   function recheckFrameHost() {
     if (!active || !frameDocumentClear || !document.documentElement.hasAttribute("data-oled-night-root")) return;
     try { document.documentElement.toggleAttribute("data-oled-night-transparent-frame", frameHostDark()); } catch {}
+  }
+
+  function keepsNativePage(site) {
+    return site === "deepen" && !darkPage;
+  }
+
+  function followPolarity(nowDark) {
+    if (nowDark === null || nowDark === undefined || nowDark === darkPage) return false;
+    const site = currentSiteMode();
+    if (site === "recolor") return false;
+    if (site !== "deepen") { enable(); return true; }
+    darkPage = nowDark;
+    if (keepsNativePage(site)) document.documentElement.setAttribute("data-oled-night-page", "none");
+    else document.documentElement.removeAttribute("data-oled-night-page");
+    return false;
   }
 
   function modeFor() {
@@ -2999,7 +3035,7 @@
       // two complete style recalculations before one paint.
       if (schemeSensitive || document.documentElement.style.colorScheme.trim().toLowerCase() === "light") {
         const nowDark = remeasurePolarity();
-        if (nowDark !== darkPage && !["recolor", "deepen"].includes(currentSiteMode())) { enable(); return; }
+        if (followPolarity(nowDark)) return;
       } else batchPolarity = { dark: null };
     }
     const trees = [...pendingTrees];
@@ -3011,8 +3047,7 @@
     process(trees, selves);
     const nowDark = batchPolarity?.dark;
     batchPolarity = null;
-    if (nowDark !== null && nowDark !== undefined && nowDark !== darkPage &&
-        !["recolor", "deepen"].includes(currentSiteMode())) { enable(); return; }
+    if (followPolarity(nowDark)) return;
     // Elements decided before a page sheet existed were decided again on
     // their own, with the page color it sets. The record holds every element
     // decided before then, so a changed page color needs no whole-document
@@ -4418,6 +4453,7 @@
          alias supplies that fallback without a descendant highlight in Blink. */
       ${root}:not([data-oled-night-page="none"]) ::-moz-selection { background: rgb(38 79 140) !important; color: #fff !important; }
       html[data-oled-night-root][data-oled-night-dim]:not([data-oled-night-invert]) :is(img, video) { filter: brightness(0.78) !important; }
+      html[data-oled-night-root]:not([data-oled-night-invert]) canvas[data-oled-night-veil] { filter: brightness(0.3) !important; }
       html[data-oled-night-invert] { filter: invert(1) hue-rotate(180deg) !important; background: #fff !important; }
       html[data-oled-night-root]:not([data-oled-night-invert]) img[${LOGO}] { filter: invert(1) hue-rotate(180deg) !important; }
       html[data-oled-night-root]:not([data-oled-night-invert]) img[${LOGO_INK}] { filter: url("#oled-night-logo-ink") !important; }
@@ -4666,6 +4702,7 @@
     canvasPaint = new WeakMap();
     canvasVisits = new WeakMap();
     canvasWatch?.disconnect(); canvasWatch = null;
+    for (const canvas of [...veiledCanvases]) unveilCanvas(canvas);
     mediaCopyMeasurements = new WeakSet();
     textTiers = new WeakMap();
     removeEarly();
@@ -4765,7 +4802,7 @@
     }
     const mode = modeFor();
     root.setAttribute('data-oled-night-mode', mode);
-    if (mode === "none") root.setAttribute("data-oled-night-page", "none");
+    if (mode === "none" || keepsNativePage(site)) root.setAttribute("data-oled-night-page", "none");
     root.style.setProperty("--oled-night-page", mode === "soft" ? "#101014" : "#000");
     // Search pages hydrate thousands of repeated result, filter and ad nodes.
     // Style their shared retail components through the cascade, including cards

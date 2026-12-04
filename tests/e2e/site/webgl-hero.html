@@ -1,0 +1,23 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>WebGL hero</title>
+<style>
+body { margin: 0; background: #fafafa; font: 16px sans-serif; }
+.hero { position: relative; height: 360px; background: linear-gradient(#9cc1e7, rgba(250,250,250,0)); }
+.layer { position: absolute; inset: 0; overflow: hidden; }
+.layer canvas { display: block; width: 100%; height: 100%; }
+.copy { position: relative; padding: 120px 40px; }
+#lightHeroTitle { color: rgb(21, 36, 67); margin: 0; }
+.dark { background: #000; }
+#darkHeroTitle { color: #fff; margin: 0; }
+</style></head>
+<body>
+<section class="hero" id="lightHero"><div class="layer"><canvas id="lightScene" width="320" height="180"></canvas></div><div class="copy"><h1 id="lightHeroTitle">Into the clouds</h1></div></section>
+<section class="hero dark" id="darkHero"><div class="layer"><canvas id="darkScene" width="320" height="180"></canvas></div><div class="copy"><h1 id="darkHeroTitle">Into the night</h1></div></section>
+<script>
+for (const [id, color] of [["lightScene", [0.93, 0.95, 1, 0.8]], ["darkScene", [0.04, 0.05, 0.12, 1]]]) {
+  const gl = document.getElementById(id).getContext("webgl", { preserveDrawingBuffer: false });
+  gl.clearColor(...color);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+}
+</script>
+</body></html>

@@ -710,6 +710,7 @@ try {
   await setSettings({ siteRules: { localhost: "deepen" } });
   await other.go(site("localhost", "light.html"));
   check("deepen-only leaves light page content alone", (await other.eval("getComputedStyle(document.getElementById('info')).backgroundColor")) === "rgb(232, 240, 254)");
+  check("deepen-only keeps a light page's own background behind its dark text", (await other.eval("getComputedStyle(document.body).backgroundColor")) === "rgb(255, 255, 255)" && (await other.eval("getComputedStyle(document.documentElement).colorScheme")) !== "dark");
   await setSettings({ siteRules: { localhost: "off" } });
   await other.go(site("localhost", "light.html"));
   check("off mode leaves site untouched", (await other.eval("document.documentElement.hasAttribute('data-oled-night-root') || !!document.getElementById('oled-night-early')")) === false);
@@ -907,6 +908,16 @@ try {
   check("layered card: an empty cover-image layer keeps the coupon text's original ink", await css("couponLine", "color") === "rgb(77, 77, 77)", await css("couponLine", "color"));
   check("layered card: an empty vector-image layer does not pin dark text", lum(await css("vectorCouponLine", "color")) > 0.3, await css("vectorCouponLine", "color"));
   check("layered card: a see-through canvas does not pin dark title ink", lum(await css("clearCanvasTitle", "color")) > 0.3, await css("clearCanvasTitle", "color"));
+  check("layered card: an opaque painted canvas is not dimmed", !(await page.eval("document.getElementById('paintedCanvas').hasAttribute('data-oled-night-veil')")));
+  await page.go(site("127.0.0.1", "webgl-hero.html"), 1800);
+  const webgl = await page.eval("(() => { const read = id => { const c = document.createElement('canvas'); c.width = c.height = 2; const x = c.getContext('2d'); x.drawImage(document.getElementById(id), 0, 0, 2, 2); return x.getImageData(0, 0, 1, 1).data[3]; }; return { unread: read('lightScene'), light: getComputedStyle(document.getElementById('lightScene')).filter, dark: getComputedStyle(document.getElementById('darkScene')).filter }; })()");
+  check("webgl hero: a light unreadable scene behind dark ink is dimmed under the lifted title", webgl.unread === 0 && /brightness\(0\.3\)/.test(webgl.light) && lum(await css("lightHeroTitle", "color")) > 0.3, JSON.stringify(webgl));
+  check("webgl hero: a dark scene behind white ink is not dimmed", webgl.dark === "none" && lum(await css("darkHeroTitle", "color")) > 0.5, JSON.stringify(webgl));
+  await setSettings({ globalEnabled: false });
+  await sleep(500);
+  check("webgl hero: turning off removes the dimming", (await page.eval("getComputedStyle(document.getElementById('lightScene')).filter")) === "none" && !(await page.eval("document.getElementById('lightScene').hasAttribute('data-oled-night-veil')")));
+  await resetSettings();
+  await sleep(300);
   await page.go(site("127.0.0.1", "component-names.html"));
   const [tileBg, tileInk, actionInk] = [await page.eval("getComputedStyle(document.querySelector('.tile')).backgroundColor"), await css("tileTitle", "color"), await shadowCss("tileAction", "inner", "color")];
   check("components: a text tile named like media is themed", lum(tileBg) < 0.05 && lum(tileInk) > 0.5, `${tileInk} on ${tileBg}`);
