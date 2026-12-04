@@ -16,6 +16,8 @@
   .graphic { z-index: 1; padding: 90px 20px 0; }
   .graphic p { margin: 0 0 4px; font-size: 12px; }
   .backdrop img, .backdrop canvas { display: block; width: 100%; height: 100%; }
+  #lateBackdrop { opacity: 0; transition: opacity .5s; }
+  #lateBackdrop.loaded { opacity: 1; }
   /* A store coupon card paints its artwork on an empty cover layer. */
   .coupon { position: relative; display: flex; align-items: center; width: 600px; height: 74px; padding: 8px 16px; overflow: hidden; border-radius: 4px; }
   .coupon .art { position: absolute; inset: 0; background: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8+uPnfwAJ0wPdWKq5KgAAAABJRU5ErkJggg==") center / cover no-repeat; }
@@ -42,6 +44,12 @@
   </button>
   <button class="card">
     <div class="entry"></div>
+    <div class="text"><h3 id="lateCanvasTitle">Title over artwork that arrives later</h3></div>
+    <div class="border"></div>
+    <div class="inner"><div class="content"><div class="backdrop" id="lateBackdrop"></div></div></div>
+  </button>
+  <button class="card">
+    <div class="entry"></div>
     <div class="text"><h3 id="clearCanvasTitle">Title over see-through particles</h3></div>
     <div class="border"></div>
     <div class="inner"><div class="content"><div class="backdrop"><canvas id="clearCanvas" width="340" height="300"></canvas></div></div></div>
@@ -60,6 +68,14 @@
   painted.fillStyle = "#f4f6f8"; painted.fillRect(0, 0, 340, 300);
   const clear = document.getElementById("clearCanvas").getContext("2d");
   clear.fillStyle = "#635bff"; clear.fillRect(40, 200, 3, 3); clear.fillRect(200, 240, 3, 3);
+  setTimeout(() => {
+    const late = document.createElement("canvas");
+    late.width = 340; late.height = 300;
+    document.getElementById("lateBackdrop").append(late);
+    const paint = late.getContext("2d");
+    paint.fillStyle = "#f4f6f8"; paint.fillRect(0, 0, 340, 300);
+    requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById("lateBackdrop").classList.add("loaded")));
+  }, 900);
 </script>
 </body>
 </html>

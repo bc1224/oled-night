@@ -98,6 +98,7 @@
   const THEME_ATTRIBUTE = /theme|dark|light|scheme|mode|appearance/i;
   let stopYouTubeTheme = null;
   let stopNativeChat = null;
+  let stopInvertAssist = null;
   let earlyChatSheet = null;
   const EMPTY_CHAT = 'html:not(:has(main, [role="main"], form, [role="dialog"], #challenge-stage))';
   let challengeTimer = null;
@@ -166,6 +167,7 @@
   let originalSurface = new WeakMap();
   const slottedMarked = new Set();
   let mediaCopies = new WeakMap();
+  const fadingLayers = new WeakSet();
   let canvasPaint = new WeakMap();
   let canvasVisits = new WeakMap();
   let canvasWatch = null;
@@ -529,8 +531,10 @@
       // starved by a deep product mock-up that happens to come before it.
       const pending = sibling.hasChildNodes() || sibling.matches("img, video, canvas") ? [sibling] : [];
       if (!pending.length && hasImageBackdrop(ctx.style(sibling))) candidates.push(sibling);
+      candidates.slots = [];
       for (let visited = 0; pending.length && visited < 48; visited++) {
         const node = pending.shift();
+        if (!node.childElementCount && !node.matches("img, video, canvas") && !node.textContent.trim()) candidates.slots.push(node);
         if (node.matches("img, video, canvas")) candidates.push(node);
         // Responsive <picture> sources are metadata, not separate branches.
         // They must not push its actual image past the wrapper fanout bound.
@@ -541,7 +545,7 @@
     }
     // A video may have no dimensions on the first pass. Remember only the
     // local copies that depend on it, so readiness can repair those copies.
-    for (const media of candidates) for (let node = media; node && node !== sibling.parentElement; node = node.parentElement) {
+    for (const media of [...candidates, ...(candidates.slots || [])]) for (let node = media; node && node !== sibling.parentElement; node = node.parentElement) {
       let copies = mediaCopies.get(node);
       if (!copies) mediaCopies.set(node, copies = new Set());
       copies.add(copy);
@@ -569,8 +573,20 @@
       // later and repairs the copies that depend on it.
       if (media.localName === "canvas" && !canvasOpaque(media)) return false;
       for (let node = media; node && node !== sibling.parentElement; node = node.parentElement)
-        if (parseFloat(ctx.style(node).opacity) < 0.1) return false;
+        if (parseFloat(ctx.style(node).opacity) < 0.1) { awaitFadeIn(node); return false; }
       return true;
+    });
+  }
+
+  function awaitFadeIn(node) {
+    if (fadingLayers.has(node)) return;
+    const running = node.getAnimations?.() || [];
+    if (!running.length) return;
+    fadingLayers.add(node);
+    Promise.allSettled(running.map(animation => animation.finished)).then(() => {
+      fadingLayers.delete(node);
+      const copies = mediaCopies.get(node);
+      if (active && copies) { queueMediaCopies(copies); schedule(); }
     });
   }
 
@@ -952,10 +968,10 @@
   // the authored design (a white label on a brand color). Other ink (often
   // our own lightened ink, inherited from a wrapper) becomes dark, colored
   // text keeping its hue.
-  function keptInk(computed, surface) {
+  function keptInk(computed, surface, darken = false) {
     const colors = colorsApi(), text = colors.parseColor(computed.color);
     const bg = colors.luminance(surface), ink = colors.luminance(text);
-    if ((Math.max(bg, ink) + 0.05) / (Math.min(bg, ink) + 0.05) >= 4.5 || bg <= 0.5 && ink >= 0.4) return computed.color;
+    if (!darken && ((Math.max(bg, ink) + 0.05) / (Math.min(bg, ink) + 0.05) >= 4.5 || bg <= 0.5 && ink >= 0.4)) return computed.color;
     return colors.chroma(text) > 0.15 ? `color-mix(in srgb, rgb(${text.r} ${text.g} ${text.b}) 45%, black)` : "rgb(32 33 36)";
   }
 
@@ -964,6 +980,19 @@
     // its separate native label, and keep the Legend link's lime and black.
     return ctx.robinhood && ctx.mode === "crush" &&
       element.closest('button:disabled, a[href="/legend"], a[href^="/legend?"]');
+  }
+
+  function liftedControlFace(element, computed, ctx) {
+    if (computed.backgroundImage !== "none" || !element.matches('a, button, [role="button"], input[type="submit"], input[type="button"]')) return null;
+    if (!element.textContent.trim() && !element.matches("input")) return null;
+    const colors = colorsApi(), face = colors.parseColor(computed.backgroundColor), ink = colors.parseColor(computed.color);
+    if (!face || face.a < .95 || colors.luminance(face) >= .08 || (colors.chroma(face) > .3 && colors.luminance(face) > .02) ||
+      !ink || ink.a < .5 || colors.luminance(ink) < .4 || paintsInk(computed, element)) return null;
+    const outside = backdropOf(parentAcrossShadow(element), ctx);
+    if (outside.image || !outside.color || colors.luminance(outside.color) <= .5) return null;
+    const box = element.getBoundingClientRect();
+    if (!(box.height >= 20 && box.height <= 72 && box.width >= 40 && box.width <= 480)) return null;
+    return colors.liftControlFace(face);
   }
 
   function decide(element, ctx) {
@@ -1095,7 +1124,7 @@
     // Flat list rows that repeat their canvas paint should not become little
     // raised rectangles around transparent controls (appointment time slots).
     if (mode === "oled" && found.bg && computed.backgroundImage === "none" && computed.boxShadow === "none" &&
-        element.matches('[role="listitem"], [role="list"], [role="row"], [role="cell"], [role="gridcell"]') && !element.matches(CONTROL) &&
+        (element.matches('[role="listitem"], [role="list"], [role="row"], [role="cell"], [role="gridcell"]') || !/^(absolute|fixed)$/.test(computed.position)) && !element.matches(CONTROL) &&
         ["TopLeft", "TopRight", "BottomLeft", "BottomRight"].every(corner => parseFloat(computed[`border${corner}Radius`]) === 0) &&
         SIDES.every(([side]) => computed[`border${side}Style`] === "none" || parseFloat(computed[`border${side}Width`]) === 0)) {
       const bg = originalSurface.get(element)?.color, parent = backdropOf(parentAcrossShadow(element), ctx);
@@ -1111,6 +1140,8 @@
         computed.backgroundImage === "none" && !paintsInk(computed, element))
       found.bg = computed.backgroundColor;
     if (mode === "oled" && isPageLayout(element, computed, colors.parseColor(computed.backgroundColor))) found.bg = "#000000";
+    const face = (mode === "oled" || mode === "soft") && liftedControlFace(element, computed, ctx);
+    if (face) found.bg = face;
     // A light card on a light page is separated only by its dark drop shadow
     // (rewards interstitials, sign-in cards). Once both are dark the shadow is
     // invisible. Outline it faintly instead of lifting the fill to grey.
@@ -1180,6 +1211,10 @@
     if (nativeSurface?.color && (mode === "oled" || mode === "soft") && !paintsInk(computed, element))
       nativeSurface.dark = colors.provenDarkColor(computed.backgroundColor) && colors.provenDarkImage(computed.backgroundImage) ||
         colors.provenDarkColor(found.bg ?? computed.backgroundColor) && colors.provenDarkImage(found.img ?? computed.backgroundImage);
+    if (face && nativeSurface) {
+      nativeSurface.dark = false;
+      nativeSurface.face = colors.parseColor(face);
+    }
     if (element.matches("input, textarea, select")) found.field = "1";
     if (mode === "crush") {
       // The parent may have been recolored as a light UI island while this
@@ -1337,7 +1372,7 @@
       } else if (backdrop.dark === false) {
         // Light surface guard: the surface behind this text stays light, so
         // lightened ink would vanish on it.
-        found.fg = keptInk(computed, backdrop.color);
+        found.fg = keptInk(computed, backdrop.face || backdrop.color, !!backdrop.face);
         kept = true;
       } else {
         let tier = colors.textTier(text, backdrop.color);
@@ -4271,6 +4306,62 @@
     }`));
   }
 
+  function startInvertAssist() {
+    const UNFLIP = "data-oled-night-unflip", KEEP = "data-oled-night-keep-flip", SCRIM = "data-oled-night-scrim";
+    const colors = colorsApi(), queue = new Set();
+    const vector = (source) => /^data:image\/svg|\.svg(?:[?#"')]|$)|image\/svg/i.test(source || "");
+    const darkNeutral = (color) => color && colors.luminance(color) < .1 && colors.chroma(color) < .05;
+    const visit = (element) => {
+      if (element.localName === "img") { element.toggleAttribute(KEEP, vector(element.currentSrc || element.src)); return; }
+      if (element.hasAttribute(SCRIM) || /^(script|style|link|meta|head|svg|path)$/.test(element.localName)) return;
+      const style = getComputedStyle(element), image = style.backgroundImage;
+      if (image.includes("url(")) {
+        element.toggleAttribute(UNFLIP, !vector(image) && !element.childElementCount && !element.textContent.trim() &&
+          element.offsetWidth >= 24 && element.offsetHeight >= 24);
+      } else if (image.includes("gradient(")) {
+        const stops = (image.match(/rgba?\([^)]*\)/g) || []).map(token => colors.parseColor(token));
+        if (stops.length && stops.every(stop => stop && (stop.a === 0 || darkNeutral(stop))) && stops.some(stop => stop.a < 1)) {
+          element.style.setProperty("--oln-scrim-img", image.replace(/rgba?\([^)]*\)/g, token => `rgba(255, 255, 255, ${colors.parseColor(token).a})`));
+          element.setAttribute(SCRIM, "img");
+        }
+      }
+      const fill = colors.parseColor(style.backgroundColor);
+      if (fill && fill.a >= .15 && fill.a < .95 && darkNeutral(fill)) {
+        element.style.setProperty("--oln-scrim", `rgba(255, 255, 255, ${fill.a})`);
+        element.setAttribute(SCRIM, element.hasAttribute(SCRIM) ? "img bg" : "bg");
+      }
+    };
+    let frame = 0;
+    const flush = () => {
+      frame = 0;
+      for (const node of queue) {
+        if (!node.isConnected) continue;
+        visit(node);
+        for (const child of node.querySelectorAll("*")) visit(child);
+      }
+      queue.clear();
+    };
+    const observer = new MutationObserver(records => {
+      for (const record of records) {
+        if (record.type === "childList") { for (const node of record.addedNodes) if (node.nodeType === Node.ELEMENT_NODE) queue.add(node); }
+        else if (!record.attributeName?.startsWith("data-oled-night")) queue.add(record.target);
+      }
+      if (queue.size && !frame) frame = requestAnimationFrame(flush);
+    });
+    observer.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style", "src", "srcset"] });
+    queue.add(document.documentElement);
+    frame = requestAnimationFrame(flush);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      for (const element of document.querySelectorAll(`[${UNFLIP}], [${KEEP}], [${SCRIM}]`)) {
+        for (const name of [UNFLIP, KEEP, SCRIM]) element.removeAttribute(name);
+        element.style.removeProperty("--oln-scrim");
+        element.style.removeProperty("--oln-scrim-img");
+      }
+    };
+  }
+
   function startNativeChat() {
     // A sheet owned by the document survives ChatGPT replacing its root or
     // reconciling its head. Keep the app's authored light theme and controls.
@@ -4510,6 +4601,10 @@
       ${root}[data-oled-night-site="gmail"] tr.zA.zE td, ${root}[data-oled-night-site="gmail"] tr.zA.zE td * { color: hsl(0 0% var(--oln-light, 88%)) !important; }
       ${root}[data-oled-night-site="gmail"] tr.zA.yO td, ${root}[data-oled-night-site="gmail"] tr.zA.yO td * { color: hsl(0 0% max(40%, calc(var(--oln-light, 88%) * 0.66))) !important; }
       html[data-oled-night-invert] :is(img, video, iframe, embed, object) { filter: invert(1) hue-rotate(180deg) !important; }
+      html[data-oled-night-invert] [data-oled-night-unflip] { filter: invert(1) hue-rotate(180deg) !important; }
+      html[data-oled-night-invert] img[data-oled-night-keep-flip] { filter: none !important; }
+      html[data-oled-night-invert] [data-oled-night-scrim~="bg"] { background-color: var(--oln-scrim) !important; }
+      html[data-oled-night-invert] [data-oled-night-scrim~="img"] { background-image: var(--oln-scrim-img) !important; }
       /* Amazon's dark line-art UI icons are drawn for its light bar. Flipping
          them back with the photos left a dark bell on the inverted dark bar. */
       html[data-oled-night-invert][data-oled-night-site="amazon"] :is(#nav-bell .nav-bell-icon, #abn-hamburger-menu img) { filter: none !important; }
@@ -4593,6 +4688,8 @@
     localSpriteWaiters.clear();
     stopNativeChat?.();
     stopNativeChat = null;
+    stopInvertAssist?.();
+    stopInvertAssist = null;
     stopYouTubeTheme?.();
     stopYouTubeTheme = null;
     document.removeEventListener("load", onSheetLoad, true);
@@ -4754,6 +4851,7 @@
       root.setAttribute('data-oled-night-mode', 'invert');
       root.setAttribute("data-oled-night-invert", "");
       root.setAttribute("data-oled-night-page", "none");
+      stopInvertAssist ||= startInvertAssist();
       return;
     }
     // ChatGPT owns a complete native palette. Long streaming conversations must

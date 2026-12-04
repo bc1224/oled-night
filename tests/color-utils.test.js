@@ -5,6 +5,8 @@ assert.deepEqual(colors.parseColor("rgba(255, 0, 12, 0.5)"), { r: 255, g: 0, b: 
 assert.match(colors.mapBackground(colors.parseColor("rgb(255,255,255)"), "oled"), /^rgb\(calc\(14 \+ 10 \*/);
 assert.notEqual(colors.mapBackground(colors.parseColor("rgb(255,255,255)"), "oled"), colors.mapBackground(colors.parseColor("rgb(242,242,242)"), "oled"));
 assert.equal(colors.mapBackground(colors.parseColor("rgba(0,0,0,0)"), "oled"), null);
+assert.equal(colors.liftControlFace(colors.parseColor("rgb(0,0,0)")), "rgb(230 230 230)");
+assert.equal(colors.liftControlFace(colors.parseColor("rgb(31,22,69)")), "rgb(195 186 233)");
 assert.match(colors.mapBackground(colors.parseColor("rgb(0,120,255)"), "oled"), /^hsl\(.*var\(--oln-strength/);
 assert.equal(colors.mapForeground(colors.parseColor("rgb(15,15,15)")), "hsl(0 0% var(--oln-light, 88%))");
 assert.equal(colors.mapForeground(colors.parseColor("rgb(240,240,240)")), "hsl(0 0% var(--oln-light, 88%))");

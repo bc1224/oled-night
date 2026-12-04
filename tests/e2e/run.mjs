@@ -18,6 +18,8 @@ import { youtubeMusicScenario } from './youtube-music-scenario.mjs';
 import { previewTuningScenario } from './preview-tuning-scenario.mjs';
 import { lightSurfaceProbe } from './light-surface-scenario.mjs';
 import { classChurnScenario } from './class-churn-scenario.mjs';
+import { invertParityProbe, judgeInvertParity } from './invert-parity-scenario.mjs';
+import { invertSafetyProbe, judgeInvertSafety } from './invert-safety-scenario.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 // EXT_PATH lets the suite run against an unzipped release instead of the source tree.
@@ -707,6 +709,8 @@ try {
   await setSettings({ siteRules: { localhost: "invert" } });
   await other.go(site("localhost", "canvas.html"));
   check("invert mode flips page, flips images back", /invert\(1\)/.test(await other.eval("getComputedStyle(document.documentElement).filter")) && /invert\(1\)/.test(await other.eval("getComputedStyle(document.getElementById('photo')).filter")));
+  await other.go(site("localhost", "invert-safety.html"), 1800);
+  for (const [name, ok, detail] of judgeInvertSafety(await other.eval(`(${invertSafetyProbe.toString()})()`))) check(name, ok, detail);
   await setSettings({ siteRules: { localhost: "deepen" } });
   await other.go(site("localhost", "light.html"));
   check("deepen-only leaves light page content alone", (await other.eval("getComputedStyle(document.getElementById('info')).backgroundColor")) === "rgb(232, 240, 254)");
@@ -904,6 +908,8 @@ try {
   await page.go(site("127.0.0.1", "layered-card-media.html"), 1800);
   check("layered card: a photo in a non-adjacent layer keeps the title's original ink", await css("photoCardTitle", "color") === "rgb(6, 27, 49)", await css("photoCardTitle", "color"));
   check("layered card: an opaque painted canvas keeps the title's original ink", await css("paintedCanvasTitle", "color") === "rgb(6, 27, 49)", await css("paintedCanvasTitle", "color"));
+  await sleep(1500);
+  check("layered card: artwork inserted after the title was themed restores the title's original ink", await css("lateCanvasTitle", "color") === "rgb(6, 27, 49)", await css("lateCanvasTitle", "color"));
   check("layered card: an empty cover-image layer keeps the coupon text's original ink", await css("couponLine", "color") === "rgb(77, 77, 77)", await css("couponLine", "color"));
   check("layered card: an empty vector-image layer does not pin dark text", lum(await css("vectorCouponLine", "color")) > 0.3, await css("vectorCouponLine", "color"));
   check("layered card: a see-through canvas does not pin dark title ink", lum(await css("clearCanvasTitle", "color")) > 0.3, await css("clearCanvasTitle", "color"));
@@ -916,6 +922,8 @@ try {
     const [bg, ink] = [await page.eval(`getComputedStyle(document.querySelector('.${band}')).backgroundColor`), await css(band + "Text", "color")];
     check(`bright surfaces: text on the ${band} band clears body contrast`, ratio(bg, ink) >= 4.5, `${ink} on ${bg} = ${ratio(bg, ink).toFixed(2)}`);
   }
+  await page.go(site("127.0.0.1", "invert-parity.html"));
+  for (const [name, ok, detail] of judgeInvertParity(await page.eval(`(${invertParityProbe.toString()})()`))) check(name, ok, detail);
   await page.go(site("127.0.0.1", "negative-z-media.html"));
   const [rootBg, bodyBg] = [await page.eval("getComputedStyle(document.documentElement).backgroundColor"), await page.eval("getComputedStyle(document.body).isolation")];
   check("negative z-index: body stacks its own content so a section photo behind it stays visible", rootBg === "rgb(0, 0, 0)" && bodyBg === "isolate", `html ${rootBg}, body ${bodyBg}`);

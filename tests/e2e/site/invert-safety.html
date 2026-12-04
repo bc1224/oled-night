@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Invert safety</title>
+<style>
+  body { margin: 0; padding: 24px; font: 16px/1.4 system-ui, sans-serif; background: #fff; color: #111; }
+  .art { width: 240px; height: 140px; background: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==") center / cover no-repeat; }
+  #hero { padding: 24px; }
+  #pattern { width: 240px; height: 60px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Ccircle cx='5' cy='5' r='2' fill='%23333'/%3E%3C/svg%3E"); }
+  #scrim { position: fixed; inset: 0 0 auto auto; width: 50vw; height: 50vh; background: rgba(0, 0, 0, .6); }
+  #scrim p { background: #fff; margin: 24px; padding: 12px; }
+  #fade { width: 240px; height: 80px; background-image: linear-gradient(rgba(0, 0, 0, .7), rgba(0, 0, 0, 0)); }
+  #brand { width: 240px; height: 40px; background: rgba(10, 37, 64, .6); }
+</style>
+</head>
+<body>
+  <div class="art" id="coverArt"></div>
+  <div class="art" id="hero"><h2 id="heroTitle">Text on a cover photo</h2></div>
+  <div id="pattern"></div>
+  <img id="photo" alt="" width="120" height="80" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==">
+  <img id="vectorLogo" alt="Example" width="120" height="40" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='40'%3E%3Ctext x='4' y='28' font-size='24'%3EExample%3C/text%3E%3C/svg%3E">
+  <div id="fade"></div>
+  <div id="brand"></div>
+  <div id="scrim"><p>A dialog over a dark scrim</p></div>
+  <div id="lateSlot"></div>
+<script>
+  setTimeout(() => { const late = document.createElement("div"); late.className = "art"; late.id = "lateArt"; document.getElementById("lateSlot").append(late); }, 600);
+</script>
+</body>
+</html>
