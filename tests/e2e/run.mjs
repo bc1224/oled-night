@@ -927,6 +927,9 @@ try {
   for (const [name, ok, detail] of judgeInvertParity(await page.eval(`(${invertParityProbe.toString()})()`))) check(name, ok, detail);
   await page.go(site("127.0.0.1", "surface-depth.html"));
   for (const [name, ok, detail] of judgeSurfaceDepth(await page.eval(`(${surfaceDepthProbe.toString()})()`))) check(name, ok, detail);
+  await page.go(site("127.0.0.1", "native-button.html"));
+  check("button lift: a browser-default button is not turned into a light pill", lum(await css("native", "backgroundColor")) < 0.1, await css("native", "backgroundColor"));
+  check("button lift: a site's own dark button is lifted", lum(await css("authored", "backgroundColor")) > 0.5, await css("authored", "backgroundColor"));
   await page.go(site("127.0.0.1", "negative-z-media.html"));
   const [rootBg, bodyBg] = [await page.eval("getComputedStyle(document.documentElement).backgroundColor"), await page.eval("getComputedStyle(document.body).isolation")];
   check("negative z-index: body stacks its own content so a section photo behind it stays visible", rootBg === "rgb(0, 0, 0)" && bodyBg === "isolate", `html ${rootBg}, body ${bodyBg}`);

@@ -983,8 +983,21 @@
       element.closest('button:disabled, a[href="/legend"], a[href^="/legend?"]');
   }
 
+  const systemButtonFaces = new Map();
+  function systemButtonFace(scheme) {
+    if (!systemButtonFaces.has(scheme)) {
+      const probe = document.createElement("span");
+      probe.style.cssText = `all: initial; display: none; color-scheme: ${scheme}; background-color: ButtonFace;`;
+      document.documentElement.append(probe);
+      systemButtonFaces.set(scheme, getComputedStyle(probe).backgroundColor);
+      probe.remove();
+    }
+    return systemButtonFaces.get(scheme);
+  }
+
   function liftedControlFace(element, computed, ctx) {
     if (computed.backgroundImage !== "none" || !element.matches('a, button, [role="button"], input[type="submit"], input[type="button"]')) return null;
+    if (element.matches("button, input") && computed.backgroundColor === systemButtonFace(computed.colorScheme)) return null;
     if (!element.textContent.trim() && !element.matches("input")) return null;
     const colors = colorsApi(), face = colors.parseColor(computed.backgroundColor), ink = colors.parseColor(computed.color);
     if (!face || face.a < .95 || colors.luminance(face) >= .08 || (colors.chroma(face) > .3 && colors.luminance(face) > .02) ||
