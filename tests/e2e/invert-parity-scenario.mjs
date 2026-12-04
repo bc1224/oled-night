@@ -15,6 +15,7 @@ export function invertParityProbe() {
     band: style("band").backgroundColor,
     bandTitle: style("bandTitle").color,
     raised: style("raised").backgroundColor,
+    raisedShadow: style("raised").boxShadow,
     ctas,
     darkCta: style("darkCta").backgroundColor,
     darkCtaInk: style("darkCta").color,
@@ -26,7 +27,7 @@ export function invertParityProbe() {
 export function judgeInvertParity(r) {
   return [
     ["invert parity: a flat white section on a white page joins the black canvas", r.band === r.page && r.lum.bandTitle > 0.5, `${r.band} on ${r.page}`],
-    ["invert parity: a shadowed white card stays a raised surface", r.raised !== r.page, r.raised],
+    ["invert parity: a shadowed white card is set off by a light glow", /rgba\(255, 255, 255, 0\.2\)/.test(r.raisedShadow), r.raisedShadow],
     ...Object.entries(r.ctas).map(([id, c]) => [`invert parity: dark call to action ${id} stands out on the black page with readable text`, c.edge >= 3 && c.text >= 4.5, JSON.stringify(c)]),
     ["invert parity: a dark button inside a dark band stays dark", r.lum.darkCta < 0.1 && lum255(r.darkCtaInk) > 0.4, `${r.darkCta} / ${r.darkCtaInk}`],
     ["invert parity: a large dark tile is not turned into a light pill", r.lum.bigDark < 0.1, r.bigDark]

@@ -751,7 +751,8 @@
         background ||= colors.mapBackground(colors.gradientBackdrop(computed.backgroundImage) || { r: 255, g: 255, b: 255, a: 1 }, mode);
       }
     }
-    const shadow = colors.mapShadow(computed.boxShadow, mode);
+    const shadow = colors.mapShadow(computed.boxShadow, mode,
+      (mode === "oled" || mode === "soft") && !!original && original.a >= .5 && colors.luminance(original) > .5);
     if (background) found[`${prefix}bg`] = background;
     if (gradient) found[`${prefix}img`] = gradient;
     if (shadow) found[`${prefix}shadow`] = shadow;
