@@ -695,6 +695,16 @@ try {
     requestAnimationFrame(() => requestAnimationFrame(() => done({ native, painted: getComputedStyle(dot).backgroundColor, panel: getComputedStyle(document.getElementById("inner")).backgroundColor, label: getComputedStyle(document.getElementById("label")).color })));
   })`);
   check("hidden loader: revealing the panel repaints its latest colors within one frame", revealed.painted !== revealed.native && lum(revealed.panel) < .1 && lum(revealed.label) > .3, JSON.stringify(revealed));
+  const hoverPoint = await page.eval("(() => { const r = document.getElementById('hoverHost').getBoundingClientRect(); return { x: r.x + 20, y: r.y + 10 }; })()");
+  await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...hoverPoint }, page.sessionId);
+  const hoverMenu = await page.eval("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(getComputedStyle(document.getElementById('hoverItem')).backgroundColor))))");
+  check("hidden loader: a menu shown only by CSS :hover is dark in its first frame", lum(hoverMenu) < .1, hoverMenu);
+  const zeroPoint = await page.eval("(() => { const r = document.getElementById('zeroHost').getBoundingClientRect(); return { x: r.x + 20, y: r.y + 10 }; })()");
+  await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...zeroPoint }, page.sessionId);
+  await sleep(250);
+  const zeroItem = await page.eval("getComputedStyle(document.getElementById('zeroItem')).backgroundColor");
+  check("hidden loader: content added inside a zero-size hidden menu is dark once shown", lum(zeroItem) < .1, zeroItem);
+  await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 }, page.sessionId);
 
   // Charts and color transitions.
   await page.go(site("127.0.0.1", "chart.html"), 700);
