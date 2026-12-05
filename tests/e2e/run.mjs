@@ -671,7 +671,6 @@ try {
 
   await page.go(site("127.0.0.1", "tinted-icon-outline-text.html"), 900);
   const tint = await page.eval("(() => { const s = id => getComputedStyle(document.getElementById(id)); return { glyph: s('tintGlyph').fill, plate: getComputedStyle(document.querySelector('.plate')).backgroundColor, day: s('outlinedDay').color, dayShadow: s('outlinedDay').textShadow, plain: s('plainDay').color }; })()");
-  const contrast = (a, b) => (Math.max(lum(a), lum(b)) + .05) / (Math.min(lum(a), lum(b)) + .05);
   const firstShadow = (tint.dayShadow.match(/rgba?\([^)]*\)/) || ["none"])[0];
   check("tinted icon plate: a dark green glyph stays readable on its darkened green circle", lum(tint.plate) < .15 && contrast(tint.glyph, tint.plate) >= 3, JSON.stringify(tint));
   check("outlined text: a white text-shadow outline turns dark when its text is lightened", lum(tint.day) > .3 && (firstShadow === "none" || lum(firstShadow) < .05), JSON.stringify(tint));
