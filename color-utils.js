@@ -166,6 +166,12 @@
     return { h, s, l };
   }
 
+  function liftControlFace(color) {
+    const { h, s, l } = rgbToHsl(color);
+    const { r, g, b } = hslToRgb(h, s, Math.min(.9, 1 - l));
+    return `rgb(${r} ${g} ${b})`;
+  }
+
   // Keep the source alpha so fades, scrims, and frosted surfaces stay translucent.
   function withAlpha(color, alpha) {
     if (alpha >= 1) return color;
@@ -229,9 +235,12 @@
     }
     // The document itself is forced to true black. White cards above a pale
     // page need a raised near-black surface or their edges disappear entirely.
-    if (lum > 0.93) return withAlpha(grey(14, 10, 3), color.a);
     if (lum < 0.025) return withAlpha("#000000", color.a);
-    return withAlpha(lum > 0.62 ? grey(4, 6, 3) : grey(7, 11, 3), color.a);
+    if (lum > 0.3) {
+      const flip = Math.min(32, Math.round(255 * (1 - hsl.l)));
+      return withAlpha(grey(+(flip * .28).toFixed(2), flip, Math.min(2, flip / 8)), color.a);
+    }
+    return withAlpha(grey(7, 11, 3), color.a);
   }
 
   // Text keeps its original emphasis: how strongly it contrasted with the
@@ -271,6 +280,17 @@
   }
 
   // Dark monochrome icon strokes/fills become text-colored; colored icons stay.
+  function mapBrandBand(color, lightInk) {
+    if (!color || color.a < 0.95 || chroma(color) <= 0.3) return null;
+    const lum = computeLuminance(color);
+    if (lum < 0.08 || lum > 0.5) return null;
+    if (!lightInk) return `rgb(${color.r} ${color.g} ${color.b})`;
+    const hsl = rgbToHsl(color);
+    let rgb = color;
+    for (let l = hsl.l; l > 0 && computeLuminance(rgb) > 0.183; l -= 0.005) rgb = hslToRgb(hsl.h, hsl.s, l);
+    return `rgb(${rgb.r} ${rgb.g} ${rgb.b})`;
+  }
+
   function mapIconPaint(color) {
     // Dark brand ink (navy wordmarks and icons) vanishes on black like neutral
     // ink does. Lighten it with its hue; mid-tone brand colors keep their paint
@@ -346,7 +366,7 @@
   // focus insets) and colored rings signal state; both keep their treatment.
   // A translucent light ring cannot match a page: it is the boundary a
   // dark-themed component draws on its own dark surface.
-  function mapShadow(value, mode) {
+  function mapShadow(value, mode, lightSurface = false) {
     const text = String(value || "");
     if (!text || text === "none" || mode === "crush" || mode === "none") return null;
     let changed = false;
@@ -357,7 +377,11 @@
         changed = true;
         return mapBorder(color);
       }
-      if (luminance(color) < 0.35) return token;
+      if (luminance(color) < 0.35) {
+        if (!lightSurface || chroma(color) > 0.15 || /\binset\b/.test(layer)) return token;
+        changed = true;
+        return `rgba(255, 255, 255, ${+color.a.toFixed(3)})`;
+      }
       changed = true;
       return mapBackground(color, mode);
     })).join(",");
@@ -462,5 +486,5 @@
     return "";
   }
 
-  scope.OledNightColors = { siteProfile, isAmazonStore, parseColor, luminance, chroma, textTier, mapIconPaint, mapDataPaint, mapBackground, mapForeground, mapBorder, mapGradient, mapShadow, liftShadow, gradientBackdrop, provenDarkColor, provenDarkImage, isProtectedMediaTag, usesNativeSafeMode, usesNativeChatTheme };
+  scope.OledNightColors = { siteProfile, isAmazonStore, parseColor, luminance, chroma, textTier, mapBrandBand, mapIconPaint, mapDataPaint, mapBackground, mapForeground, mapBorder, mapGradient, mapShadow, liftShadow, liftControlFace, gradientBackdrop, provenDarkColor, provenDarkImage, isProtectedMediaTag, usesNativeSafeMode, usesNativeChatTheme };
 })(globalThis);

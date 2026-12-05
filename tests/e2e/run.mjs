@@ -18,6 +18,9 @@ import { youtubeMusicScenario } from './youtube-music-scenario.mjs';
 import { previewTuningScenario } from './preview-tuning-scenario.mjs';
 import { lightSurfaceProbe } from './light-surface-scenario.mjs';
 import { classChurnScenario } from './class-churn-scenario.mjs';
+import { invertParityProbe, judgeInvertParity } from './invert-parity-scenario.mjs';
+import { invertSafetyProbe, judgeInvertSafety } from './invert-safety-scenario.mjs';
+import { surfaceDepthProbe, judgeSurfaceDepth } from './surface-depth-scenario.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 // EXT_PATH lets the suite run against an unzipped release instead of the source tree.
@@ -679,7 +682,7 @@ try {
   // canvas iframe show the host's colored surface instead of a black rectangle.
   await page.go(site("127.0.0.1", "surfaces.html"), 1800);
   const surfaces = await page.eval("(() => { const style = id => getComputedStyle(document.getElementById(id)); const frame = document.getElementById('transparentFrame').contentDocument; return { page: getComputedStyle(document.body).backgroundColor, card: style('card').backgroundColor, shadow: style('card').boxShadow, outline: style('outlined').outlineColor, outlineStyle: style('outlined').outlineStyle, brand: style('brand').backgroundImage, brandText: style('brand').color, frameBody: getComputedStyle(frame.body).backgroundColor, frameRoot: frame.documentElement.hasAttribute('data-oled-night-transparent-frame'), canvasMarked: frame.getElementById('scene').hasAttribute('data-oled-night') }; })()");
-  check("raised card remains visible against black page", lum(surfaces.page) < .001 && lum(surfaces.card) > .005 && lum(surfaces.card) < .025, JSON.stringify(surfaces));
+  check("raised card remains visible against black page", lum(surfaces.page) < .001 && lum(surfaces.card) < .025 && (lum(surfaces.card) > .005 || /rgba\(255, 255, 255, 0\.[1-9]/.test(surfaces.shadow)), JSON.stringify(surfaces));
   check("authored container outline stays visible", surfaces.outlineStyle === "solid" && lum(surfaces.outline) > .1, surfaces.outline);
   const gradientStops = [...surfaces.brand.matchAll(/rgb\(\d+, \d+, \d+\)/g)].map(m => m[0]);
   check("colored panel gradient retains depth and readable text", gradientStops.length >= 2 && Math.abs(lum(gradientStops[0]) - lum(gradientStops[1])) > .02 && lum(surfaces.brandText) > .5, JSON.stringify(gradientStops));
@@ -744,6 +747,11 @@ try {
   await setSettings({ siteRules: { localhost: "invert" } });
   await other.go(site("localhost", "canvas.html"));
   check("invert mode flips page, flips images back", /invert\(1\)/.test(await other.eval("getComputedStyle(document.documentElement).filter")) && /invert\(1\)/.test(await other.eval("getComputedStyle(document.getElementById('photo')).filter")));
+  await other.go(site("localhost", "invert-safety.html"), 1800);
+  for (const [name, ok, detail] of judgeInvertSafety(await other.eval(`(${invertSafetyProbe.toString()})()`))) check(name, ok, detail);
+  await other.go(site("localhost", "invert-dark-page.html"), 1200);
+  const darkInvert = await other.eval("({root:getComputedStyle(document.documentElement).filter,header:getComputedStyle(document.getElementById('header')).backgroundColor,fade:getComputedStyle(document.getElementById('mockFade')).backgroundImage,marked:document.querySelectorAll('[data-oled-night-scrim]').length})");
+  check("invert on a dark page: its frosted header and fades invert with the page", /invert\(1\)/.test(darkInvert.root) && darkInvert.header === "rgba(8, 9, 10, 0.8)" && !/255, 255, 255/.test(darkInvert.fade) && darkInvert.marked === 0, JSON.stringify(darkInvert));
   await setSettings({ siteRules: { localhost: "deepen" } });
   await other.go(site("localhost", "light.html"));
   check("deepen-only leaves light page content alone", (await other.eval("getComputedStyle(document.getElementById('info')).backgroundColor")) === "rgb(232, 240, 254)");
@@ -786,7 +794,7 @@ try {
 
   await page.go(site("127.0.0.1", "interaction-layout.html"),2500);
   check('broad flat results layout uses black canvas', (await css('largeLayout','backgroundColor')) === 'rgb(0, 0, 0)');
-  check('raised card keeps its surface and border', lum(await css('raisedCard','backgroundColor')) > 0 && (await css('raisedCard','borderTopStyle')) === 'solid');
+  check('raised card keeps its border on the black canvas', lum(await css('raisedCard','backgroundColor')) < .025 && (await css('raisedCard','borderTopStyle')) === 'solid');
   check('Amazon Business bell and hamburger assets visible', (await css('businessBell','filter')) === 'brightness(0) invert(1)' && (await css('businessMenu','filter')) === 'brightness(0) invert(1)');
   await setSettings({siteRules:{'127.0.0.1':'invert'}}); await sleep(300);
   await page.go(site("127.0.0.1", "interaction-layout.html"),1500);
@@ -810,7 +818,7 @@ try {
   check('large-page inserted dropdown recolored', lum(largeInteraction.menuBackground) < .05, JSON.stringify(largeInteraction));
 
   await page.go(site("127.0.0.1", "efficiency.html"));
-  const efficiency = await page.eval("(async () => {\n const wait = () => new Promise(r=>setTimeout(r,150));\n const p=document.getElementById('parent'), c=document.getElementById('child'), v=document.getElementById('variable');\n const dark = node => { const c=getComputedStyle(node); return c.backgroundColor.match(/[0-9.]+/g).slice(0,3).every(n=>+n<30) && +c.color.match(/[0-9.]+/)[0]>180; };\n const results={}; let batches=0;\n const watch=new MutationObserver(records=>{batches+=records.some(r=>r.oldValue===null)?1:0});\n watch.observe(p,{attributes:true,subtree:true,attributeOldValue:true,attributeFilter:['data-oled-night-measure','data-oled-night-measure-self']});\n p.style.transform='translateX(1px)'; await wait(); batches=0;\n for(let i=0;i<20;i++)p.style.transform='translateX('+i+'px)';\n await wait(); results.transformSkips=batches===0;\n batches=0; c.classList.add('changed');p.classList.add('changed');c.dispatchEvent(new Event('focusin',{bubbles:true,composed:true}));\n await wait();results.coalesced=batches===1;\n p.style.setProperty('--surface','#eee'); await wait();results.variableDark=dark(v);\n p.setAttribute('style','--surface:#ddd;background:white');await wait();results.resetInheritance=dark(v);\n const sheet=document.createElement('style');sheet.textContent='#late{background:#eee!important;color:#222}';document.head.append(sheet);await wait();results.lateSheet=dark(document.getElementById('late'));\n sheet.firstChild.data='#late{background:rgb(230,230,230)!important;color:#111}';await wait();results.editedSheet=dark(document.getElementById('late'));\n batches=0;await wait();results.noFeedback=batches===0;watch.disconnect();return results;\n})()");
+  const efficiency = await page.eval("(async () => {\n const wait = () => new Promise(r=>setTimeout(r,150));\n const p=document.getElementById('parent'), c=document.getElementById('child'), v=document.getElementById('variable');\n const dark = node => { const c=getComputedStyle(node); return c.backgroundColor.match(/[0-9.]+/g).slice(0,3).every(n=>+n<40) && +c.color.match(/[0-9.]+/)[0]>180; };\n const results={}; let batches=0;\n const watch=new MutationObserver(records=>{batches+=records.some(r=>r.oldValue===null)?1:0});\n watch.observe(p,{attributes:true,subtree:true,attributeOldValue:true,attributeFilter:['data-oled-night-measure','data-oled-night-measure-self']});\n p.style.transform='translateX(1px)'; await wait(); batches=0;\n for(let i=0;i<20;i++)p.style.transform='translateX('+i+'px)';\n await wait(); results.transformSkips=batches===0;\n batches=0; c.classList.add('changed');p.classList.add('changed');c.dispatchEvent(new Event('focusin',{bubbles:true,composed:true}));\n await wait();results.coalesced=batches===1;\n p.style.setProperty('--surface','#eee'); await wait();results.variableDark=dark(v);\n p.setAttribute('style','--surface:#ddd;background:white');await wait();results.resetInheritance=dark(v);\n const sheet=document.createElement('style');sheet.textContent='#late{background:#eee!important;color:#222}';document.head.append(sheet);await wait();results.lateSheet=dark(document.getElementById('late'));\n sheet.firstChild.data='#late{background:rgb(230,230,230)!important;color:#111}';await wait();results.editedSheet=dark(document.getElementById('late'));\n batches=0;await wait();results.noFeedback=batches===0;watch.disconnect();return results;\n})()");
   for (const [name,ok] of Object.entries(efficiency)) check('efficiency: '+name,ok,JSON.stringify(efficiency));
   await classChurnScenario({open:url=>openTab(url),close:tab=>send('Target.closeTarget',{targetId:tab.targetId}),url:site,check});
 
@@ -848,7 +856,7 @@ try {
   check("shadow card: the card fill stays near black", lum(cardBg) < 0.03, cardBg);
   check("shadow card: an invisible dark drop shadow becomes a faint light edge", shadowInk(cardShadow).some(({ lum: l, a }) => l > 0.5 && a >= 0.05 && a <= 0.15), cardShadow);
   check("shadow card: a card without a shadow gains no edge", flatShadow === "none", flatShadow);
-  check("shadow card: a small control keeps its own shadow", shadowInk(ctaShadow).every(({ lum: l }) => l < 0.5), ctaShadow);
+  check("shadow card: a small control's shadow becomes a faint glow", shadowInk(ctaShadow).every(({ lum: l, a }) => l > 0.5 && a <= 0.2), ctaShadow);
   // Navy brand ink on an off-white store (DeLonghi cart).
   await page.go(site("127.0.0.1", "navy-brand-cart.html"));
   const [logoFill, searchFill, checkoutBg, checkoutInk, noticeShadow] = [await css("logoPath", "fill"), await css("searchPath", "fill"), await css("checkout", "backgroundColor"), await css("checkout", "color"), await css("notice", "boxShadow")];
@@ -884,7 +892,7 @@ try {
   const [amzImage, amzInk] = [await css("amzInner", "backgroundImage"), await css("amzText", "color")];
   const amzWorst = Math.min(...stops(amzImage).map(stop => ratio(stop, amzInk)));
   check("contrast floors: a prefixed -webkit- gradient button is mapped and its label reaches 4.5:1", stops(amzImage).length >= 2 && amzWorst >= 4.5, `${amzInk} on ${amzImage} (${amzWorst.toFixed(2)})`);
-  const fadeStops = stops(await css("amzDivider", "backgroundImage", "::after")).filter(stop => !/,\s*0\)$/.test(stop));
+  const fadeStops = stops(await css("amzDivider", "backgroundImage", "::after")).filter(stop => !/^rgba\(.*,\s*0\)$/.test(stop));
   check("contrast floors: a prefixed white divider fade is darkened", fadeStops.length >= 2 && fadeStops.every(stop => lum(stop) < .05), fadeStops.join(" "));
   check("contrast floors: a mid-tone red icon keeps its own paint", (await css("redIcon", "fill")) === "rgb(204, 0, 0)", await css("redIcon", "fill"));
   // Survey frame: an iframe element painting a white card around a
@@ -923,7 +931,24 @@ try {
     check(`brand wall: ${id} keeps its original pixels`, (await css(id, "filter")) === "none" && !(await hasLogoMark(id)), await css(id, "filter"));
   check("brand wall: a wordmark alone in the home link is lightened", lum(await css("homePath", "fill")) > .4, await css("homePath", "fill"));
   check("brand wall: a wide drawing outside the home link keeps its paint", lum(await css("artPath", "fill")) < .05, await css("artPath", "fill"));
+  for (const id of ["wallBlackPath", "wallNavyPath", "wallInkPath"])
+    check(`brand wall: dark ${id} in a row of inline logo SVGs is lightened`, lum(await css(id, "fill")) > .4, await css(id, "fill"));
+  check("brand wall: a bright accent inside an inline wall logo keeps its paint", await css("wallOrangePath", "fill") === "rgb(255, 98, 1)", await css("wallOrangePath", "fill"));
+  check("brand wall: a white knockout inside an inline wall logo turns dark", lum(await css("wallKnockPath", "fill")) < .05, await css("wallKnockPath", "fill"));
+  check("brand wall: a row of sparklines keeps its pale area fill darkened", lum(await css("sparkArea0", "fill")) < .05, await css("sparkArea0", "fill"));
   check("brand wall: a drawing in an in-page anchor link keeps its paint", lum(await css("anchorPath", "fill")) < .05, await css("anchorPath", "fill"));
+  // Brand band (sofi.com): a full-width teal section keeps its color like Invert.
+  await page.go(site("127.0.0.1", "brand-band.html"), 1200);
+  {
+    const band = await css("band", "backgroundColor"), [r, g, b] = band.match(/\d+/g).map(Number);
+    check("brand band: a full-width brand-color section stays vivid", lum(band) > .15 && b > r + 80 && g > r + 60, band);
+    check("brand band: a heading directly on the band reaches 4.5:1", contrast(await css("bandHeading", "color"), band) >= 4.5, [await css("bandHeading", "color"), band]);
+    check("brand band: a white card inside the band still turns black", lum(await css("bandCard", "backgroundColor")) < .025, await css("bandCard", "backgroundColor"));
+    check("brand band: card text stays light on the black card", lum(await css("bandCardText", "color")) > .6, await css("bandCardText", "color"));
+    check("brand band: a saturated button maps as before", await css("bandButton", "backgroundColor") === "rgb(11, 49, 108)" && await css("bandButton", "color") === "rgb(224, 224, 224)", [await css("bandButton", "backgroundColor"), await css("bandButton", "color")]);
+    check("brand band: a yellow chip maps as before", await css("bandChip", "backgroundColor") === "rgb(84, 72, 8)" && await css("bandChip", "color") === "rgb(224, 224, 224)", [await css("bandChip", "backgroundColor"), await css("bandChip", "color")]);
+    check("brand band: a small colored tile maps as before", await css("tile", "backgroundColor") === "rgb(11, 90, 108)", await css("tile", "backgroundColor"));
+  }
   // SVG masks (Facebook profile photos): mask shapes set visibility, not paint.
   await page.go(site("127.0.0.1", "svg-mask-avatar.html"), 1200);
   for (const id of ["bigMaskCircle", "smallMaskCircle"])
@@ -942,6 +967,8 @@ try {
   await page.go(site("127.0.0.1", "layered-card-media.html"), 1800);
   check("layered card: a photo in a non-adjacent layer keeps the title's original ink", await css("photoCardTitle", "color") === "rgb(6, 27, 49)", await css("photoCardTitle", "color"));
   check("layered card: an opaque painted canvas keeps the title's original ink", await css("paintedCanvasTitle", "color") === "rgb(6, 27, 49)", await css("paintedCanvasTitle", "color"));
+  await sleep(1500);
+  check("layered card: artwork inserted after the title was themed restores the title's original ink", await css("lateCanvasTitle", "color") === "rgb(6, 27, 49)", await css("lateCanvasTitle", "color"));
   check("layered card: an empty cover-image layer keeps the coupon text's original ink", await css("couponLine", "color") === "rgb(77, 77, 77)", await css("couponLine", "color"));
   check("layered card: an empty vector-image layer does not pin dark text", lum(await css("vectorCouponLine", "color")) > 0.3, await css("vectorCouponLine", "color"));
   check("layered card: a see-through canvas does not pin dark title ink", lum(await css("clearCanvasTitle", "color")) > 0.3, await css("clearCanvasTitle", "color"));
@@ -976,6 +1003,13 @@ try {
     const [bg, ink] = [await page.eval(`getComputedStyle(document.querySelector('.${band}')).backgroundColor`), await css(band + "Text", "color")];
     check(`bright surfaces: text on the ${band} band clears body contrast`, ratio(bg, ink) >= 4.5, `${ink} on ${bg} = ${ratio(bg, ink).toFixed(2)}`);
   }
+  await page.go(site("127.0.0.1", "invert-parity.html"));
+  for (const [name, ok, detail] of judgeInvertParity(await page.eval(`(${invertParityProbe.toString()})()`))) check(name, ok, detail);
+  await page.go(site("127.0.0.1", "surface-depth.html"));
+  for (const [name, ok, detail] of judgeSurfaceDepth(await page.eval(`(${surfaceDepthProbe.toString()})()`))) check(name, ok, detail);
+  await page.go(site("127.0.0.1", "native-button.html"));
+  check("button lift: a browser-default button is not turned into a light pill", lum(await css("native", "backgroundColor")) < 0.1, await css("native", "backgroundColor"));
+  check("button lift: a site's own dark button is lifted", lum(await css("authored", "backgroundColor")) > 0.5, await css("authored", "backgroundColor"));
   await page.go(site("127.0.0.1", "negative-z-media.html"));
   const [rootBg, bodyBg] = [await page.eval("getComputedStyle(document.documentElement).backgroundColor"), await page.eval("getComputedStyle(document.body).isolation")];
   check("negative z-index: body stacks its own content so a section photo behind it stays visible", rootBg === "rgb(0, 0, 0)" && bodyBg === "isolate", `html ${rootBg}, body ${bodyBg}`);

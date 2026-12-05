@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Invert parity</title>
+<style>
+  body { margin: 0; font: 16px/1.4 system-ui, sans-serif; background: #fff; color: #111; }
+  .band { background: #fff; padding: 40px 24px; }
+  .raised { background: #fff; box-shadow: 0 2px 8px rgb(0 0 0 / .2); border-radius: 12px; padding: 24px; margin: 24px; width: 320px; }
+  .cta { display: inline-block; padding: 10px 18px; border-radius: 999px; border: 0; font: inherit; text-decoration: none; }
+  #ctaBlack { background: #000; color: #fff; }
+  #ctaNavy { background: rgb(10 37 64); color: #fff; border-radius: 6px; }
+  #ctaPurple { background: rgb(31 22 69); color: #fff; }
+  .dark { background: rgb(10 37 64); color: #fff; padding: 24px; }
+  #darkCta { background: #000; color: #fff; }
+  #bigDark { background: #000; color: #fff; display: block; width: 900px; height: 160px; }
+</style>
+</head>
+<body>
+  <section class="band" id="band"><h2 id="bandTitle">A flat white section on a white page</h2></section>
+  <div class="raised" id="raised"><p id="raisedText">A raised white card</p></div>
+  <p>
+    <a class="cta" id="ctaBlack" href="#"><span id="ctaBlackText">Try it free</span></a>
+    <button class="cta" id="ctaNavy">Chat now</button>
+    <a class="cta" id="ctaPurple" href="#">Get started</a>
+  </p>
+  <div class="dark"><button class="cta" id="darkCta">Inside a dark band</button></div>
+  <a id="bigDark" href="#">A large dark promo tile</a>
+</body>
+</html>

@@ -4,11 +4,11 @@ const colors = global.OledNightColors;
 
 // Alpha is preserved so scrims and fades stay translucent.
 assert.equal(colors.mapBackground(colors.parseColor("rgba(0, 0, 0, 0.5)"), "oled"), "rgb(0 0 0 / 0.5)");
-assert.match(colors.mapBackground(colors.parseColor("rgba(255, 255, 255, 0.8)"), "oled"), /^rgb\(calc\(14 \+ 10 \*.* \/ 0\.8\)$/);
+assert.match(colors.mapBackground(colors.parseColor("rgba(255, 255, 255, 0.8)"), "oled"), /^rgb\(calc\([\d.]+ \+ [\d.]+ \*.* \/ 0\.8\)$/);
 
 // White-to-transparent fades become a near-black surface with the same alpha.
 const fade = colors.mapGradient("linear-gradient(rgba(255, 255, 255, 0), rgb(255, 255, 255))", "oled");
-assert.match(fade, /^linear-gradient\(rgba\(255, 255, 255, 0\), rgb\(calc\(14 \+ 10 \*/);
+assert.match(fade, /^linear-gradient\(rgba\(255, 255, 255, 0\), rgb\(calc\([\d.]+ \+ [\d.]+ \*/);
 assert.equal(colors.mapGradient("url(\"a.png\"), linear-gradient(red, blue)", "oled"), null);
 assert.equal(colors.mapGradient("none", "oled"), null);
 
@@ -43,7 +43,7 @@ assert.equal(colors.mapGradient('image-set(linear-gradient(rgb(255, 255, 255), r
 console.log('layered surfaces: 8 assertions passed');
 
 // White glows become dim; dark shadows are untouched.
-assert.match(colors.mapShadow("rgb(255, 255, 255) 0px -16px 16px 0px", "oled"), /^rgb\(calc\(14 \+ 10 \*/);
+assert.match(colors.mapShadow("rgb(255, 255, 255) 0px -16px 16px 0px", "oled"), /^rgb\(calc\([\d.]+ \+ [\d.]+ \*/);
 assert.equal(colors.mapShadow("rgba(0, 0, 0, 0.3) 0px 1px 2px 0px", "oled"), null);
 assert.equal(colors.mapShadow("none", "oled"), null);
 
@@ -65,7 +65,7 @@ assert.ok(near(colors.parseColor("lab(54.29 80.82 69.91)"), 255, 0, 0));
 assert.ok(near(colors.parseColor("lch(54.29 106.84 40.85)"), 255, 0, 0));
 assert.equal(colors.parseColor("rgb(10, 20, 30)").b, 30);
 assert.ok(colors.mapForeground(colors.parseColor("color(srgb 0 0 0)"), 88));
-assert.match(colors.mapGradient("linear-gradient(color(srgb 1 1 1 / 0), color(srgb 1 1 1))", "oled"), /^linear-gradient\(color\(srgb 1 1 1 \/ 0\), rgb\(calc\(14 \+ 10 \*/);
+assert.match(colors.mapGradient("linear-gradient(color(srgb 1 1 1 / 0), color(srgb 1 1 1))", "oled"), /^linear-gradient\(color\(srgb 1 1 1 \/ 0\), rgb\(calc\([\d.]+ \+ [\d.]+ \*/);
 console.log("modern-colors: 12 assertions passed");
 
 // 0.5.0: emphasis tiers, tints, colored borders, icons, dark-page crush.
@@ -109,12 +109,12 @@ assert.equal(colors.mapShadow('rgb(212, 60, 60) 0px 0px 0px 1px inset', 'oled'),
 assert.equal(colors.mapShadow('rgba(0, 0, 0, 0.05) 0px 0px 0px 1px', 'oled'), null);
 assert.equal(colors.mapShadow('rgba(0, 0, 0, 0.1) 0px 0px 0px 6px', 'oled'), null);
 assert.equal(colors.mapShadow('rgba(0, 0, 0, 0.2) 0px 0px 0px 1px', 'crush'), null);
-assert.match(colors.mapShadow('rgb(255, 255, 255) 0px 0px 0px 2px', 'oled'), /^rgb\(calc\(14 \+ 10 \*/);
-assert.match(colors.mapShadow('rgb(249, 249, 247) 0px 0px 0px 1px inset, rgb(44, 132, 219) 0px 0px 0px 1px', 'oled'), /^rgb\(calc\(14 \+ 10 \*.*\) 0px 0px 0px 1px inset, rgb\(44, 132, 219\) 0px 0px 0px 1px$/);
+assert.match(colors.mapShadow('rgb(255, 255, 255) 0px 0px 0px 2px', 'oled'), /^rgb\(calc\([\d.]+ \+ [\d.]+ \*/);
+assert.match(colors.mapShadow('rgb(249, 249, 247) 0px 0px 0px 1px inset, rgb(44, 132, 219) 0px 0px 0px 1px', 'oled'), /^rgb\(calc\([\d.]+ \+ [\d.]+ \*.*\) 0px 0px 0px 1px inset, rgb\(44, 132, 219\) 0px 0px 0px 1px$/);
 // A translucent light ring cannot be a page-matched gap ring. Dark-themed
 // design systems use it as the field boundary, so it stays a boundary.
 assert.equal(colors.mapShadow('rgba(217, 237, 255, 0.25) 0px 0px 0px 1px inset', 'oled'), ringEdge + ' 0px 0px 0px 1px inset');
 assert.match(colors.mapShadow('rgba(255, 255, 255, 0.2) 0px 0px 0px 1px inset, rgba(255, 255, 255, 0.2) 0px 1px 1px 0px inset, rgba(0, 0, 0, 0.7) 0px -1px 1px 0px inset', 'oled'),
-  /^rgb\(255 255 255 \/ calc\(12% \+ 18% \* var\(--oln-strength, 0\.72\)\)\) 0px 0px 0px 1px inset, rgb\(calc\(14 \+ 10 \*.*\/ 0\.2\) 0px 1px 1px 0px inset, rgba\(0, 0, 0, 0\.7\) 0px -1px 1px 0px inset$/);
-assert.match(colors.mapShadow('rgba(255, 255, 255, 0.8) 0px 0px 0px 2px', 'oled'), /^rgb\(calc\(14 \+ 10 \*/);
+  /^rgb\(255 255 255 \/ calc\(12% \+ 18% \* var\(--oln-strength, 0\.72\)\)\) 0px 0px 0px 1px inset, rgb\(calc\([\d.]+ \+ [\d.]+ \*.*\/ 0\.2\) 0px 1px 1px 0px inset, rgba\(0, 0, 0, 0\.7\) 0px -1px 1px 0px inset$/);
+assert.match(colors.mapShadow('rgba(255, 255, 255, 0.8) 0px 0px 0px 2px', 'oled'), /^rgb\(calc\([\d.]+ \+ [\d.]+ \*/);
 console.log('Hairline ring shadows map to visible boundaries');

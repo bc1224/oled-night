@@ -2,9 +2,18 @@ const assert = require("node:assert/strict");
 require("../color-utils.js");
 const colors = global.OledNightColors;
 assert.deepEqual(colors.parseColor("rgba(255, 0, 12, 0.5)"), { r: 255, g: 0, b: 12, a: 0.5 });
-assert.match(colors.mapBackground(colors.parseColor("rgb(255,255,255)"), "oled"), /^rgb\(calc\(14 \+ 10 \*/);
+assert.match(colors.mapBackground(colors.parseColor("rgb(255,255,255)"), "oled"), /^rgb\(calc\([\d.]+ \+ [\d.]+ \*/);
 assert.notEqual(colors.mapBackground(colors.parseColor("rgb(255,255,255)"), "oled"), colors.mapBackground(colors.parseColor("rgb(242,242,242)"), "oled"));
 assert.equal(colors.mapBackground(colors.parseColor("rgba(0,0,0,0)"), "oled"), null);
+assert.equal(colors.liftControlFace(colors.parseColor("rgb(0,0,0)")), "rgb(230 230 230)");
+const flat = (c) => colors.mapBackground(colors.parseColor(c), "oled").replace(/var\(--oln-strength, 0\.72\)/g, "0.72");
+const level = (c) => Function(`return ${flat(c).match(/calc\(([^)]*)\)/)[1]}`)();
+assert.equal(level("rgb(255,255,255)"), 0);
+assert.ok(level("rgb(247,247,247)") > level("rgb(255,255,255)") && level("rgb(229,229,229)") > level("rgb(247,247,247)"));
+assert.equal(colors.mapShadow("rgba(0, 0, 0, 0.1) 0px 2px 4px 0px", "oled", true), "rgba(255, 255, 255, 0.1) 0px 2px 4px 0px");
+assert.equal(colors.mapShadow("rgba(0, 0, 0, 0.1) 0px 2px 4px 0px", "oled"), null);
+assert.equal(colors.mapShadow("rgba(0, 0, 0, 0.1) 0px 2px 4px 0px inset", "oled", true), null);
+assert.equal(colors.liftControlFace(colors.parseColor("rgb(31,22,69)")), "rgb(195 186 233)");
 assert.match(colors.mapBackground(colors.parseColor("rgb(0,120,255)"), "oled"), /^hsl\(.*var\(--oln-strength/);
 assert.equal(colors.mapForeground(colors.parseColor("rgb(15,15,15)")), "hsl(0 0% var(--oln-light, 88%))");
 assert.equal(colors.mapForeground(colors.parseColor("rgb(240,240,240)")), "hsl(0 0% var(--oln-light, 88%))");
@@ -85,3 +94,13 @@ assert.deepEqual(colors.parseColor('hwb(0 0% 0%)'), { r: 255, g: 0, b: 0, a: 1 }
 assert.deepEqual(colors.parseColor('hwb(none 20% 20% / 0.25)'), { r: 204, g: 51, b: 51, a: 0.25 });
 assert.equal(colors.mapBorder(colors.parseColor('hsl(none 0% 4.31373% / 0.2)')), 'rgb(255 255 255 / calc(12% + 18% * var(--oln-strength, 0.72)))');
 console.log('Relative-color hsl()/hwb() computed values are understood');
+{
+  const teal = colors.parseColor("rgb(0, 162, 199)");
+  const kept = colors.parseColor(colors.mapBrandBand(teal, true));
+  assert.ok(colors.luminance(kept) <= 0.183 && colors.luminance(kept) > 0.15, "a brand band under white text keeps its hue at 4.5:1");
+  assert.ok(kept.b > kept.r + 100, "the band stays teal");
+  assert.equal(colors.mapBrandBand(teal, false), "rgb(0 162 199)");
+  assert.equal(colors.mapBrandBand(colors.parseColor("rgb(255, 212, 0)"), true), null);
+  assert.equal(colors.mapBrandBand(colors.parseColor("rgb(230, 230, 230)"), true), null);
+  assert.equal(colors.mapBrandBand(colors.parseColor("rgb(10, 38, 140)"), true), null);
+}

@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Invert on a dark page</title>
+<style>
+  html, body { margin: 0; background: #08090a; color: #f7f8f8; font: 16px/1.4 system-ui, sans-serif; }
+  #header { position: sticky; top: 0; height: 64px; background: rgba(8, 9, 10, .8); backdrop-filter: blur(12px); }
+  #mock { height: 200px; padding: 24px; }
+  #mockFade { height: 120px; background-image: linear-gradient(rgba(8, 9, 10, 0), #08090a); }
+</style>
+</head>
+<body>
+  <div id="header"><a href="/">Home</a></div>
+  <div id="mock"><p>App preview</p></div>
+  <div id="mockFade"></div>
+</body>
+</html>

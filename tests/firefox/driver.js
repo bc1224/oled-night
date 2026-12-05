@@ -45,9 +45,9 @@
     check('Google palette: disabling restores authored menu and sample colors',await inspect(colorPaletteRestored));
     await browser.storage.sync.clear();
     await open('interaction-layout.html');
-    check('large layout becomes black while bordered cards stay distinct', await inspect(() => {
+    check('large layout becomes black while bordered cards keep their border', await inspect(() => {
       const css=id=>getComputedStyle(document.getElementById(id));
-      return css('largeLayout').backgroundColor==='rgb(0, 0, 0)' && css('raisedCard').backgroundColor!=='rgb(0, 0, 0)' && css('raisedCard').borderTopStyle==='solid';
+      return css('largeLayout').backgroundColor==='rgb(0, 0, 0)' && parseFloat(css('raisedCard').backgroundColor.match(/[\d.]+/)[0]) < 40 && css('raisedCard').borderTopStyle==='solid';
     }));
     check('external UI assets gain contrast without filtering ordinary images',await inspect(()=>{
       const css=id=>getComputedStyle(document.getElementById(id)).filter;
@@ -236,13 +236,13 @@
     await open('components.html');
     check('shadow root background darkened', await inspect(() => {
       const value = parseFloat(getComputedStyle(document.getElementById('grid').shadowRoot.querySelector('table')).backgroundColor.match(/[\d.]+/)[0]);
-      return value > 8 && value < 40;
+      return value < 40;
     }));
     check('replaced shadow stylesheets restore background and text together', await inspect(() => {
       const root = document.getElementById('replacing').shadowRoot;
       const card = getComputedStyle(root.getElementById('card'));
       const channel = parseFloat(card.backgroundColor.match(/[\d.]+/)[0]);
-      return channel > 8 && channel < 40 && parseFloat(card.color.match(/[\d.]+/)[0]) > 180 && root.adoptedStyleSheets.length === 2;
+      return channel < 40 && parseFloat(card.color.match(/[\d.]+/)[0]) > 180 && root.adoptedStyleSheets.length === 2;
     }));
     check('small faded icon gains contrast on recolored surface', await inspect(() => {
       const icon = getComputedStyle(document.getElementById('fadedIcon'));
@@ -254,15 +254,15 @@
     await open('components.html');
     check('closed shadow opt-in works', await inspect(() => {
       const value = parseFloat(getComputedStyle(document.getElementById('closed').openOrClosedShadowRoot.querySelector('div')).backgroundColor.match(/[\d.]+/)[0]);
-      return value > 8 && value < 40;
+      return value < 40;
     }));
     check('closed root stays closed to the page', await inspect(() => document.getElementById('closed').wrappedJSObject.shadowRoot === null));
     check('Turnstile-style closed div untouched', await inspect(() => getComputedStyle(document.getElementById('turnstile').openOrClosedShadowRoot.querySelector('div')).backgroundColor === 'rgb(255, 255, 255)'));
     await browser.storage.sync.set({openClosedShadows:false}); await wait(400);
     await open('surfaces.html');
     check('raised card remains separate from true-black page', await inspect(() => {
-      const card = parseFloat(getComputedStyle(document.getElementById('card')).backgroundColor.match(/[\d.]+/)[0]);
-      return getComputedStyle(document.body).backgroundColor === 'rgb(0, 0, 0)' && card > 8 && card < 40;
+      const style = getComputedStyle(document.getElementById('card')), card = parseFloat(style.backgroundColor.match(/[\d.]+/)[0]);
+      return getComputedStyle(document.body).backgroundColor === 'rgb(0, 0, 0)' && card < 40 && (card > 8 || /rgba\(255, 255, 255, 0\.[1-9]/.test(style.boxShadow));
     }));
     check('authored container outline remains visible', await inspect(() => {
       const style = getComputedStyle(document.getElementById('outlined'));
@@ -357,7 +357,7 @@
       const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
       const stops = image => image.match(/rgba?\([^)]*\)/g) || [];
       const image = getComputedStyle(document.getElementById('amzInner')).backgroundImage, ink = getComputedStyle(document.getElementById('amzText')).color;
-      const fade = stops(getComputedStyle(document.getElementById('amzDivider'), '::after').backgroundImage).filter(s => !/,\s*0\)$/.test(s));
+      const fade = stops(getComputedStyle(document.getElementById('amzDivider'), '::after').backgroundImage).filter(s => !/^rgba\(.*,\s*0\)$/.test(s));
       return {image, ink, worst: Math.min(...stops(image).map(s => ratio(s, ink))), count: stops(image).length, fade, fadeDark: fade.length >= 2 && fade.every(s => lum(s) < .05)};
     });
     check('prefixed -webkit- gradient button is mapped and its label reaches 4.5:1', amz.count >= 2 && amz.worst >= 4.5, JSON.stringify(amz));
@@ -393,7 +393,7 @@
     const efficiency = await inspect(async () => {
  const wait = () => new Promise(r=>setTimeout(r,150));
  const p=document.getElementById('parent'), c=document.getElementById('child'), v=document.getElementById('variable');
- const dark = node => { const c=getComputedStyle(node); return c.backgroundColor.match(/[0-9.]+/g).slice(0,3).every(n=>+n<30) && +c.color.match(/[0-9.]+/)[0]>180; };
+ const dark = node => { const c=getComputedStyle(node); return c.backgroundColor.match(/[0-9.]+/g).slice(0,3).every(n=>+n<40) && +c.color.match(/[0-9.]+/)[0]>180; };
  const results={}; let batches=0;
  const watch=new MutationObserver(records=>{batches+=records.some(r=>r.oldValue===null)?1:0});
  watch.observe(p,{attributes:true,subtree:true,attributeOldValue:true,attributeFilter:['data-oled-night-measure','data-oled-night-measure-self']});

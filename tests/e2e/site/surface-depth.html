@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Surface depth</title>
+<style>
+  body { margin: 0; font: 16px/1.4 system-ui, sans-serif; background: #fff; color: #222; }
+  .app { background: #f7f7f7; padding: 24px; }
+  .card { background: #fff; box-shadow: 0 2px 4px 0 rgba(0, 0, 0, .1); border-radius: 8px; padding: 24px; margin-bottom: 24px; width: 640px; }
+  .chip { display: inline-block; background: #e5e5e5; border-radius: 16px; padding: 6px 14px; }
+  .night { background: #1a1a1a; color: #eee; padding: 24px; }
+  .nightCard { background: #2a2a2a; box-shadow: 0 4px 12px rgba(0, 0, 0, .5); border-radius: 8px; padding: 24px; width: 640px; }
+</style>
+</head>
+<body>
+  <div class="app" id="app">
+    <div class="card" id="card"><h2 id="cardTitle">Buy tickets online.</h2><p id="cardText">Log in from your desktop, phone or tablet.</p><span class="chip" id="chip">Popular</span></div>
+    <div class="card" id="card2"><p>Download the app to buy mobile tickets.</p></div>
+  </div>
+  <div class="night"><div class="nightCard" id="nightCard"><p>A natively dark card keeps its own shadow.</p></div></div>
+</body>
+</html>
