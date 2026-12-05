@@ -1717,22 +1717,30 @@
     }
     return null;
   }
-  function nativeIllustration(svg, ctx, colors) {
+  function svgBackdropRect(part, svg, rect) {
+    return part.localName === "rect" && part.width.baseVal.value >= .9 * (svg.viewBox.baseVal.width || rect.width) &&
+      part.height.baseVal.value >= .9 * (svg.viewBox.baseVal.height || rect.height);
+  }
+
+  function nativeIllustration(svg, ctx, colors, rect) {
     if (svg.querySelector("text, foreignObject")) return false;
-    let vivid = false, pale = false, ink = false;
-    for (const part of svg.querySelectorAll(ICON_PARTS)) {
-      if (part.closest("mask")) continue;
+    const area = rect.width * rect.height;
+    let pale = 0, ink = 0;
+    for (const part of svg.querySelectorAll("path, circle, rect, ellipse, polygon")) {
+      if (part.closest("mask, clipPath, defs, symbol, pattern")) continue;
       const style = ctx.style(part);
-      for (const name of ["fill", "stroke"]) {
-        const paint = colors.parseColor(style[name]);
-        if (!paint || paint.a < .5) continue;
-        const chroma = colors.chroma(paint), light = colors.luminance(paint);
-        if (chroma >= .35) vivid = true;
-        else if (chroma < .1 && light > .6) pale = true;
-        else if (chroma < .1 && light < .05) ink = true;
-      }
+      const paint = colors.parseColor(style.fill);
+      if (!paint || paint.a * parseFloat(style.fillOpacity) < .5) continue;
+      const light = colors.luminance(paint), chroma = colors.chroma(paint);
+      const isPale = light > .6 && chroma < .25, isInk = light < .05;
+      if (!(isPale && pale < .02 && !svgBackdropRect(part, svg, rect)) && !(isInk && ink < .03)) continue;
+      const box = part.getBoundingClientRect();
+      const cover = Math.max(0, Math.min(box.right, rect.right) - Math.max(box.left, rect.left)) *
+        Math.max(0, Math.min(box.bottom, rect.bottom) - Math.max(box.top, rect.top)) / area;
+      if (isPale) pale += cover; else ink += cover;
+      if (pale >= .02 && ink >= .03) return true;
     }
-    return vivid && pale && ink;
+    return false;
   }
 
   function inInlineLogoWall(svg) {
@@ -1885,10 +1893,7 @@
     const darkBackdrop = !!svgBackdrop.color && svgBackdrop.color.a >= .5 && colors.luminance(svgBackdrop.color) < .2;
     const paleToDark = (color) => (!darkBackdrop && color && color.a >= 0.08 && colors.luminance(color) > 0.6 && colors.chroma(color) < 0.25
       ? colors.mapBackground(color, mode) : null);
-    if (!icon && !dataChart && nativeIllustration(svg, ctx, colors)) {
-      out.push([svg, { fg: ctx.style(svg).color }]);
-      return;
-    }
+    const keepArt = !icon && !dataChart && nativeIllustration(svg, ctx, colors, rect);
     for (const part of [svg, ...svg.querySelectorAll(icon ? ICON_PARTS : CHART_PARTS)]) {
       // Shapes inside <mask> never paint. Their brightness decides how much of
       // the masked content shows (Facebook profile photos), so a darkened white
@@ -1924,13 +1929,16 @@
           if (computed.stroke === computed.color) { found.fg = stroke; found.stroke = "currentColor"; }
           else found.stroke = stroke;
         }
+      } else if (keepArt && part === svg) {
+        found.fg = computed.color;
       } else if (part.localName === "stop") {
-        const stop = paleToDark(colors.parseColor(computed.stopColor));
+        const stop = keepArt ? null : paleToDark(colors.parseColor(computed.stopColor));
         if (stop) found.stop = stop;
       } else {
-        const plotBackground = part.localName === "rect" && part.width.baseVal.value >= .9 * (svg.viewBox.baseVal.width || rect.width) && part.height.baseVal.value >= .9 * (svg.viewBox.baseVal.height || rect.height);
+        const plotBackground = svgBackdropRect(part, svg, rect);
         const dataMark = dataChart && part !== svg && !plotBackground && /^(rect|path|line|polyline|circle|text)$/.test(part.localName);
-        const fill = dataMark ? colors.mapDataPaint(colors.parseColor(computed.fill)) : paleToDark(colors.parseColor(computed.fill));
+        const fill = dataMark ? colors.mapDataPaint(colors.parseColor(computed.fill)) :
+          keepArt && !plotBackground ? null : paleToDark(colors.parseColor(computed.fill));
         if (fill) found.fill = fill;
         if (dataMark) {
           found.data = "1";
