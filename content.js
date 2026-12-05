@@ -1911,7 +1911,7 @@
       ? colors.mapBackground(color, mode) : null);
     const keepArt = !icon && !dataChart && nativeIllustration(svg, ctx, colors, rect);
     const tintedPlate = icon && !darkBackdrop && svgBackdrop.dark !== false && svgBackdrop.color?.a >= .5 &&
-      colors.luminance(svgBackdrop.color) > .5 && colors.chroma(svgBackdrop.color) > .03;
+      colors.luminance(svgBackdrop.color) > .5 && colors.chroma(svgBackdrop.color) > .12;
     const plateInk = color => tintedPlate && color && color.a >= .08 && colors.luminance(color) < .25 && colors.chroma(color) > .15 ?
       colors.mapForeground(color, 1) : null;
     for (const part of [svg, ...svg.querySelectorAll(icon ? ICON_PARTS : CHART_PARTS)]) {
