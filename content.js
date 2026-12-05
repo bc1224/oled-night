@@ -1717,6 +1717,24 @@
     }
     return null;
   }
+  function nativeIllustration(svg, ctx, colors) {
+    if (svg.querySelector("text, foreignObject")) return false;
+    let vivid = false, pale = false, ink = false;
+    for (const part of svg.querySelectorAll(ICON_PARTS)) {
+      if (part.closest("mask")) continue;
+      const style = ctx.style(part);
+      for (const name of ["fill", "stroke"]) {
+        const paint = colors.parseColor(style[name]);
+        if (!paint || paint.a < .5) continue;
+        const chroma = colors.chroma(paint), light = colors.luminance(paint);
+        if (chroma >= .35) vivid = true;
+        else if (chroma < .1 && light > .6) pale = true;
+        else if (chroma < .1 && light < .05) ink = true;
+      }
+    }
+    return vivid && pale && ink;
+  }
+
   function inInlineLogoWall(svg) {
     let item = svg;
     for (let depth = 0; depth < 4 && item.parentElement?.childElementCount === 1; depth++) item = item.parentElement;
@@ -1867,6 +1885,10 @@
     const darkBackdrop = !!svgBackdrop.color && svgBackdrop.color.a >= .5 && colors.luminance(svgBackdrop.color) < .2;
     const paleToDark = (color) => (!darkBackdrop && color && color.a >= 0.08 && colors.luminance(color) > 0.6 && colors.chroma(color) < 0.25
       ? colors.mapBackground(color, mode) : null);
+    if (!icon && !dataChart && nativeIllustration(svg, ctx, colors)) {
+      out.push([svg, { fg: ctx.style(svg).color }]);
+      return;
+    }
     for (const part of [svg, ...svg.querySelectorAll(icon ? ICON_PARTS : CHART_PARTS)]) {
       // Shapes inside <mask> never paint. Their brightness decides how much of
       // the masked content shows (Facebook profile photos), so a darkened white

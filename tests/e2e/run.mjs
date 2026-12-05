@@ -654,6 +654,12 @@ try {
   check("current page nav: the new current item gets the same selected background", (await css("leads", "backgroundColor")) === selectedNav, `${await css("leads", "backgroundColor")} vs ${selectedNav}`);
   check("current page nav: a button that lost aria-pressed drops its pressed background", (await css("toggle", "backgroundColor")) === "rgba(0, 0, 0, 0)", await css("toggle", "backgroundColor"));
 
+  await page.go(site("127.0.0.1", "phone-illustration.html"), 900);
+  const phone = await page.eval("(() => { const f = id => getComputedStyle(document.getElementById(id)).fill; return { screen: f('phoneScreen'), plate: f('qrPlate'), shade: f('ticketShade'), body: f('phoneBody'), brand: f('brandCircle'), qr: f('qr'), card: getComputedStyle(document.querySelector('.card')).backgroundColor }; })()");
+  check("colored illustration: Automatic keeps its native light, dark and brand paints", phone.screen === "rgb(247, 247, 247)" && phone.plate === "rgb(255, 255, 255)" && phone.shade === "rgb(229, 229, 229)" && phone.body === "rgb(30, 36, 38)" && phone.brand === "rgb(0, 174, 199)", JSON.stringify(phone));
+  check("colored illustration: inherited currentColor ink stays dark on its white plate", lum(phone.qr) < .05, JSON.stringify(phone));
+  check("colored illustration: the card around it is still darkened", lum(phone.card) < .05, phone.card);
+
   // Charts and color transitions.
   await page.go(site("127.0.0.1", "chart.html"), 700);
   const samples = [];
