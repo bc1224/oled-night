@@ -276,6 +276,39 @@
     return true;
   }
 
+  const hiddenPaint = new Set();
+  const MAX_HIDDEN_PAINT = 256;
+  let hiddenWatch = null;
+
+  function forgetHiddenPaint(node) {
+    if (hiddenPaint.delete(node)) hiddenWatch?.unobserve(node);
+    if (!hiddenPaint.size) { hiddenWatch?.disconnect(); hiddenWatch = null; }
+  }
+
+  function revealHiddenPaint() {
+    for (const node of hiddenPaint) {
+      if (!node.isConnected) forgetHiddenPaint(node);
+      else if (node.checkVisibility()) { forgetHiddenPaint(node); pendingTrees.add(node); }
+    }
+    if (pendingTrees.size) schedule(true);
+  }
+
+  function deferNonRendered(root) {
+    if (!(root instanceof Element) || !root.isConnected || root === document.documentElement || root === document.body ||
+        typeof root.checkVisibility !== "function" || typeof ResizeObserver === "undefined" || root.closest(NON_RENDERED)) return false;
+    if (root.checkVisibility()) { if (hiddenPaint.has(root)) forgetHiddenPaint(root); return false; }
+    if (hiddenPaint.has(root)) return true;
+    if (hiddenPaint.size >= MAX_HIDDEN_PAINT) for (const node of hiddenPaint) if (!node.isConnected) forgetHiddenPaint(node);
+    if (hiddenPaint.size >= MAX_HIDDEN_PAINT) return false;
+    const hiders = [];
+    for (let node = root; node; node = parentAcrossShadow(node)) if (node instanceof Element && getComputedStyle(node).display === "none") hiders.push(node);
+    if (!hiders.length) return false;
+    hiddenWatch ||= new ResizeObserver(revealHiddenPaint);
+    hiddenPaint.add(root);
+    for (const node of new Set([root, ...hiders])) hiddenWatch.observe(node, { box: "border-box" });
+    return true;
+  }
+
   function eagerPaintList(list, trees) {
     // IntersectionObserver supplies viewport state without a synchronous full
     // page layout during each mutation. Retain old dark paint until its next
@@ -462,6 +495,7 @@
         paintContainers.delete(node);
         deferredPaint.delete(node);
         if (observedPaint.delete(node)) viewportObserver?.unobserve(node);
+        forgetHiddenPaint(node);
         refreshRoots.delete(node);
         for (const set of [pendingTrees, pendingSelf, settleTrees, settleSelf, interactionTrees, interactionSelf]) set.delete(node);
       }
@@ -472,6 +506,7 @@
     }
     for (const node of paintContainers) if (!node.isConnected) paintContainers.delete(node);
     for (const node of deferredPaint) if (!node.isConnected) forgetDeferredPaint(node);
+    for (const node of hiddenPaint) if (!node.isConnected) forgetHiddenPaint(node);
     for (const node of observedPaint) if (!node.isConnected) { viewportObserver?.unobserve(node); observedPaint.delete(node); }
     if (!observedPaint.size) { viewportObserver?.disconnect(); viewportObserver = null; }
     for (const root of shadowRoots) {
@@ -3263,7 +3298,7 @@
         if (followPolarity(nowDark)) return;
       } else batchPolarity = { dark: null };
     }
-    const trees = [...pendingTrees];
+    const trees = [...pendingTrees].filter(node => !deferNonRendered(node));
     const selves = [...pendingSelf];
     pendingTrees.clear();
     pendingSelf.clear();
@@ -4980,6 +5015,9 @@
     viewportObserver = null;
     deferredPaint.clear();
     observedPaint.clear();
+    hiddenWatch?.disconnect();
+    hiddenWatch = null;
+    hiddenPaint.clear();
     paintContainers.clear();
     pendingTrees.clear();
     pendingSelf.clear();

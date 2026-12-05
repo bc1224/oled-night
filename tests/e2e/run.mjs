@@ -676,6 +676,26 @@ try {
   check("outlined text: a white text-shadow outline turns dark when its text is lightened", lum(tint.day) > .3 && (firstShadow === "none" || lum(firstShadow) < .05), JSON.stringify(tint));
   check("outlined text: the same text without an outline is lightened as before", lum(tint.plain) > .3, tint.plain);
 
+  await page.go(site("127.0.0.1", "hidden-spinner.html"), 900);
+  const hiddenWrites = await page.eval(`new Promise(done => {
+    let writes = 0;
+    const watch = new MutationObserver(records => { for (const record of records) {
+      const now = record.target.getAttribute(record.attributeName) || "";
+      if (record.attributeName.startsWith("data-oled-night") || (record.attributeName === "style" && now.includes("--oln") && !(record.oldValue || "").includes("--oln"))) writes++;
+    } });
+    watch.observe(document.documentElement, { attributes: true, subtree: true, attributeOldValue: true });
+    setTimeout(() => { watch.disconnect(); done(writes); }, 1500);
+  })`);
+  check("hidden loader: an animated spinner inside a display:none panel causes no repaint work", hiddenWrites < 4, `${hiddenWrites} extension writes in 1.5s`);
+  const revealed = await page.eval(`new Promise(done => {
+    stopSpin();
+    const dot = document.getElementById("dotA"), native = dot.style.backgroundColor;
+    document.getElementById("outer").style.display = "block";
+    document.getElementById("inner").style.display = "block";
+    requestAnimationFrame(() => requestAnimationFrame(() => done({ native, painted: getComputedStyle(dot).backgroundColor, panel: getComputedStyle(document.getElementById("inner")).backgroundColor, label: getComputedStyle(document.getElementById("label")).color })));
+  })`);
+  check("hidden loader: revealing the panel repaints its latest colors within one frame", revealed.painted !== revealed.native && lum(revealed.panel) < .1 && lum(revealed.label) > .3, JSON.stringify(revealed));
+
   // Charts and color transitions.
   await page.go(site("127.0.0.1", "chart.html"), 700);
   const samples = [];
