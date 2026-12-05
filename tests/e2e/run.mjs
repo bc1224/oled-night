@@ -669,6 +669,13 @@ try {
   check("svg art: a drawing keeps its own colors but its full-size white backdrop darkens", lum(art.backdrop) < .05 && art.pale === "rgb(240, 240, 240)" && art.ink === "rgb(30, 36, 38)", JSON.stringify(art));
   check("svg art: a drawing outlined in dark navy keeps its white screen", art.navyScreen === "rgb(255, 255, 255)" && art.navyCase === "rgb(9, 63, 104)", JSON.stringify(art));
 
+  await page.go(site("127.0.0.1", "tinted-icon-outline-text.html"), 900);
+  const tint = await page.eval("(() => { const s = id => getComputedStyle(document.getElementById(id)); return { glyph: s('tintGlyph').fill, plate: getComputedStyle(document.querySelector('.plate')).backgroundColor, day: s('outlinedDay').color, dayShadow: s('outlinedDay').textShadow, plain: s('plainDay').color }; })()");
+  const firstShadow = (tint.dayShadow.match(/rgba?\([^)]*\)/) || ["none"])[0];
+  check("tinted icon plate: a dark green glyph stays readable on its darkened green circle", lum(tint.plate) < .15 && contrast(tint.glyph, tint.plate) >= 3, JSON.stringify(tint));
+  check("outlined text: a white text-shadow outline turns dark when its text is lightened", lum(tint.day) > .3 && (firstShadow === "none" || lum(firstShadow) < .05), JSON.stringify(tint));
+  check("outlined text: the same text without an outline is lightened as before", lum(tint.plain) > .3, tint.plain);
+
   // Charts and color transitions.
   await page.go(site("127.0.0.1", "chart.html"), 700);
   const samples = [];

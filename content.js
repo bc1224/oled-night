@@ -50,7 +50,7 @@
   // "Multiply"-style blends hide a photo's white background on a light page;
   // over black they turn the whole photo black (Amazon product images).
   const DARKENING_BLENDS = /^(multiply|darken|color-burn|plus-darker)$/;
-  const PROPS = ["bg", "img", "shadow", "fg", "ink", "caret", "placeholder", "field", "bt", "br", "bb", "bl", "fill", "stroke", "stop", "blend", "faded-icon", "asset-icon", "icon-invert", "data",
+  const PROPS = ["bg", "img", "shadow", "fg", "ink", "caret", "placeholder", "field", "bt", "br", "bb", "bl", "fill", "stroke", "stop", "blend", "faded-icon", "asset-icon", "icon-invert", "data", "tshadow",
     "before-bg", "before-img", "before-shadow", "before-fg", "after-bg", "after-img", "after-shadow", "after-fg"];
   const SIDES = [["Top", "bt"], ["Right", "br"], ["Bottom", "bb"], ["Left", "bl"]];
   // Frames that are players, maps, ads or challenges are left exactly as they are.
@@ -1482,7 +1482,7 @@
     // Text over real imagery keeps its own color; everything else is
     // lightened, keeping its original primary/secondary/muted emphasis.
     const text = colors.parseColor(computed.color);
-    let kept = false;
+    let kept = false, lightened = false;
     if (text && text.a >= 0.08) {
       const backdrop = backdropOf(element, ctx);
       if (backdrop.image) {
@@ -1503,6 +1503,7 @@
         if (found.field && !element.matches(':disabled, [aria-disabled="true"]')) tier = 1;
         textTiers.set(element, tier);
         found.fg = colors.mapForeground(text, tier);
+        lightened = true;
         if (backdrop.canvas && colors.luminance(text) < 0.2) veilCanvas(backdrop.canvas);
       }
     }
@@ -1517,6 +1518,10 @@
         computed.display !== 'list-item' && !element.matches(CONTROL) &&
         !element.isContentEditable && !Array.from(element.childNodes).some(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim()))
       delete found.fg;
+    if (lightened && found.fg && computed.textShadow !== "none") {
+      const shade = darkTextShadow(computed.textShadow, colors);
+      if (shade) found.tshadow = shade;
+    }
     if (found.field && found.fg && !kept) {
       const ink = colors.parseColor(computed.webkitTextFillColor);
       if (ink && ink.a >= 0.08) found.ink = colors.mapForeground(ink, textTiers.get(element) ?? 1);
@@ -1755,6 +1760,17 @@
     return false;
   }
 
+  function darkTextShadow(value, colors) {
+    let changed = false;
+    const shade = value.replace(/rgba?\([^)]*\)/g, match => {
+      const color = colors.parseColor(match);
+      if (!color || colors.luminance(color) <= .5) return match;
+      changed = true;
+      return `rgb(0 0 0 / ${color.a})`;
+    });
+    return changed ? shade : null;
+  }
+
   function decideSvg(svg, ctx, out) {
     if (preservesRobinhoodControl(svg, ctx)) {
       out.push([svg, {}]);
@@ -1894,6 +1910,10 @@
     const paleToDark = (color) => (!darkBackdrop && color && color.a >= 0.08 && colors.luminance(color) > 0.6 && colors.chroma(color) < 0.25
       ? colors.mapBackground(color, mode) : null);
     const keepArt = !icon && !dataChart && nativeIllustration(svg, ctx, colors, rect);
+    const tintedPlate = icon && !darkBackdrop && svgBackdrop.dark !== false && svgBackdrop.color?.a >= .5 &&
+      colors.luminance(svgBackdrop.color) > .5 && colors.chroma(svgBackdrop.color) > .12;
+    const plateInk = color => tintedPlate && color && color.a >= .08 && colors.luminance(color) < .25 && colors.chroma(color) > .15 ?
+      colors.mapForeground(color, 1) : null;
     for (const part of [svg, ...svg.querySelectorAll(icon ? ICON_PARTS : CHART_PARTS)]) {
       // Shapes inside <mask> never paint. Their brightness decides how much of
       // the masked content shows (Facebook profile photos), so a darkened white
@@ -1914,8 +1934,9 @@
           }
         }
         const fillColor = colors.parseColor(computed.fill);
-        const fill = colors.mapIconPaint(fillColor) || (wallLogo ? paleToDark(fillColor) : null);
-        const stroke = colors.mapIconPaint(colors.parseColor(computed.stroke));
+        const fill = colors.mapIconPaint(fillColor) || (wallLogo ? paleToDark(fillColor) : null) || plateInk(fillColor);
+        const strokeColor = colors.parseColor(computed.stroke);
+        const stroke = colors.mapIconPaint(strokeColor) || plateInk(strokeColor);
         // A <use> referencing <symbol fill="none"> must stay unfilled. Its
         // inherited computed fill looks dark even though the authored symbol
         // deliberately draws only strokes.
@@ -4345,6 +4366,7 @@
       [${MARK}~="img"]${on} { background-image: var(--oln-img) !important; }
       [${MARK}~="shadow"]${on} { box-shadow: var(--oln-shadow) !important; }
       [${MARK}~="fg"]${on} { color: var(--oln-fg) !important; }
+      [${MARK}~="tshadow"]${on} { text-shadow: var(--oln-tshadow) !important; }
       [${MARK}~="ink"]${on} { -webkit-text-fill-color: var(--oln-ink) !important; }
       [${MARK}~="caret"]${on} { caret-color: var(--oln-caret) !important; }
       /* A component can force its slotted children's colors with !important
