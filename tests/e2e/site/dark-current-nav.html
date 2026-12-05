@@ -1,0 +1,11 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body { background:#0b0d10; color:#e6e8eb; font:14px system-ui, sans-serif; margin:0; padding:24px; }
+nav { width:180px; display:flex; flex-direction:column; gap:4px; }
+nav a { display:block; padding:6px 10px; border-radius:6px; color:#aab2bd; text-decoration:none; }
+nav a[aria-current="page"] { background:#8ecbe8; color:#0b2230; }
+.toggle { display:inline-block; padding:6px 10px; border-radius:6px; background:transparent; color:#aab2bd; border:0; margin-top:12px; }
+.toggle[aria-pressed="true"] { background:#8ecbe8; color:#0b2230; }
+</style></head><body>
+<nav><a id="today" href="#overview" aria-current="page">Today</a><a id="deals" href="#deals">Deals</a><a id="leads" href="#leads">Leads</a></nav>
+<button class="toggle" id="toggle" type="button" aria-pressed="true">Mine</button>
+</body></html>

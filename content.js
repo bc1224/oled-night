@@ -76,7 +76,7 @@
   // repeatedly undo each other's mutations and can interrupt autofill.
   const isExternalOverlay = (element) => element.getAttribute("popover") === "manual" &&
     element.style.position === "fixed" && element.style.zIndex === "2147483647";
-  const STATE_ATTRIBUTES = ["aria-selected", "aria-checked", "aria-expanded", "aria-disabled", "data-state", "data-highlighted", "selected", "disabled", "open", "hidden"];
+  const STATE_ATTRIBUTES = ["aria-selected", "aria-checked", "aria-current", "aria-pressed", "aria-expanded", "aria-disabled", "data-state", "data-highlighted", "selected", "disabled", "open", "hidden"];
   const classSnapshots = new WeakMap();
   const sheetSnapshots = new WeakMap();
   // Linked sheets observed before their CSSOM existed. Only elements decided
