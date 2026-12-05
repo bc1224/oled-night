@@ -76,7 +76,7 @@
   // repeatedly undo each other's mutations and can interrupt autofill.
   const isExternalOverlay = (element) => element.getAttribute("popover") === "manual" &&
     element.style.position === "fixed" && element.style.zIndex === "2147483647";
-  const STATE_ATTRIBUTES = ["aria-selected", "aria-checked", "aria-expanded", "aria-disabled", "data-state", "data-highlighted", "selected", "disabled", "open", "hidden"];
+  const STATE_ATTRIBUTES = ["aria-selected", "aria-checked", "aria-current", "aria-pressed", "aria-expanded", "aria-disabled", "data-state", "data-highlighted", "selected", "disabled", "open", "hidden"];
   const classSnapshots = new WeakMap();
   const sheetSnapshots = new WeakMap();
   // Linked sheets observed before their CSSOM existed. Only elements decided
@@ -1100,6 +1100,11 @@
     return colors.liftControlFace(face);
   }
 
+  function statusMark(element, computed, paint) {
+    if (element.childElementCount || element.textContent.trim() || element.matches(TEXT_FIELD) || colorsApi().chroma(paint) < 0.1) return false;
+    return Math.min(parseFloat(computed.width), parseFloat(computed.height)) <= 12;
+  }
+
   function decide(element, ctx) {
     const colors = colorsApi();
     const computed = ctx.style(element);
@@ -1140,7 +1145,7 @@
     const lightIsland = nativeBackdrop && !nativeBackdrop.image && colors.luminance(nativeBackdrop.color) > 0.5 &&
       ((colors.chroma(nativeBackdrop.color) < 0.1 && (element.childElementCount || element.textContent.trim() || element.shadowRoot?.childElementCount ||
         element.matches(TEXT_FIELD))) ||
-        (uiScope && paintsSurfaceWithin(element, uiScope, ctx)));
+        (uiScope && !statusMark(element, computed, nativeBackdrop.color) && paintsSurfaceWithin(element, uiScope, ctx)));
     const mode = lightIsland ? "oled" : localMode;
     mapSurface(computed, "", mode, found, element);
     // A compact logo/avatar tile paints its artwork as a background image over

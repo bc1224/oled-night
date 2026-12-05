@@ -640,6 +640,20 @@ try {
   check("dark dropdown: off restores native and custom colors", (await css("first", "backgroundColor")) === "rgba(0, 0, 0, 0)" && (await css("list", "backgroundColor")) === "rgb(255, 255, 255)");
   await resetSettings();
 
+  await page.go(site("127.0.0.1", "dark-status-colors.html"));
+  for (const [id, native] of [["orangeDot", "rgb(245, 181, 127)"], ["yellowDot", "rgb(232, 210, 122)"], ["greenDot", "rgb(159, 220, 176)"], ["currentStage", "rgb(142, 203, 232)"]])
+    check(`dark page status colors: ${id} inside a link or button keeps its color in Automatic`, (await css(id, "backgroundColor")) === native, await css(id, "backgroundColor"));
+  check("dark page status colors: a light pill with text inside the same link is still darkened", lum(await css("lightPill", "backgroundColor")) < .05 && lum(await css("lightPill", "color")) > .5, `${await css("lightPill", "color")} on ${await css("lightPill", "backgroundColor")}`);
+
+  await page.go(site("127.0.0.1", "dark-current-nav.html"));
+  const selectedNav = await css("today", "backgroundColor");
+  await page.eval(`(async () => { const wait = (ms) => new Promise(r => setTimeout(r, ms)); const $ = (id) => document.getElementById(id);
+    $('today').removeAttribute('aria-current'); $('deals').setAttribute('aria-current', 'page'); await wait(300);
+    $('deals').removeAttribute('aria-current'); $('leads').setAttribute('aria-current', 'page'); $('toggle').setAttribute('aria-pressed', 'false'); await wait(500); })()`);
+  check("current page nav: the item that lost aria-current drops its selected background", (await css("today", "backgroundColor")) === "rgba(0, 0, 0, 0)" && (await css("deals", "backgroundColor")) === "rgba(0, 0, 0, 0)", `today ${await css("today", "backgroundColor")}, deals ${await css("deals", "backgroundColor")}`);
+  check("current page nav: the new current item gets the same selected background", (await css("leads", "backgroundColor")) === selectedNav, `${await css("leads", "backgroundColor")} vs ${selectedNav}`);
+  check("current page nav: a button that lost aria-pressed drops its pressed background", (await css("toggle", "backgroundColor")) === "rgba(0, 0, 0, 0)", await css("toggle", "backgroundColor"));
+
   // Charts and color transitions.
   await page.go(site("127.0.0.1", "chart.html"), 700);
   const samples = [];
