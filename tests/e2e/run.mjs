@@ -660,6 +660,15 @@ try {
   check("colored illustration: inherited currentColor ink stays dark on its white plate", lum(phone.qr) < .05, JSON.stringify(phone));
   check("colored illustration: the card around it is still darkened", lum(phone.card) < .05, phone.card);
 
+  await page.go(site("127.0.0.1", "svg-art-cases.html"), 900);
+  const art = await page.eval("(() => { const f = id => getComputedStyle(document.getElementById(id)).fill; return { horizon: f('horizon'), blob: f('tintBlob'), gown: f('gown'), face: f('face'), plate: f('badgePlate'), glyph: f('badgeGlyph'), plot: f('plotArea'), series: getComputedStyle(document.getElementById('series')).stroke, backdrop: f('artBackdrop'), ink: f('artInk'), pale: f('artPale'), navyCase: f('navyCase'), navyScreen: f('navyScreen') }; })()");
+  check("svg art: a gauge with only tiny dark dots still darkens its pale strip", lum(art.horizon) < .05, art.horizon);
+  check("svg art: a pale-tinted drawing with a dark figure keeps its native colors", art.blob === "rgb(235, 247, 239)" && art.face === "rgb(255, 255, 255)" && art.gown === "rgb(38, 50, 56)", JSON.stringify(art));
+  check("svg art: a dark store badge keeps its white glyphs", art.glyph === "rgb(255, 255, 255)" && lum(art.plate) < .01, JSON.stringify(art));
+  check("svg art: an unlabeled chart with dark axes still darkens its plot area", lum(art.plot) < .05 && art.series === "rgb(0, 112, 201)", JSON.stringify(art));
+  check("svg art: a drawing keeps its own colors but its full-size white backdrop darkens", lum(art.backdrop) < .05 && art.pale === "rgb(240, 240, 240)" && art.ink === "rgb(30, 36, 38)", JSON.stringify(art));
+  check("svg art: a drawing outlined in dark navy keeps its white screen", art.navyScreen === "rgb(255, 255, 255)" && art.navyCase === "rgb(9, 63, 104)", JSON.stringify(art));
+
   // Charts and color transitions.
   await page.go(site("127.0.0.1", "chart.html"), 700);
   const samples = [];
