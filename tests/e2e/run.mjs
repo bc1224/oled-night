@@ -547,12 +547,49 @@ try {
   })()`);
   const uncheckedRatios = await knobRatios();
   check("checkbox switches: unchecked knob stands out from its track", uncheckedRatios.every(ratio => ratio >= 3), JSON.stringify(uncheckedRatios));
+  const offTrack = await page.eval(`(() => {
+    const luminance = color => { const [r, g, b] = color.match(/[0-9.]+/g).map(Number).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
+    const bg = (el, pseudo) => luminance(getComputedStyle(el, pseudo).backgroundColor);
+    const ratio = (a, b) => Math.round((Math.max(a, b) + .05) / (Math.min(a, b) + .05) * 100) / 100;
+    const track = document.getElementById("stripeTrack");
+    return {track: ratio(bg(track), bg(document.getElementById("stripePanel"))), knob: ratio(bg(track), bg(track, "::before"))};
+  })()`);
+  check("checkbox switches: a light off track stays visible on its dark panel", offTrack.track >= 2 && offTrack.knob >= 3, JSON.stringify(offTrack));
+  const ringRadio = await page.eval(`(() => {
+    const luminance = color => { const [r, g, b] = color.match(/[0-9.]+/g).map(Number).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
+    const ratio = (a, b) => Math.round((Math.max(a, b) + .05) / (Math.min(a, b) + .05) * 100) / 100;
+    const on = getComputedStyle(document.getElementById("ringRadioOn"));
+    const ring = on.boxShadow.match(/rgba?[^)]*/)[0];
+    return {ring, ratio: ratio(luminance(ring), luminance(getComputedStyle(document.getElementById("ringPanel")).backgroundColor)), center: on.backgroundColor};
+  })()`);
+  check("checkbox switches: a selected radio drawn by a thick dark ring stays visible", ringRadio.ratio >= 3, JSON.stringify(ringRadio));
+  const muiThumb = await page.eval(`(() => {
+    const luminance = color => { const [r, g, b] = color.match(/[0-9.]+/g).map(Number).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
+    const ratio = (a, b) => Math.round((Math.max(a, b) + .05) / (Math.min(a, b) + .05) * 100) / 100;
+    const thumb = getComputedStyle(document.getElementById("muiThumb")).backgroundColor, panel = getComputedStyle(document.getElementById("muiPanel")).backgroundColor;
+    return {thumb, panel, ratio: ratio(luminance(thumb), luminance(panel))};
+  })()`);
+  check("checkbox switches: a knob beside its hidden role=switch input stays visible", muiThumb.ratio >= 3, JSON.stringify(muiThumb));
+  const squareSwitch = await page.eval(`(() => {
+    const luminance = color => { const [r, g, b] = color.match(/[0-9.]+/g).map(Number).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
+    const bg = (el, pseudo) => luminance(getComputedStyle(el, pseudo).backgroundColor);
+    const ratio = (a, b) => Math.round((Math.max(a, b) + .05) / (Math.min(a, b) + .05) * 100) / 100;
+    const track = document.getElementById("squareSlider");
+    return {track: ratio(bg(track), bg(document.getElementById("squarePanel"))), knob: ratio(bg(track), bg(track, "::before"))};
+  })()`);
+  check("checkbox switches: a square off switch keeps a visible track and knob", squareSwitch.track >= 2 && squareSwitch.knob >= 3, JSON.stringify(squareSwitch));
+  const pmIcons = await page.eval(`JSON.stringify(['pmCard', 'pmColor'].map(id => { const e = document.getElementById(id); return { id, logo: e.hasAttribute('data-oled-night-logo'), filter: getComputedStyle(e).filter }; }))`).then(JSON.parse);
+  check("checkbox switches: a black payment glyph beside its label turns light", pmIcons[0].logo && /invert/.test(pmIcons[0].filter) && !pmIcons[1].logo && pmIcons[1].filter === "none", JSON.stringify(pmIcons));
   await page.eval("for (const input of document.querySelectorAll('input')) input.click()"); await sleep(400);
   const checkedRatios = await knobRatios();
   check("checkbox switches: checked knob stands out from its track", checkedRatios.every(ratio => ratio >= 3), JSON.stringify(checkedRatios));
   await setSettings({globalEnabled:false}); await sleep(300);
   check("checkbox switches: off restores authored knobs", (await css("slider", "backgroundColor", "::before")) === "rgb(255, 255, 255)" && (await css("knob", "backgroundColor")) === "rgb(255, 255, 255)");
   await resetSettings();
+
+  await page.go(site("127.0.0.1", "dark-checkboxes.html"), 1200);
+  const plateCheck = await page.eval(`JSON.stringify({filter: getComputedStyle(document.getElementById("plateMark")).filter, fill: getComputedStyle(document.querySelector("#plateMark path")).fill, plate: getComputedStyle(document.querySelector("#plateOn+.box"), "::before").borderTopColor})`).then(JSON.parse);
+  check("dark checkboxes: a dark check on a light pseudo plate stays dark", plateCheck.filter === "none" && lum(plateCheck.fill) < .1 && lum(plateCheck.plate) > .5, JSON.stringify(plateCheck));
 
   await page.go(site("127.0.0.1", "progress-tracker.html"), 1200);
   const trackerRatios = await page.eval(`(() => {
@@ -715,6 +752,7 @@ try {
   await setSettings({ siteRules: { localhost: "deepen" } });
   await other.go(site("localhost", "light.html"));
   check("deepen-only leaves light page content alone", (await other.eval("getComputedStyle(document.getElementById('info')).backgroundColor")) === "rgb(232, 240, 254)");
+  check("deepen-only keeps a light page's own background behind its dark text", (await other.eval("getComputedStyle(document.body).backgroundColor")) === "rgb(255, 255, 255)" && (await other.eval("getComputedStyle(document.documentElement).colorScheme")) !== "dark");
   await setSettings({ siteRules: { localhost: "off" } });
   await other.go(site("localhost", "light.html"));
   check("off mode leaves site untouched", (await other.eval("document.documentElement.hasAttribute('data-oled-night-root') || !!document.getElementById('oled-night-early')")) === false);
@@ -931,6 +969,28 @@ try {
   check("layered card: an empty cover-image layer keeps the coupon text's original ink", await css("couponLine", "color") === "rgb(77, 77, 77)", await css("couponLine", "color"));
   check("layered card: an empty vector-image layer does not pin dark text", lum(await css("vectorCouponLine", "color")) > 0.3, await css("vectorCouponLine", "color"));
   check("layered card: a see-through canvas does not pin dark title ink", lum(await css("clearCanvasTitle", "color")) > 0.3, await css("clearCanvasTitle", "color"));
+  check("layered card: an opaque painted canvas is not dimmed", !(await page.eval("document.getElementById('paintedCanvas').hasAttribute('data-oled-night-veil')")));
+  await page.go(site("127.0.0.1", "webgl-hero.html"), 1800);
+  const webgl = await page.eval("(() => { const read = id => { const c = document.createElement('canvas'); c.width = c.height = 2; const x = c.getContext('2d'); x.drawImage(document.getElementById(id), 0, 0, 2, 2); return x.getImageData(0, 0, 1, 1).data[3]; }; return { unread: read('lightScene'), light: getComputedStyle(document.getElementById('lightScene')).filter, dark: getComputedStyle(document.getElementById('darkScene')).filter }; })()");
+  check("webgl hero: a light unreadable scene behind dark ink is dimmed under the lifted title", webgl.unread === 0 && /brightness\(0\.3\)/.test(webgl.light) && lum(await css("lightHeroTitle", "color")) > 0.3, JSON.stringify(webgl));
+  check("webgl hero: a dark scene behind white ink is not dimmed", webgl.dark === "none" && lum(await css("darkHeroTitle", "color")) > 0.5, JSON.stringify(webgl));
+  await setSettings({ globalEnabled: false });
+  await sleep(500);
+  check("webgl hero: turning off removes the dimming", (await page.eval("getComputedStyle(document.getElementById('lightScene')).filter")) === "none" && !(await page.eval("document.getElementById('lightScene').hasAttribute('data-oled-night-veil')")));
+  await resetSettings();
+  await sleep(300);
+  await page.go(site("127.0.0.1", "large-code-rerender.html"), 1200);
+  const largeCodeUrl = JSON.stringify(site("127.0.0.1", "large-code-rerender.html"));
+  const inExtensionWorld = func => ext.eval(`(async () => { const [t] = await chrome.tabs.query({url:${largeCodeUrl}}); const [r] = await chrome.scripting.executeScript({target:{tabId:t.id},func:${func}}); return r.result; })()`);
+  await inExtensionWorld(`() => { const count = Object.getOwnPropertyDescriptor(Element.prototype, "childElementCount").get, query = Element.prototype.querySelector; globalThis.__wideReads = 0; Object.defineProperty(Element.prototype, "childElementCount", {configurable: true, get() { const n = count.call(this); if (n > 256) globalThis.__wideReads++; return n; }}); Element.prototype.querySelector = function (selector) { if (count.call(this) > 256) globalThis.__wideReads++; return query.call(this, selector); }; globalThis.__restoreWideReads = () => { Object.defineProperty(Element.prototype, "childElementCount", {configurable: true, get: count}); Element.prototype.querySelector = query; }; }`);
+  const largeCode = await page.eval("(async () => { const colors = ['#F97583', '#79B8FF', '#9ECBFF', '#E1E4E8', '#B392F0', '#6A737D']; const line = i => '<span class=\"line\">' + colors.map((c, j) => '<span style=\"color:' + colors[(i + j) % 6] + '\">tok' + i + '_' + j + ' </span>').join('') + '</span>\\n'; const frame = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0))); for (let turn = 0; turn < 3; turn++) { document.getElementById('reply').innerHTML = '<pre><code>' + Array.from({length: 1200}, (_, i) => line(i)).join('') + '</code></pre>'; await frame(); } await new Promise(r => setTimeout(r, 300)); return { comment: getComputedStyle(document.querySelector('code > span:first-child > span:nth-child(6)')).color, lines: document.querySelectorAll('code > span').length }; })()");
+  const wideReads = await inExtensionWorld(`() => { globalThis.__restoreWideReads(); return globalThis.__wideReads; }`);
+  check("re-rendered 1200-line code block does not rescan its wide parent for every line", largeCode.lines === 1200 && wideReads < 120 && lum(largeCode.comment) > lum("rgb(106, 115, 125)"), JSON.stringify({ wideReads, ...largeCode }));
+  await page.go(site("127.0.0.1", "large-code-rerender.html"), 1200);
+  await inExtensionWorld(`() => { const contains = Node.prototype.contains; globalThis.__containsCalls = 0; Node.prototype.contains = function (node) { globalThis.__containsCalls++; return contains.call(this, node); }; globalThis.__restoreContains = () => { Node.prototype.contains = contains; }; }`);
+  const iconThread = await page.eval("(async () => { const message = i => '<div class=\\\"msg\\\"><button class=\\\"copy\\\"><svg viewBox=\\\"0 0 24 24\\\" width=\\\"16\\\" height=\\\"16\\\"><path d=\\\"M4 4h12v12H4z\\\" fill=\\\"currentColor\\\"/></svg> Copy</button><p style=\\\"color:#6A737D\\\">Reply ' + i + '</p><pre><code>' + Array.from({length: 12}, (_, j) => '<span style=\\\"color:#6A737D\\\">line ' + j + '</span>').join('\\n') + '</code></pre></div>'; document.getElementById('reply').innerHTML = Array.from({length: 150}, (_, i) => message(i)).join(''); await new Promise(r => setTimeout(r, 800)); return { messages: document.querySelectorAll('.msg').length, reply: getComputedStyle(document.querySelector('.msg:last-child p')).color }; })()");
+  const containsCalls = await inExtensionWorld(`() => { globalThis.__restoreContains(); return globalThis.__containsCalls; }`);
+  check("a thread mounted with an icon in every message is guarded without pairing every change against every icon", iconThread.messages === 150 && containsCalls < 3000 && lum(iconThread.reply) > lum("rgb(106, 115, 125)"), JSON.stringify({ containsCalls, ...iconThread }));
   await page.go(site("127.0.0.1", "component-names.html"));
   const [tileBg, tileInk, actionInk] = [await page.eval("getComputedStyle(document.querySelector('.tile')).backgroundColor"), await css("tileTitle", "color"), await shadowCss("tileAction", "inner", "color")];
   check("components: a text tile named like media is themed", lum(tileBg) < 0.05 && lum(tileInk) > 0.5, `${tileInk} on ${tileBg}`);
