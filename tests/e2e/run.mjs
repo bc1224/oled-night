@@ -640,6 +640,11 @@ try {
   check("dark dropdown: off restores native and custom colors", (await css("first", "backgroundColor")) === "rgba(0, 0, 0, 0)" && (await css("list", "backgroundColor")) === "rgb(255, 255, 255)");
   await resetSettings();
 
+  await page.go(site("127.0.0.1", "dark-status-colors.html"));
+  for (const [id, native] of [["orangeDot", "rgb(245, 181, 127)"], ["yellowDot", "rgb(232, 210, 122)"], ["greenDot", "rgb(159, 220, 176)"], ["currentStage", "rgb(142, 203, 232)"]])
+    check(`dark page status colors: ${id} inside a link or button keeps its color in Automatic`, (await css(id, "backgroundColor")) === native, await css(id, "backgroundColor"));
+  check("dark page status colors: a light pill with text inside the same link is still darkened", lum(await css("lightPill", "backgroundColor")) < .05 && lum(await css("lightPill", "color")) > .5, `${await css("lightPill", "color")} on ${await css("lightPill", "backgroundColor")}`);
+
   // Charts and color transitions.
   await page.go(site("127.0.0.1", "chart.html"), 700);
   const samples = [];
