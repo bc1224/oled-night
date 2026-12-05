@@ -890,6 +890,9 @@ try {
     check(`brand wall: ${id} keeps its original pixels`, (await css(id, "filter")) === "none" && !(await hasLogoMark(id)), await css(id, "filter"));
   check("brand wall: a wordmark alone in the home link is lightened", lum(await css("homePath", "fill")) > .4, await css("homePath", "fill"));
   check("brand wall: a wide drawing outside the home link keeps its paint", lum(await css("artPath", "fill")) < .05, await css("artPath", "fill"));
+  for (const id of ["wallBlackPath", "wallNavyPath", "wallInkPath"])
+    check(`brand wall: dark ${id} in a row of inline logo SVGs is lightened`, lum(await css(id, "fill")) > .4, await css(id, "fill"));
+  check("brand wall: a bright accent inside an inline wall logo keeps its paint", await css("wallOrangePath", "fill") === "rgb(255, 98, 1)", await css("wallOrangePath", "fill"));
   check("brand wall: a drawing in an in-page anchor link keeps its paint", lum(await css("anchorPath", "fill")) < .05, await css("anchorPath", "fill"));
   // SVG masks (Facebook profile photos): mask shapes set visibility, not paint.
   await page.go(site("127.0.0.1", "svg-mask-avatar.html"), 1200);

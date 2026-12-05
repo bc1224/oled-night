@@ -1598,6 +1598,30 @@
   // black. Larger SVGs are charts/illustrations: their near-white area fills
   // and gradient stops (App Store Connect sparklines) are darkened instead,
   // while colored lines and bars keep their color.
+  const wideSvg = node => {
+    if (node?.localName !== "svg") return false;
+    const rect = node.getBoundingClientRect();
+    return rect.height > 0 && rect.height <= 64 && rect.width >= 2 * rect.height && rect.width <= 420;
+  };
+  function soleSvg(item) {
+    for (let node = item, depth = 0; node && depth < 4; node = node.firstElementChild, depth++) {
+      if (node.localName === "svg") return node;
+      if (node.childElementCount !== 1) return null;
+    }
+    return null;
+  }
+  function inInlineLogoWall(svg) {
+    let item = svg;
+    for (let depth = 0; depth < 4 && item.parentElement?.childElementCount === 1; depth++) item = item.parentElement;
+    const row = item.parentElement;
+    if (!row || row === document.body || row === document.documentElement) return false;
+    let peers = 0, child = row.firstElementChild;
+    for (let read = 0; child && read < 12; child = child.nextElementSibling, read++) {
+      if (child.localName === item.localName && wideSvg(soleSvg(child)) && ++peers >= 3) return true;
+    }
+    return false;
+  }
+
   function decideSvg(svg, ctx, out) {
     if (preservesRobinhoodControl(svg, ctx)) {
       out.push([svg, {}]);
@@ -1630,6 +1654,7 @@
           break;
         }
       }
+      if (!compactLogo && rect.width >= 2 * rect.height) compactLogo = inInlineLogoWall(svg);
     }
     const icon = (rect.width <= 64 && rect.height <= 64) || compactLogo;
     if (icon && hasAuthoredIconInversion(svg, rect, ctx)) {
