@@ -10,4 +10,5 @@ Privat din construcție: totul rulează pe dispozitivul tău. Fără analize, re
 Tema separată OLED Night pentru Chrome întunecă fereastra Chrome; este opțională. Deocamdată interfața este în engleză.
 
 Gratuit și open source: https://github.com/bc1224/oled-night
+Susține dezvoltarea (opțional): https://buymeacoffee.com/brandonbuilds
 Politica de confidențialitate: https://github.com/bc1224/oled-night/blob/main/store/PRIVACY.md

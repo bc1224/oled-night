@@ -10,4 +10,5 @@ OLED Night: тёмный режим с настоящим чёрным для л
 Отдельная тема OLED Night для Chrome затемняет само окно Chrome; она необязательна. Интерфейс пока на английском.
 
 Бесплатно и с открытым исходным кодом: https://github.com/bc1224/oled-night
+Поддержать разработку (по желанию): https://buymeacoffee.com/brandonbuilds
 Политика конфиденциальности: https://github.com/bc1224/oled-night/blob/main/store/PRIVACY.md

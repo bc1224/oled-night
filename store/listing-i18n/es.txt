@@ -10,4 +10,5 @@ Privado por diseño: todo se ejecuta en tu dispositivo. Sin analíticas, anuncio
 El tema independiente OLED Night para Chrome oscurece la propia ventana de Chrome; es opcional. Por ahora la interfaz está en inglés.
 
 Gratis y de código abierto: https://github.com/bc1224/oled-night
+Apoyar el desarrollo (opcional): https://buymeacoffee.com/brandonbuilds
 Política de privacidad: https://github.com/bc1224/oled-night/blob/main/store/PRIVACY.md

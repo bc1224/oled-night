@@ -10,4 +10,5 @@ Privat von Grund auf: Alles läuft auf Ihrem Gerät. Keine Analysen, keine Werbu
 Das separate OLED Night Chrome-Design färbt das Chrome-Fenster selbst dunkel; es ist optional. Die Bedienoberfläche ist derzeit auf Englisch.
 
 Kostenlos und Open Source: https://github.com/bc1224/oled-night
+Entwicklung unterstützen (freiwillig): https://buymeacoffee.com/brandonbuilds
 Datenschutzerklärung: https://github.com/bc1224/oled-night/blob/main/store/PRIVACY.md
