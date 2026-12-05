@@ -280,6 +280,17 @@
   }
 
   // Dark monochrome icon strokes/fills become text-colored; colored icons stay.
+  function mapBrandBand(color, lightInk) {
+    if (!color || color.a < 0.95 || chroma(color) <= 0.3) return null;
+    const lum = computeLuminance(color);
+    if (lum < 0.08 || lum > 0.5) return null;
+    if (!lightInk) return `rgb(${color.r} ${color.g} ${color.b})`;
+    const hsl = rgbToHsl(color);
+    let rgb = color;
+    for (let l = hsl.l; l > 0 && computeLuminance(rgb) > 0.183; l -= 0.005) rgb = hslToRgb(hsl.h, hsl.s, l);
+    return `rgb(${rgb.r} ${rgb.g} ${rgb.b})`;
+  }
+
   function mapIconPaint(color) {
     // Dark brand ink (navy wordmarks and icons) vanishes on black like neutral
     // ink does. Lighten it with its hue; mid-tone brand colors keep their paint
@@ -475,5 +486,5 @@
     return "";
   }
 
-  scope.OledNightColors = { siteProfile, isAmazonStore, parseColor, luminance, chroma, textTier, mapIconPaint, mapDataPaint, mapBackground, mapForeground, mapBorder, mapGradient, mapShadow, liftShadow, liftControlFace, gradientBackdrop, provenDarkColor, provenDarkImage, isProtectedMediaTag, usesNativeSafeMode, usesNativeChatTheme };
+  scope.OledNightColors = { siteProfile, isAmazonStore, parseColor, luminance, chroma, textTier, mapBrandBand, mapIconPaint, mapDataPaint, mapBackground, mapForeground, mapBorder, mapGradient, mapShadow, liftShadow, liftControlFace, gradientBackdrop, provenDarkColor, provenDarkImage, isProtectedMediaTag, usesNativeSafeMode, usesNativeChatTheme };
 })(globalThis);

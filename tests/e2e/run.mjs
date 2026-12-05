@@ -896,6 +896,18 @@ try {
   check("brand wall: a white knockout inside an inline wall logo turns dark", lum(await css("wallKnockPath", "fill")) < .05, await css("wallKnockPath", "fill"));
   check("brand wall: a row of sparklines keeps its pale area fill darkened", lum(await css("sparkArea0", "fill")) < .05, await css("sparkArea0", "fill"));
   check("brand wall: a drawing in an in-page anchor link keeps its paint", lum(await css("anchorPath", "fill")) < .05, await css("anchorPath", "fill"));
+  // Brand band (sofi.com): a full-width teal section keeps its color like Invert.
+  await page.go(site("127.0.0.1", "brand-band.html"), 1200);
+  {
+    const band = await css("band", "backgroundColor"), [r, g, b] = band.match(/\d+/g).map(Number);
+    check("brand band: a full-width brand-color section stays vivid", lum(band) > .15 && b > r + 80 && g > r + 60, band);
+    check("brand band: a heading directly on the band reaches 4.5:1", contrast(await css("bandHeading", "color"), band) >= 4.5, [await css("bandHeading", "color"), band]);
+    check("brand band: a white card inside the band still turns black", lum(await css("bandCard", "backgroundColor")) < .025, await css("bandCard", "backgroundColor"));
+    check("brand band: card text stays light on the black card", lum(await css("bandCardText", "color")) > .6, await css("bandCardText", "color"));
+    check("brand band: a saturated button maps as before", await css("bandButton", "backgroundColor") === "rgb(11, 49, 108)" && await css("bandButton", "color") === "rgb(224, 224, 224)", [await css("bandButton", "backgroundColor"), await css("bandButton", "color")]);
+    check("brand band: a yellow chip maps as before", await css("bandChip", "backgroundColor") === "rgb(84, 72, 8)" && await css("bandChip", "color") === "rgb(224, 224, 224)", [await css("bandChip", "backgroundColor"), await css("bandChip", "color")]);
+    check("brand band: a small colored tile maps as before", await css("tile", "backgroundColor") === "rgb(11, 90, 108)", await css("tile", "backgroundColor"));
+  }
   // SVG masks (Facebook profile photos): mask shapes set visibility, not paint.
   await page.go(site("127.0.0.1", "svg-mask-avatar.html"), 1200);
   for (const id of ["bigMaskCircle", "smallMaskCircle"])

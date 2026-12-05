@@ -94,3 +94,13 @@ assert.deepEqual(colors.parseColor('hwb(0 0% 0%)'), { r: 255, g: 0, b: 0, a: 1 }
 assert.deepEqual(colors.parseColor('hwb(none 20% 20% / 0.25)'), { r: 204, g: 51, b: 51, a: 0.25 });
 assert.equal(colors.mapBorder(colors.parseColor('hsl(none 0% 4.31373% / 0.2)')), 'rgb(255 255 255 / calc(12% + 18% * var(--oln-strength, 0.72)))');
 console.log('Relative-color hsl()/hwb() computed values are understood');
+{
+  const teal = colors.parseColor("rgb(0, 162, 199)");
+  const kept = colors.parseColor(colors.mapBrandBand(teal, true));
+  assert.ok(colors.luminance(kept) <= 0.183 && colors.luminance(kept) > 0.15, "a brand band under white text keeps its hue at 4.5:1");
+  assert.ok(kept.b > kept.r + 100, "the band stays teal");
+  assert.equal(colors.mapBrandBand(teal, false), "rgb(0 162 199)");
+  assert.equal(colors.mapBrandBand(colors.parseColor("rgb(255, 212, 0)"), true), null);
+  assert.equal(colors.mapBrandBand(colors.parseColor("rgb(230, 230, 230)"), true), null);
+  assert.equal(colors.mapBrandBand(colors.parseColor("rgb(10, 38, 140)"), true), null);
+}

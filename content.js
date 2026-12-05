@@ -1215,6 +1215,12 @@
       // shallow state update; it remains ink at either native lightness.
       found.bg = colors.mapForeground(colors.parseColor(computed.backgroundColor), 1);
     }
+    if ((mode === "oled" || mode === "soft") && computed.backgroundImage === "none" &&
+        parseFloat(computed.width) >= document.documentElement.clientWidth * .7 && parseFloat(computed.height) >= 120) {
+      const ink = colors.parseColor(computed.color);
+      const band = colors.mapBrandBand(colors.parseColor(computed.backgroundColor), !!ink && colors.luminance(ink) >= .4);
+      if (band && !paintsInk(computed, element) && !element.closest(CONTROL) && element.textContent.trim()) found.bg = band;
+    }
     const nativeSurface = originalSurface.get(element);
     if (nativeSurface) nativeSurface.retained = found.bg === computed.backgroundColor && computed.backgroundImage === "none" && !paintsInk(computed, element);
     if (nativeSurface?.color && computed.backgroundImage === "none" && !paintsInk(computed, element))
