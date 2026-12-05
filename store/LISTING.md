@@ -32,6 +32,7 @@ Keep it short; full permission and report details live in the Privacy tab and `s
 > The optional OLED Night Chrome theme darkens Chrome's own window too.
 >
 > Free and open source: https://github.com/bc1224/oled-night
+> Support development (optional): https://buymeacoffee.com/brandonbuilds
 > Privacy policy: https://github.com/bc1224/oled-night/blob/main/store/PRIVACY.md
 
 **Graphic assets:**

@@ -10,4 +10,5 @@ Private by design: everything runs on your device. No analytics, ads or account,
 Requires Firefox desktop 142 or later. Firefox for Android is not supported.
 
 Free and open source: https://github.com/bc1224/oled-night
+Support development (optional): https://buymeacoffee.com/brandonbuilds
 Privacy policy: https://github.com/bc1224/oled-night/blob/main/store/PRIVACY.md

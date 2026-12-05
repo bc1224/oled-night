@@ -11,7 +11,8 @@ Free and open source · readable text · images preserved · per-site control</p
   <a href="https://chromewebstore.google.com/detail/oled-night-chrome-theme/pkdklfocgpcnijiggfddneadmhacbpmf">Companion Chrome theme</a> ·
   <a href="https://bc1224.github.io/oled-night/">Website</a> ·
   <a href="https://github.com/bc1224/oled-night/releases/latest/download/oled-night.zip">Download ZIP</a> ·
-  <a href="INSTALL.md">Install guide</a>
+  <a href="INSTALL.md">Install guide</a> ·
+  <a href="https://buymeacoffee.com/brandonbuilds">Buy me a coffee</a>
 </p>
 
 **Latest version:** 0.6.106, December 2026 ([changelog](CHANGELOG.md), [all releases](https://github.com/bc1224/oled-night/releases)).
@@ -156,6 +157,9 @@ node tools/package.mjs                          # dist/ zips for the extension a
 node tools/store-assets.mjs                     # screenshots for the README and website
 ```
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md).
+
+## Support
+OLED Night is free and always will be. If it helps your eyes or your battery, you can [buy me a coffee](https://buymeacoffee.com/brandonbuilds). It's optional and doesn't unlock anything.
 
 ## License
 [GPL-3.0](LICENSE). You're free to use, study, change and share OLED Night. If you distribute a modified version, or charge for it, you must release its full source code under the same license and keep the original credit. Copyright © 2026 Brandon (bc1224). Versions up to 0.6.3 were released under MIT.

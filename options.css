@@ -55,3 +55,5 @@ details[open] > summary h2::before { transform: rotate(90deg); }
   .modes { grid-template-columns: 1fr; }
   .modes dd { margin-bottom: 8px; }
 }
+.support a { color: #b8aaff; text-decoration: none; }
+.support a:hover { color: #c1b9ff; text-decoration: underline; }
