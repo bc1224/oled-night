@@ -749,6 +749,9 @@ try {
   check("invert mode flips page, flips images back", /invert\(1\)/.test(await other.eval("getComputedStyle(document.documentElement).filter")) && /invert\(1\)/.test(await other.eval("getComputedStyle(document.getElementById('photo')).filter")));
   await other.go(site("localhost", "invert-safety.html"), 1800);
   for (const [name, ok, detail] of judgeInvertSafety(await other.eval(`(${invertSafetyProbe.toString()})()`))) check(name, ok, detail);
+  await other.go(site("localhost", "invert-dark-page.html"), 1200);
+  const darkInvert = await other.eval("({root:getComputedStyle(document.documentElement).filter,header:getComputedStyle(document.getElementById('header')).backgroundColor,fade:getComputedStyle(document.getElementById('mockFade')).backgroundImage,marked:document.querySelectorAll('[data-oled-night-scrim]').length})");
+  check("invert on a dark page: its frosted header and fades invert with the page", /invert\(1\)/.test(darkInvert.root) && darkInvert.header === "rgba(8, 9, 10, 0.8)" && !/255, 255, 255/.test(darkInvert.fade) && darkInvert.marked === 0, JSON.stringify(darkInvert));
   await setSettings({ siteRules: { localhost: "deepen" } });
   await other.go(site("localhost", "light.html"));
   check("deepen-only leaves light page content alone", (await other.eval("getComputedStyle(document.getElementById('info')).backgroundColor")) === "rgb(232, 240, 254)");

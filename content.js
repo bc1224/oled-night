@@ -4482,6 +4482,14 @@
     const logo = (img) => /logo|wordmark|brand/i.test(`${img.id} ${img.className} ${img.alt} ${img.currentSrc || img.src}`) ||
       !!img.closest('header, [role="banner"], a[href="/"]');
     const darkNeutral = (color) => color && colors.luminance(color) < .1 && colors.chroma(color) < .05;
+    const canvasDark = () => {
+      for (const node of [document.body, document.documentElement]) {
+        const fill = node && colors.parseColor(getComputedStyle(node).backgroundColor);
+        if (fill && fill.a >= .5) return colors.luminance(fill) < .2;
+      }
+      return false;
+    };
+    let darkCanvas = false;
     const visit = (element) => {
       if (element.localName === "img") { element.toggleAttribute(KEEP, vector(element.currentSrc || element.src) && logo(element)); return; }
       if (element.hasAttribute(SCRIM) || /^(script|style|link|meta|head|svg|path)$/.test(element.localName)) return;
@@ -4489,7 +4497,7 @@
       if (image.includes("url(")) {
         element.toggleAttribute(UNFLIP, !vector(image) && !element.childElementCount && !element.textContent.trim() &&
           element.offsetWidth >= 24 && element.offsetHeight >= 24);
-      } else if (image.includes("gradient(")) {
+      } else if (!darkCanvas && image.includes("gradient(")) {
         const stops = (image.match(/rgba?\([^)]*\)/g) || []).map(token => colors.parseColor(token));
         if (stops.length && stops.every(stop => stop && (stop.a === 0 || darkNeutral(stop))) && stops.some(stop => stop.a < 1)) {
           element.style.setProperty("--oln-scrim-img", image.replace(/rgba?\([^)]*\)/g, token => `rgba(255, 255, 255, ${colors.parseColor(token).a})`));
@@ -4497,7 +4505,7 @@
         }
       }
       const fill = colors.parseColor(style.backgroundColor);
-      if (fill && fill.a >= .15 && fill.a < .95 && darkNeutral(fill)) {
+      if (!darkCanvas && fill && fill.a >= .15 && fill.a < .95 && darkNeutral(fill)) {
         element.style.setProperty("--oln-scrim", `rgba(255, 255, 255, ${fill.a})`);
         element.setAttribute(SCRIM, element.hasAttribute(SCRIM) ? "img bg" : "bg");
       }
@@ -4505,6 +4513,7 @@
     let frame = 0;
     const flush = () => {
       frame = 0;
+      darkCanvas = canvasDark();
       for (const node of queue) {
         if (!node.isConnected) continue;
         visit(node);
