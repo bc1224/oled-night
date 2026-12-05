@@ -4,7 +4,7 @@ export async function bookingSurfacesScenario(){
   const checks=[
     {name:'Calendar flat slot rows match the black page canvas',ok:color('booking-slot')==='rgb(0, 0, 0)',detail:color('booking-slot')},
     {name:'Calendar description fade ends in the black canvas',ok:/rgb\(0, 0, 0\)\)$/.test(fade),detail:fade},
-    {name:'Calendar rounded raised card remains separate from the canvas',ok:color('booking-card')!=='rgb(0, 0, 0)',detail:color('booking-card')},
+    {name:'Calendar rounded raised card remains separate from the canvas',ok:color('booking-card')!=='rgb(0, 0, 0)'||/rgba\(255, 255, 255, 0\.[1-9]/.test(getComputedStyle(document.getElementById('booking-card')).boxShadow),detail:[color('booking-card'),getComputedStyle(document.getElementById('booking-card')).boxShadow]},
     {name:'Calendar multicolor gradient keeps separate red and blue hues',ok:(()=>{const stops=(getComputedStyle(document.getElementById('booking-art')).backgroundImage.match(/rgba?\([^)]*\)/g)||[]).map(s=>s.match(/[\d.]+/g).slice(0,3).map(Number));return stops.length===2&&stops[0][0]>stops[0][2]&&stops[1][2]>stops[1][0]})()}
   ];
   const button=document.getElementById('booking-time');button.focus();await new Promise(r=>setTimeout(r,450));

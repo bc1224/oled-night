@@ -996,7 +996,7 @@
   }
 
   function liftedControlFace(element, computed, ctx) {
-    if (computed.backgroundImage !== "none" || !element.matches('a, button, [role="button"], input[type="submit"], input[type="button"]')) return null;
+    if (darkPage || computed.backgroundImage !== "none" || !element.matches('a, button, [role="button"], input[type="submit"], input[type="button"]')) return null;
     if (element.matches("button, input") && computed.backgroundColor === systemButtonFace(computed.colorScheme)) return null;
     if (!element.textContent.trim() && !element.matches("input")) return null;
     const colors = colorsApi(), face = colors.parseColor(computed.backgroundColor), ink = colors.parseColor(computed.color);
