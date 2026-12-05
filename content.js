@@ -1599,7 +1599,7 @@
   // and gradient stops (App Store Connect sparklines) are darkened instead,
   // while colored lines and bars keep their color.
   const wideSvg = node => {
-    if (node?.localName !== "svg") return false;
+    if (node?.localName !== "svg" || !(node.getAttribute("role") === "img" || node.hasAttribute("aria-label") || node.querySelector(":scope > title"))) return false;
     const rect = node.getBoundingClientRect();
     return rect.height > 0 && rect.height <= 64 && rect.width >= 2 * rect.height && rect.width <= 420;
   };
@@ -1643,7 +1643,7 @@
     // Compact wordmarks can be much wider than a square icon (including
     // animated SVG logos). Keep the same neutral-ink mapping for explicitly
     // named logos; unlabelled illustrations and larger artwork stay charts.
-    let compactLogo = false;
+    let compactLogo = false, wallLogo = false;
     if (rect.width > 64 && rect.width <= 420 && rect.height <= 64) {
       for (let owner = svg, depth = 0; owner && depth < 3; owner = owner.parentElement, depth++) {
         // A home link holding nothing but the drawing is the site's wordmark.
@@ -1654,7 +1654,7 @@
           break;
         }
       }
-      if (!compactLogo && rect.width >= 2 * rect.height) compactLogo = inInlineLogoWall(svg);
+      if (!compactLogo && rect.width >= 2 * rect.height && inInlineLogoWall(svg)) compactLogo = wallLogo = true;
     }
     const icon = (rect.width <= 64 && rect.height <= 64) || compactLogo;
     if (icon && hasAuthoredIconInversion(svg, rect, ctx)) {
@@ -1777,7 +1777,8 @@
             if (currentColor) found.fg = colors.mapForeground(currentColor, 1);
           }
         }
-        const fill = colors.mapIconPaint(colors.parseColor(computed.fill));
+        const fillColor = colors.parseColor(computed.fill);
+        const fill = colors.mapIconPaint(fillColor) || (wallLogo ? paleToDark(fillColor) : null);
         const stroke = colors.mapIconPaint(colors.parseColor(computed.stroke));
         // A <use> referencing <symbol fill="none"> must stay unfilled. Its
         // inherited computed fill looks dark even though the authored symbol

@@ -893,6 +893,8 @@ try {
   for (const id of ["wallBlackPath", "wallNavyPath", "wallInkPath"])
     check(`brand wall: dark ${id} in a row of inline logo SVGs is lightened`, lum(await css(id, "fill")) > .4, await css(id, "fill"));
   check("brand wall: a bright accent inside an inline wall logo keeps its paint", await css("wallOrangePath", "fill") === "rgb(255, 98, 1)", await css("wallOrangePath", "fill"));
+  check("brand wall: a white knockout inside an inline wall logo turns dark", lum(await css("wallKnockPath", "fill")) < .05, await css("wallKnockPath", "fill"));
+  check("brand wall: a row of sparklines keeps its pale area fill darkened", lum(await css("sparkArea0", "fill")) < .05, await css("sparkArea0", "fill"));
   check("brand wall: a drawing in an in-page anchor link keeps its paint", lum(await css("anchorPath", "fill")) < .05, await css("anchorPath", "fill"));
   // SVG masks (Facebook profile photos): mask shapes set visibility, not paint.
   await page.go(site("127.0.0.1", "svg-mask-avatar.html"), 1200);
