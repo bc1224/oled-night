@@ -296,10 +296,24 @@
     if (!hiddenPaint.size) { hiddenWatch?.disconnect(); hiddenSight?.disconnect(); hiddenWatch = hiddenSight = null; hiddenHiders.clear(); }
   }
 
+  function dropShownHiders(node) {
+    for (const hider of hiddenPaint.get(node) || []) {
+      const roots = hiddenHiders.get(hider);
+      if (!roots) continue;
+      hiddenHiders.delete(hider);
+      for (const root of roots) {
+        const list = root === node ? null : hiddenPaint.get(root);
+        const index = list ? list.indexOf(hider) : -1;
+        if (index >= 0) list.splice(index, 1);
+      }
+      if (hider !== node && !hiddenPaint.has(hider)) hiddenWatch?.unobserve(hider);
+    }
+  }
   function revealHiddenPaint() {
     for (const node of [...hiddenPaint.keys()]) {
+      if (!hiddenPaint.has(node)) continue;
       if (!node.isConnected) forgetHiddenPaint(node);
-      else if (node.checkVisibility()) { forgetHiddenPaint(node); pendingTrees.add(node); }
+      else if (node.checkVisibility()) { dropShownHiders(node); forgetHiddenPaint(node); pendingTrees.add(node); }
     }
     if (pendingTrees.size) schedule(true);
   }
