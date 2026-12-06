@@ -304,19 +304,7 @@
     if (pendingTrees.size) schedule(true);
   }
 
-  function deferNonRendered(root) {
-    if (!(root instanceof Element) || !root.isConnected || root === document.documentElement || root === document.body ||
-        typeof root.checkVisibility !== "function" || typeof ResizeObserver === "undefined" || typeof IntersectionObserver === "undefined" || root.closest(NON_RENDERED)) return false;
-    if (root.checkVisibility()) { forgetHiddenPaint(root); return false; }
-    for (let node = root; node; node = parentAcrossShadow(node)) if (hiddenPaint.has(node)) return true;
-    if (hiddenPaint.size >= MAX_HIDDEN_PAINT) for (const node of [...hiddenPaint.keys()]) if (!node.isConnected) forgetHiddenPaint(node);
-    if (hiddenPaint.size >= MAX_HIDDEN_PAINT) return false;
-    const hiders = [];
-    for (let node = root; node; node = parentAcrossShadow(node)) if (node instanceof Element && getComputedStyle(node).display === "none") {
-      if (node.localName === "dialog" || node.hasAttribute("popover")) return false;
-      hiders.push(node);
-    }
-    if (!hiders.length) return false;
+  function watchHiddenPaint(root, hiders) {
     hiddenWatch ||= new ResizeObserver(revealHiddenPaint);
     hiddenPaint.set(root, hiders);
     for (const hider of hiders) {
@@ -326,6 +314,34 @@
     }
     hiddenWatch.observe(root, { box: "border-box" });
     (hiddenSight ||= new IntersectionObserver(revealHiddenPaint)).observe(root);
+  }
+
+  function hiddenPaintRoom() {
+    if (hiddenPaint.size >= MAX_HIDDEN_PAINT) for (const node of [...hiddenPaint.keys()]) if (!node.isConnected) forgetHiddenPaint(node);
+    return hiddenPaint.size < MAX_HIDDEN_PAINT;
+  }
+
+  function rememberHiddenPaint(root) {
+    if (!(root instanceof Element) || !root.isConnected || root === document.documentElement || root === document.body ||
+        typeof root.checkVisibility !== "function" || typeof ResizeObserver === "undefined" || typeof IntersectionObserver === "undefined" ||
+        hiddenPaint.has(root) || root.closest(NON_RENDERED) || root.checkVisibility() || !hiddenPaintRoom()) return;
+    const hiders = [];
+    for (let node = root; node; node = parentAcrossShadow(node)) if (node instanceof Element && getComputedStyle(node).display === "none") {
+      if (node.localName === "dialog" || node.hasAttribute("popover")) return;
+      hiders.push(node);
+    }
+    if (hiders.length) watchHiddenPaint(root, hiders);
+  }
+
+  function deferNonRendered(root) {
+    if (!(root instanceof Element) || !root.isConnected || !hiddenHiders.size) return false;
+    const hiders = [];
+    for (let node = root; node; node = parentAcrossShadow(node)) {
+      if (hiddenPaint.has(node)) return true;
+      if (hiddenHiders.has(node)) hiders.push(node);
+    }
+    if (!hiders.length || !hiddenPaintRoom()) return false;
+    watchHiddenPaint(root, hiders);
     return true;
   }
 
@@ -3191,6 +3207,7 @@
       }
     }
     const decisions = paintList.map((element) => decide(element, ctx));
+    for (const root of trees) rememberHiddenPaint(root);
     const iconDecisions = [];
     for (const icon of list.icons) if (icon.isConnected) decideSvg(icon, ctx, iconDecisions);
     const recolor = ctx.mode === "oled" || ctx.mode === "soft";
