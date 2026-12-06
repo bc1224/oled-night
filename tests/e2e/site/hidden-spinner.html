@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hidden animated loader</title>
+<style>
+  body { background: #fff; color: #222; font: 14px sans-serif; }
+  .panel { background: #f4f4f4; color: #333; padding: 8px; }
+  .dot { display: inline-block; width: 10px; height: 10px; position: relative; }
+  .host { position: absolute; top: 200px; left: 20px; width: 160px; height: 30px; background: #eee; color: #222; }
+  .menu { display: none; }
+  .host:hover .menu { display: block; }
+  .zero { width: 0; height: 0; }
+  .item { position: absolute; left: 0; width: 160px; padding: 6px; background: #fafafa; color: #222; }
+</style>
+</head>
+<body>
+<main><p>Inbox</p></main>
+<div id="outer" style="display: none">
+  <div class="panel">
+    <div id="inner" class="panel" style="display: none">
+      <div class="panel">
+        <span id="label">Loading</span>
+        <div id="spinner"><div class="dot" id="dotA"></div><div class="dot" id="dotB"></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="host" id="hoverHost">Menu
+  <div class="menu" id="hoverMenu"><div class="item" id="hoverItem" style="top: 30px">Open</div></div>
+</div>
+<div class="host" id="zeroHost" style="left: 220px">Tips
+  <div class="menu zero" id="zeroMenu"></div>
+</div>
+<div id="menus"></div>
+<script>
+  const menus = document.getElementById("menus");
+  for (let i = 0; i < 320; i++) menus.insertAdjacentHTML("beforeend", '<div class="menu"><div class="item">Option</div></div>');
+  setTimeout(() => {
+    for (const menu of menus.children) menu.insertAdjacentHTML("beforeend", '<div class="item">More</div>');
+  }, 150);
+  setTimeout(() => {
+    document.getElementById("hoverItem").setAttribute("style", "top: 30px; background-color: rgb(255, 228, 228)");
+    const wrap = document.createElement("div");
+    wrap.className = "zero";
+    wrap.innerHTML = '<div class="item" id="zeroItem" style="top: 30px; background-color: rgb(228, 240, 255)">Hint</div>';
+    document.getElementById("zeroMenu").append(wrap);
+  }, 400);
+  const colors = ["rgb(250, 36, 36)", "rgb(60, 120, 248)", "rgb(255, 200, 0)", "rgb(0, 160, 80)"];
+  let tick = 0;
+  const spin = setInterval(() => {
+    tick++;
+    document.getElementById("dotA").setAttribute("style", `background-color: ${colors[tick % 4]}; left: ${tick % 10}px`);
+    document.getElementById("dotB").setAttribute("style", `background-color: ${colors[(tick + 1) % 4]}; top: ${tick % 10}px`);
+    if (tick % 3 === 0) {
+      const spinner = document.getElementById("spinner");
+      spinner.querySelector(".extra")?.remove();
+      const dot = document.createElement("div");
+      dot.className = "dot extra";
+      dot.style.backgroundColor = colors[tick % 4];
+      spinner.append(dot);
+    }
+  }, 125);
+  window.stopSpin = () => clearInterval(spin);
+</script>
+</body>
+</html>

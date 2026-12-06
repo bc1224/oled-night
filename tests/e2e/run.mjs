@@ -676,6 +676,36 @@ try {
   check("outlined text: a white text-shadow outline turns dark when its text is lightened", lum(tint.day) > .3 && (firstShadow === "none" || lum(firstShadow) < .05), JSON.stringify(tint));
   check("outlined text: the same text without an outline is lightened as before", lum(tint.plain) > .3, tint.plain);
 
+  await page.go(site("127.0.0.1", "hidden-spinner.html"), 900);
+  const hiddenWrites = await page.eval(`new Promise(done => {
+    let writes = 0;
+    const watch = new MutationObserver(records => { for (const record of records) {
+      const now = record.target.getAttribute(record.attributeName) || "";
+      if (record.attributeName.startsWith("data-oled-night") || (record.attributeName === "style" && now.includes("--oln") && !(record.oldValue || "").includes("--oln"))) writes++;
+    } });
+    watch.observe(document.documentElement, { attributes: true, subtree: true, attributeOldValue: true });
+    setTimeout(() => { watch.disconnect(); done(writes); }, 1500);
+  })`);
+  check("hidden loader: an animated spinner inside a display:none panel causes no repaint work", hiddenWrites < 4, `${hiddenWrites} extension writes in 1.5s`);
+  const revealed = await page.eval(`new Promise(done => {
+    stopSpin();
+    const dot = document.getElementById("dotA"), native = dot.style.backgroundColor;
+    document.getElementById("outer").style.display = "block";
+    document.getElementById("inner").style.display = "block";
+    requestAnimationFrame(() => requestAnimationFrame(() => done({ native, painted: getComputedStyle(dot).backgroundColor, panel: getComputedStyle(document.getElementById("inner")).backgroundColor, label: getComputedStyle(document.getElementById("label")).color })));
+  })`);
+  check("hidden loader: revealing the panel repaints its latest colors within one frame", revealed.painted !== revealed.native && lum(revealed.panel) < .1 && lum(revealed.label) > .3, JSON.stringify(revealed));
+  const hoverPoint = await page.eval("(() => { const r = document.getElementById('hoverHost').getBoundingClientRect(); return { x: r.x + 20, y: r.y + 10 }; })()");
+  await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...hoverPoint }, page.sessionId);
+  const hoverMenu = await page.eval("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(getComputedStyle(document.getElementById('hoverItem')).backgroundColor))))");
+  check("hidden loader: a menu shown only by CSS :hover is dark in its first frame", lum(hoverMenu) < .1, hoverMenu);
+  const zeroPoint = await page.eval("(() => { const r = document.getElementById('zeroHost').getBoundingClientRect(); return { x: r.x + 20, y: r.y + 10 }; })()");
+  await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...zeroPoint }, page.sessionId);
+  await sleep(250);
+  const zeroItem = await page.eval("getComputedStyle(document.getElementById('zeroItem')).backgroundColor");
+  check("hidden loader: content added inside a zero-size hidden menu is dark once shown", lum(zeroItem) < .1, zeroItem);
+  await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 }, page.sessionId);
+
   // Charts and color transitions.
   await page.go(site("127.0.0.1", "chart.html"), 700);
   const samples = [];
