@@ -32,7 +32,13 @@
 <div class="host" id="zeroHost" style="left: 220px">Tips
   <div class="menu zero" id="zeroMenu"></div>
 </div>
+<div id="menus"></div>
 <script>
+  const menus = document.getElementById("menus");
+  for (let i = 0; i < 320; i++) menus.insertAdjacentHTML("beforeend", '<div class="menu"><div class="item">Option</div></div>');
+  setTimeout(() => {
+    for (const menu of menus.children) menu.insertAdjacentHTML("beforeend", '<div class="item">More</div>');
+  }, 150);
   setTimeout(() => {
     document.getElementById("hoverItem").setAttribute("style", "top: 30px; background-color: rgb(255, 228, 228)");
     const wrap = document.createElement("div");

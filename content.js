@@ -276,17 +276,28 @@
     return true;
   }
 
-  const hiddenPaint = new Set();
-  const MAX_HIDDEN_PAINT = 256;
-  let hiddenWatch = null;
+  const hiddenPaint = new Map();
+  const hiddenHiders = new Map();
+  const MAX_HIDDEN_PAINT = 4096;
+  let hiddenWatch = null, hiddenSight = null;
 
   function forgetHiddenPaint(node) {
-    if (hiddenPaint.delete(node)) hiddenWatch?.unobserve(node);
-    if (!hiddenPaint.size) { hiddenWatch?.disconnect(); hiddenWatch = null; }
+    const hiders = hiddenPaint.get(node);
+    if (!hiders) return;
+    hiddenPaint.delete(node);
+    for (const hider of hiders) {
+      const roots = hiddenHiders.get(hider);
+      if (!roots) continue;
+      roots.delete(node);
+      if (!roots.size) { hiddenHiders.delete(hider); hiddenWatch?.unobserve(hider); }
+    }
+    if (!hiddenHiders.has(node)) hiddenWatch?.unobserve(node);
+    hiddenSight?.unobserve(node);
+    if (!hiddenPaint.size) { hiddenWatch?.disconnect(); hiddenSight?.disconnect(); hiddenWatch = hiddenSight = null; hiddenHiders.clear(); }
   }
 
   function revealHiddenPaint() {
-    for (const node of hiddenPaint) {
+    for (const node of [...hiddenPaint.keys()]) {
       if (!node.isConnected) forgetHiddenPaint(node);
       else if (node.checkVisibility()) { forgetHiddenPaint(node); pendingTrees.add(node); }
     }
@@ -295,17 +306,26 @@
 
   function deferNonRendered(root) {
     if (!(root instanceof Element) || !root.isConnected || root === document.documentElement || root === document.body ||
-        typeof root.checkVisibility !== "function" || typeof ResizeObserver === "undefined" || root.closest(NON_RENDERED)) return false;
-    if (root.checkVisibility()) { if (hiddenPaint.has(root)) forgetHiddenPaint(root); return false; }
-    if (hiddenPaint.has(root)) return true;
-    if (hiddenPaint.size >= MAX_HIDDEN_PAINT) for (const node of hiddenPaint) if (!node.isConnected) forgetHiddenPaint(node);
+        typeof root.checkVisibility !== "function" || typeof ResizeObserver === "undefined" || typeof IntersectionObserver === "undefined" || root.closest(NON_RENDERED)) return false;
+    if (root.checkVisibility()) { forgetHiddenPaint(root); return false; }
+    for (let node = root; node; node = parentAcrossShadow(node)) if (hiddenPaint.has(node)) return true;
+    if (hiddenPaint.size >= MAX_HIDDEN_PAINT) for (const node of [...hiddenPaint.keys()]) if (!node.isConnected) forgetHiddenPaint(node);
     if (hiddenPaint.size >= MAX_HIDDEN_PAINT) return false;
     const hiders = [];
-    for (let node = root; node; node = parentAcrossShadow(node)) if (node instanceof Element && getComputedStyle(node).display === "none") hiders.push(node);
+    for (let node = root; node; node = parentAcrossShadow(node)) if (node instanceof Element && getComputedStyle(node).display === "none") {
+      if (node.localName === "dialog" || node.hasAttribute("popover")) return false;
+      hiders.push(node);
+    }
     if (!hiders.length) return false;
     hiddenWatch ||= new ResizeObserver(revealHiddenPaint);
-    hiddenPaint.add(root);
-    for (const node of new Set([root, ...hiders])) hiddenWatch.observe(node, { box: "border-box" });
+    hiddenPaint.set(root, hiders);
+    for (const hider of hiders) {
+      let roots = hiddenHiders.get(hider);
+      if (!roots) { hiddenHiders.set(hider, roots = new Set()); hiddenWatch.observe(hider, { box: "border-box" }); }
+      roots.add(root);
+    }
+    hiddenWatch.observe(root, { box: "border-box" });
+    (hiddenSight ||= new IntersectionObserver(revealHiddenPaint)).observe(root);
     return true;
   }
 
@@ -506,7 +526,7 @@
     }
     for (const node of paintContainers) if (!node.isConnected) paintContainers.delete(node);
     for (const node of deferredPaint) if (!node.isConnected) forgetDeferredPaint(node);
-    for (const node of hiddenPaint) if (!node.isConnected) forgetHiddenPaint(node);
+    for (const node of [...hiddenPaint.keys()]) if (!node.isConnected) forgetHiddenPaint(node);
     for (const node of observedPaint) if (!node.isConnected) { viewportObserver?.unobserve(node); observedPaint.delete(node); }
     if (!observedPaint.size) { viewportObserver?.disconnect(); viewportObserver = null; }
     for (const root of shadowRoots) {
@@ -5016,8 +5036,10 @@
     deferredPaint.clear();
     observedPaint.clear();
     hiddenWatch?.disconnect();
-    hiddenWatch = null;
+    hiddenSight?.disconnect();
+    hiddenWatch = hiddenSight = null;
     hiddenPaint.clear();
+    hiddenHiders.clear();
     paintContainers.clear();
     pendingTrees.clear();
     pendingSelf.clear();
