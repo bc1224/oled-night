@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Gray console page</title>
+<style>
+html,body{margin:0;background:#000;color:#e3e3e3;font:14px/1.5 system-ui,sans-serif;color-scheme:dark}
+.top{height:48px;background:#000;display:flex;align-items:center;padding:0 16px}
+.layout{display:flex}
+.side{width:240px;min-height:calc(100vh - 48px);background:rgb(43,45,49)}
+.side a{display:block;padding:8px 16px;color:#e3e3e3;text-decoration:none}
+.panel{flex:1;min-height:calc(100vh - 48px);background:rgb(53,59,67);padding:24px;box-sizing:border-box}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:16px}
+.card{background:rgb(53,59,67);border:1px solid rgb(80,99,139);border-radius:8px;padding:16px;min-height:120px}
+.card :hover + .hint,.panel :hover + .hint{opacity:1}
+.hint{opacity:.9}
+.banner{background:rgb(61,74,98);border:1px solid rgb(80,99,139);border-radius:16px;padding:16px}
+.raised{background:rgb(72,76,82);border-radius:8px;padding:16px}
+.muted{color:#9aa0a6}
+</style>
+</head>
+<body>
+<div class="top" id="top">Cloud console</div>
+<div class="layout">
+<nav class="side" id="side"><a href="#a" id="sideLink">Overview</a><a href="#b">APIs</a></nav>
+<main class="panel" id="panel">
+<div class="banner" id="banner"><h2 id="bannerHeading">Go to the hub</h2><p class="hint">This dashboard is moving.</p></div>
+<div class="grid" id="grid">
+<section class="card" id="cardInfo"><h3 id="infoHeading">Project info</h3><p class="muted" id="infoText">Project number 1234</p><p class="hint">Details</p></section>
+<section class="card" id="cardApis"><h3 id="apisHeading">APIs</h3><p class="muted" id="apisText">No data is available.</p><p class="hint">Requests</p></section>
+<section class="raised" id="raised"><h3 id="raisedHeading">Billing</h3><p id="raisedText">Estimated charges</p></section>
+</div>
+</main>
+</div>
+</body>
+</html>

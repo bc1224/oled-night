@@ -113,6 +113,7 @@
   let domReady = document.readyState !== "loading";
   let loadingPaintFrame = false;
   const parsingSurfaces = new Set();
+  const basePaints = new Set();
   if (!domReady) {
     let frame = null;
     const clearFrame = () => { loadingPaintFrame = false; };
@@ -1272,6 +1273,17 @@
         if ((element.childElementCount || element.textContent.trim()) &&
             (height >= 64 || (height >= 32 && element.closest('form')?.querySelector('textarea, [contenteditable="true"]'))))
           found.bg = computed.backgroundColor;
+      }
+    }
+    if (mode === "crush" && !found.bg && computed.backgroundImage === "none" && !paintsInk(computed, element)) {
+      const bg = originalSurface.get(element)?.color;
+      if (bg?.a >= .95 && colors.chroma(bg) < .1 && colors.luminance(bg) >= .02 && colors.luminance(bg) < .06) {
+        const key = `${bg.r},${bg.g},${bg.b}`;
+        const page = ctx.pageColor;
+        if (!basePaints.has(key) && ((page?.a >= .95 && `${page.r},${page.g},${page.b}` === key) ||
+            (parseFloat(computed.width) >= innerWidth * .6 && parseFloat(computed.height) >= innerHeight * .6))) basePaints.add(key);
+        else if (!basePaints.has(key) && document.readyState === "loading") parsingSurfaces.add(element);
+        if (basePaints.has(key)) found.bg = "#000000";
       }
     }
     // A repeated native paint inside a retained card is the same surface,
@@ -5076,6 +5088,7 @@
     refreshBatchLimit = 32;
     refreshRoots.clear();
     parsingSurfaces.clear();
+    basePaints.clear();
     unresolvedShadowHosts.clear();
     observer?.disconnect();
     observer = null;
