@@ -1,0 +1,42 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Vivid brand page</title><style>
+body{margin:0;background:#f1a069;color:#161514;font:16px Arial,sans-serif}
+.site-header{display:block;background:#f1a069;color:#000;padding:24px 0;min-height:120px;text-align:center}
+.site-header nav ul{list-style:none;margin:16px 0 0;padding:0;display:flex;justify-content:center;gap:32px}
+.site-header a{color:inherit;text-decoration:none;text-transform:uppercase;font-size:14px}
+.underline{background-image:linear-gradient(to right,currentColor,currentColor);background-size:0% 1px;background-position:0% 20px;background-repeat:no-repeat;transition:background-size .2s}
+a:hover .underline{background-size:100% 1px}
+.chevron{width:12px;height:12px;vertical-align:middle}
+.hero{height:200px;background:#3d5a4a}
+.card{--color-foreground:22,21,20;background:#f1a069;color:rgb(var(--color-foreground));min-height:320px;text-align:center}
+.card :hover + .hint, .site-header:hover + .hint, .site-header :hover + .hint{opacity:1}
+.card-pad{padding:80px 0 64px;display:flex;justify-content:center}
+.card h1{font:400 48px Georgia,serif;margin:0 0 16px}
+.card strong{color:#161514}
+.book{display:inline-block;background:#000;color:#fff;padding:12px 28px;border-radius:6px;text-decoration:none}
+.plain{padding:32px}
+.faq{background:#f6f3ee;color:#222;padding:32px}
+</style></head><body>
+<div class="header-group" id="headerGroup"><header class="site-header" id="header">
+  <div class="header-top" id="headerTop"><a class="logo-img" href="/" title="Studio"><img id="logo" src="acme-logo.svg" alt="Studio logo" width="140" height="40"></a></div>
+  <div class="header-bottom" id="headerBottom"><div class="nav-wrap"><nav><ul>
+    <li><a href="#team" id="navTeam"><span class="underline" id="navTeamText">Our team</span> <svg class="chevron" id="chevron" viewBox="0 0 12 12"><path id="chevronPath" d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></a></li>
+    <li><a href="#book" id="navBook"><span class="underline" id="navBookText">Book now</span></a></li>
+    <li><a href="#story" id="navStory"><span class="underline" id="navStoryText">Our story</span></a></li>
+  </ul></nav></div></div>
+</header></div>
+<div class="hero" aria-hidden="true"></div>
+<main id="main">
+  <section class="section">
+    <div class="card" id="card"><div class="card-inner" id="cardInner"><div class="card-pad" id="cardPad"><div class="card__text" id="cardText">
+      <div class="heading-wrap"><h1 id="cardHeading">Studio on Main Street</h1></div>
+      <p><strong id="cardStrong">A creative studio on Main Street</strong></p>
+      <p id="cardAddress">100 Main Street, Springfield</p>
+      <p id="cardHours">Open daily 10 to 8 by appointment</p>
+      <p id="cardPhone">Phone: <strong>(555) 010-0100</strong></p>
+      <p><a class="book" id="cardBook" href="#book">Book now</a></p>
+    </div></div></div></div>
+  </section>
+  <section class="plain" id="plain"><h2 id="plainHeading">What to expect</h2><p id="plainText">Every visit starts with a short consultation.</p></section>
+  <section class="faq" id="faq"><p id="faqText">Questions about your first visit</p></section>
+</main>
+</body></html>

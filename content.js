@@ -602,13 +602,19 @@
         // Only full-bleed photos/banners protect text; icons, sprites and
         // repeating patterns under text must not leave dark text on black.
         if (hasImageBackdrop(computed)) return { image: true };
-      } else {
+      } else if (!thinBackgroundLayers(computed)) {
         const stop = colors.gradientBackdrop(image);
         if (stop) return { color: stop };
       }
     }
     const background = colors.parseColor(computed.backgroundColor);
     return background && background.a >= 0.5 ? { color: background } : null;
+  }
+
+  function thinBackgroundLayers(computed) {
+    const repeats = computed.backgroundRepeat.split(",");
+    return computed.backgroundSize.split(",").every((size, index) => (repeats[index] ?? repeats[0]).trim() !== "repeat" &&
+      size.trim().split(/\s+/).some(part => /^0(?:\.0+)?(?:px|%)?$/.test(part) || (/px$/.test(part) && parseFloat(part) <= 4)));
   }
 
   // Nearest original surface behind an element. Originals are remembered when
@@ -750,6 +756,10 @@
     return null;
   }
 
+  function staysLight(backdrop) {
+    return backdrop.dark === false && colorsApi().luminance(backdrop.face || backdrop.color) > .18;
+  }
+
   function backdropOf(element, ctx) {
     const chain = [];
     let result = { color: ctx.pageColor, mapped: "#000000" }, canvas = null, over = 0;
@@ -768,8 +778,12 @@
         const computed = ctx.style(node);
         if (surface?.color && computed.backgroundImage === "none" && !paintsInk(computed, node) &&
             ["r", "g", "b", "a"].every(key => surface.color[key] === retained.color[key])) {
-          surface.retained = true;
-          surface.mapped = computed.backgroundColor;
+          if (retained.retained) {
+            surface.retained = true;
+            surface.mapped = computed.backgroundColor;
+          } else if (retained.mapped) surface.mapped = retained.mapped;
+          if (typeof retained.dark === "boolean") surface.dark = retained.dark;
+          if (retained.face) surface.face = retained.face;
         }
         originalSurface.set(node, surface);
       }
@@ -2019,9 +2033,10 @@
           }
         }
         const fillColor = colors.parseColor(computed.fill);
-        const fill = colors.mapIconPaint(fillColor) || (wallLogo ? paleToDark(fillColor) : null) || plateInk(fillColor);
+        const keptPlate = staysLight(svgBackdrop);
+        const fill = keptPlate ? null : colors.mapIconPaint(fillColor) || (wallLogo ? paleToDark(fillColor) : null) || plateInk(fillColor);
         const strokeColor = colors.parseColor(computed.stroke);
-        const stroke = colors.mapIconPaint(strokeColor) || plateInk(strokeColor);
+        const stroke = keptPlate ? null : colors.mapIconPaint(strokeColor) || plateInk(strokeColor);
         // A <use> referencing <symbol fill="none"> must stay unfilled. Its
         // inherited computed fill looks dark even though the authored symbol
         // deliberately draws only strokes.
@@ -2160,7 +2175,8 @@
     if (isProductMedia(img) || (!namedLogo && !wallLogo && !rowIcon && !isControlAsset(img, ctx.style(img), img.currentSrc || img.src))) {
       img.removeAttribute(LOGO); img.removeAttribute(LOGO_INK); return;
     }
-    if (backdropOf(img, ctx).image) {
+    const logoBackdrop = backdropOf(img, ctx);
+    if (logoBackdrop.image || staysLight(logoBackdrop)) {
       img.removeAttribute(LOGO);
       img.removeAttribute(LOGO_INK);
       return;
@@ -3014,7 +3030,7 @@
         ancestors.add(parent);
         if (freshNonInheritedSurface(parent)) continue;
         const surface = originalSurface.get(parent);
-        if (surface?.retained && surface.color) retainedAncestors.set(parent, surface);
+        if ((surface?.retained || surface?.dark === false) && surface.color) retainedAncestors.set(parent, surface);
         originalSurface.delete(parent);
         if (parent.hasAttribute(MARK) && !markedSet.has(parent) && !insideSubtreeRoot(parent)) {
           measuredSelf.push(parent); calmSelf.add(parent); added.push(parent);
@@ -3199,7 +3215,11 @@
       // Primary ink and independently owned native ink can stay local on a
       // light native backdrop. Switching a page wrapper's foreground for a
       // secondary-colored leaf would restyle every unrelated message twice.
-      for (const element of inheritanceRoots) originalSurface.delete(element);
+      for (const element of inheritanceRoots) {
+        const surface = originalSurface.get(element);
+        if (surface?.dark === false && surface.color) retainedAncestors.set(element, surface);
+        originalSurface.delete(element);
+      }
       const colors = colorsApi();
       const inkScope = foregroundOnly ? paintScope || simplePaintScope() : null;
       const stableInk = foregroundOnly && inheritanceRoots.every(element => {

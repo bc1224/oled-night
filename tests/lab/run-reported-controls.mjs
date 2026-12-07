@@ -22,6 +22,7 @@ import {ringFieldsScenario,ringFieldsProbe,ringFieldsRestored} from './ring-fiel
 import {ringFieldsPaint} from './ring-fields-paint.mjs';
 import {layerUtilitiesScenario,layerUtilitiesRestored} from './layer-utilities-scenario.mjs';
 import {financeControlsScenario} from './finance-controls-scenario.mjs';
+import {vividBandScenario,vividBandRestored} from './vivid-band-scenario.mjs';
 const root=resolve(import.meta.dirname,'../..'),output=join(root,'dist/reported-controls');mkdirSync(output,{recursive:true});
 const server=await serveLab(join(root,'tests/e2e/site'));let browser;const checks=[];
 try{
@@ -157,6 +158,15 @@ try{
     await options.eval('chrome.storage.sync.set({extensionEnabled:false})');await wait(450);
     checks.push(await page.eval(`(${layerUtilitiesRestored.toString()})()`));
   }
+  for(const [mode,appearance] of [['auto','oled'],['recolor','oled'],['recolor','soft']]){
+    await options.eval(`chrome.storage.sync.set({extensionEnabled:true,appearance:${JSON.stringify(appearance)},siteRules:${mode==='auto'?'{}':"{'127.0.0.1':'recolor'}"}})`);await wait(450);
+    await page.go(server.origin+'/vivid-band-page.html');await wait(900);
+    for(const id of ['headerTop','navTeamText','headerTop','navBookText','headerTop','navStoryText','cardPad','cardHeading','cardStrong','cardAddress','cardHours','cardPhone','plain']){const r=JSON.parse(await page.eval(`JSON.stringify(document.getElementById(${JSON.stringify(id)}).getBoundingClientRect())`));await page.hover(Math.round(r.left+Math.min(r.width/2,40)),Math.round(r.top+Math.min(r.height/2,12)));await wait(120)}await page.hover(5,700);await wait(700);
+    checks.push(...(await page.eval(`(${vividBandScenario.toString()})()`)).map(c=>({...c,name:mode+' / '+appearance+' / '+c.name})));
+    writeFileSync(join(output,'vivid-band-'+mode+'-'+appearance+'.png'),await page.screenshot());
+    await options.eval('chrome.storage.sync.set({extensionEnabled:false})');await wait(450);
+    checks.push({...await page.eval(`(${vividBandRestored.toString()})()`),name:mode+' / '+appearance+' / Vivid band: disable restores authored colors'});
+  }
   for(const mode of ['deepen','invert']){
     await options.eval(`chrome.storage.sync.set({extensionEnabled:true,siteRules:{'127.0.0.1':${JSON.stringify(mode)}}})`);await wait(450);
     await page.go(server.origin+'/google-docs.html');await wait(600);
@@ -174,5 +184,5 @@ try{
   checks.push(...(await page.eval(`(${retainedSurfacesScenario.toString()})()`)).map(c=>({...c,name:'deepen / '+c.name})));
 }finally{await browser?.close();await server.close()}
 writeFileSync(join(output,'results.json'),JSON.stringify(checks,null,2));for(const c of checks)console.log((c.ok?'PASS ':'FAIL ')+c.name+' '+c.detail);
-mkdirSync(join(root,'dist/lab-results'),{recursive:true});writeFileSync(join(root,'dist/lab-results/reported-controls-chrome.json'),JSON.stringify(componentReceipt('Chrome',{fixtures:['finance-controls.html','google-docs.html','apple-ads-controls.html','ring-fields.html','layer-utilities.html','app-store-icons.html','google-analytics.html','reported-controls.html','calendar-booking.html','retained-surfaces.html','layered-surfaces.html','logo-contrast.html'],modes:['auto','recolor','soft','deepen','invert'],checks}),null,2));
+mkdirSync(join(root,'dist/lab-results'),{recursive:true});writeFileSync(join(root,'dist/lab-results/reported-controls-chrome.json'),JSON.stringify(componentReceipt('Chrome',{fixtures:['finance-controls.html','google-docs.html','apple-ads-controls.html','ring-fields.html','layer-utilities.html','app-store-icons.html','google-analytics.html','reported-controls.html','calendar-booking.html','retained-surfaces.html','layered-surfaces.html','logo-contrast.html','vivid-band-page.html'],modes:['auto','recolor','soft','deepen','invert'],checks}),null,2));
 if(checks.some(c=>!c.ok))process.exitCode=1;
