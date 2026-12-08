@@ -26,6 +26,7 @@ import {vividBandScenario,vividBandRestored} from './vivid-band-scenario.mjs';
 import {grayConsoleScenario,grayConsoleRestored} from './gray-console-scenario.mjs';
 import {stretchedRadioScenario,stretchedRadioRestored} from './stretched-radio-scenario.mjs';
 import {materialCheckboxScenario,materialCheckboxRestored} from './material-checkbox-scenario.mjs';
+import {promoFrameProbe,promoFramePaint} from './promo-frame-paint.mjs';
 const root=resolve(import.meta.dirname,'../..'),output=join(root,'dist/reported-controls');mkdirSync(output,{recursive:true});
 const server=await serveLab(join(root,'tests/e2e/site'));let browser;const checks=[];
 try{
@@ -198,10 +199,9 @@ try{
   for(const [mode,appearance] of [['auto','oled'],['recolor','soft']]){
     await options.eval(`chrome.storage.sync.set({extensionEnabled:true,appearance:${JSON.stringify(appearance)},siteRules:${mode==='auto'?'{}':"{'127.0.0.1':'recolor'}"}})`);await wait(450);
     await page.go(server.origin+'/promo-message-frame.html');await wait(1200);
-    const probe=await page.eval("(() => { const r = document.getElementById('promo').getBoundingClientRect(); return { x: r.right - 3, y: r.top + 3, outside: r.right + 12, dpr: devicePixelRatio }; })()");
+    const probe=await page.eval(`(${promoFrameProbe.toString()})()`);
     const shot=await page.screenshot();writeFileSync(join(output,'promo-frame-'+mode+'-'+appearance+'.png'),shot);
-    const inside=paintedSample(shot,probe.x*probe.dpr,probe.y*probe.dpr),outside=paintedSample(shot,probe.outside*probe.dpr,probe.y*probe.dpr);
-    checks.push({name:mode+' / '+appearance+' / Short payment message frame shows the page behind it, not a gray box',ok:!!inside&&!!outside&&inside.every((v,i)=>Math.abs(v-outside[i])<=3),detail:JSON.stringify({inside,outside})});
+    checks.push(...promoFramePaint(shot,probe,mode+' / '+appearance));
   }
   await options.eval("chrome.storage.sync.set({appearance:'oled'})");
   for(const mode of ['deepen','invert']){
