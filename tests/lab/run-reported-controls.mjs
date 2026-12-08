@@ -195,6 +195,15 @@ try{
     await options.eval('chrome.storage.sync.set({extensionEnabled:false})');await wait(450);
     checks.push({...await page.eval(`(${materialCheckboxRestored.toString()})()`),name:label+' / Material checkbox: disable restores authored colors'});
   }
+  for(const [mode,appearance] of [['auto','oled'],['recolor','soft']]){
+    await options.eval(`chrome.storage.sync.set({extensionEnabled:true,appearance:${JSON.stringify(appearance)},siteRules:${mode==='auto'?'{}':"{'127.0.0.1':'recolor'}"}})`);await wait(450);
+    await page.go(server.origin+'/promo-message-frame.html');await wait(1200);
+    const probe=await page.eval("(() => { const r = document.getElementById('promo').getBoundingClientRect(); return { x: r.right - 3, y: r.top + 3, outside: r.right + 12, dpr: devicePixelRatio }; })()");
+    const shot=await page.screenshot();writeFileSync(join(output,'promo-frame-'+mode+'-'+appearance+'.png'),shot);
+    const inside=paintedSample(shot,probe.x*probe.dpr,probe.y*probe.dpr),outside=paintedSample(shot,probe.outside*probe.dpr,probe.y*probe.dpr);
+    checks.push({name:mode+' / '+appearance+' / Short payment message frame shows the page behind it, not a gray box',ok:!!inside&&!!outside&&inside.every((v,i)=>Math.abs(v-outside[i])<=3),detail:JSON.stringify({inside,outside})});
+  }
+  await options.eval("chrome.storage.sync.set({appearance:'oled'})");
   for(const mode of ['deepen','invert']){
     await options.eval(`chrome.storage.sync.set({extensionEnabled:true,siteRules:{'127.0.0.1':${JSON.stringify(mode)}}})`);await wait(450);
     await page.go(server.origin+'/google-docs.html');await wait(600);
@@ -212,5 +221,5 @@ try{
   checks.push(...(await page.eval(`(${retainedSurfacesScenario.toString()})()`)).map(c=>({...c,name:'deepen / '+c.name})));
 }finally{await browser?.close();await server.close()}
 writeFileSync(join(output,'results.json'),JSON.stringify(checks,null,2));for(const c of checks)console.log((c.ok?'PASS ':'FAIL ')+c.name+' '+c.detail);
-mkdirSync(join(root,'dist/lab-results'),{recursive:true});writeFileSync(join(root,'dist/lab-results/reported-controls-chrome.json'),JSON.stringify(componentReceipt('Chrome',{fixtures:['finance-controls.html','google-docs.html','apple-ads-controls.html','ring-fields.html','layer-utilities.html','app-store-icons.html','google-analytics.html','reported-controls.html','calendar-booking.html','retained-surfaces.html','layered-surfaces.html','logo-contrast.html','vivid-band-page.html','gray-console-page.html','stretched-radio-page.html','material-checkbox-page.html'],modes:['auto','recolor','soft','deepen','invert'],checks}),null,2));
+mkdirSync(join(root,'dist/lab-results'),{recursive:true});writeFileSync(join(root,'dist/lab-results/reported-controls-chrome.json'),JSON.stringify(componentReceipt('Chrome',{fixtures:['finance-controls.html','promo-message-frame.html','google-docs.html','apple-ads-controls.html','ring-fields.html','layer-utilities.html','app-store-icons.html','google-analytics.html','reported-controls.html','calendar-booking.html','retained-surfaces.html','layered-surfaces.html','logo-contrast.html','vivid-band-page.html','gray-console-page.html','stretched-radio-page.html','material-checkbox-page.html'],modes:['auto','recolor','soft','deepen','invert'],checks}),null,2));
 if(checks.some(c=>!c.ok))process.exitCode=1;
