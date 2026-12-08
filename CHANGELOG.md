@@ -10,6 +10,15 @@
 - Black payment-method icons next to their label (for example the card icon on Stripe checkout) turn light on dark pages. Colored brand icons keep their colors.
 - Square toggle switches (for example on W3Schools) keep a visible track and knob, like rounded ones.
 - Check marks drawn on a light checkbox on sites that are already dark (for example React Spectrum) stay dark, so checked boxes stay readable.
+- Custom radio circles drawn next to a hidden radio button (for example in a booking site's settings dialog) show a clear ring and a bright selected dot on dark pages.
+- Checked boxes in Google Calendar keep their light blue fill and a visible check mark. Empty Material-style checkboxes on light pages get a clear outline.
+- Automatic looks more like Invert on bright pages: white cards turn black with a soft light glow, rows of logos flip to light ink, and bright brand-color sections stay readable. Invert no longer damages photos and dark overlays.
+- Colored drawings and illustrations keep their own colors in Automatic.
+- Icons on pale tinted circles stay readable, and dimmed calendar numbers with a light outline no longer smear.
+- Status dots keep their colors on dark dashboards, and an old selected highlight in a sidebar clears when you move to another page.
+- Text on vivid brand-color bands stays readable, and gray full-page panels on dark console pages (for example Google Cloud) turn true black.
+- Gmail no longer repaints its hidden side-panel loader.
+- Settings has an optional Buy Me a Coffee link. Nothing is locked behind it.
 
 ## 0.6.106
 
