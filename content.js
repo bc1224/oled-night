@@ -1020,13 +1020,13 @@
   function stateMarkerHost(element, computed) {
     const width = parseFloat(computed.width), height = parseFloat(computed.height);
     if (!(width >= 10 && width <= 28) || Math.abs(width - height) > 2 || element.textContent.trim()) return null;
-    const host = element.parentElement?.closest('[role="radio"], [role="checkbox"]') || hiddenRadioBeside(element);
+    const host = element.parentElement?.closest('[role="radio"], [role="checkbox"]') || hiddenChoiceBeside(element);
     return host && !host.matches(':disabled, [aria-disabled="true"], [data-disabled]') ? host : null;
   }
 
-  function hiddenRadioBeside(element) {
+  function hiddenChoiceBeside(element) {
     const input = element.previousElementSibling;
-    if (!input?.matches('input[type="radio"]')) return null;
+    if (!input?.matches('input[type="radio"], input[type="checkbox"]')) return null;
     const style = getComputedStyle(input);
     return parseFloat(style.opacity) <= .05 || (parseFloat(style.width) <= 1 && parseFloat(style.height) <= 1) ? input : null;
   }
@@ -3595,6 +3595,7 @@
     if ((event.type === "input" || event.type === "change") &&
         control?.matches('input[type="checkbox"]')) {
       for (const label of control.labels || []) queueInteraction(label, true, currentPaint);
+      if (control.parentElement) queueInteraction(control.parentElement, true, currentPaint);
     }
     if ((event.type === "input" || event.type === "change") && control?.matches('input[type="radio"]')) {
       const group = control.name ? Array.prototype.filter.call(control.getRootNode().querySelectorAll('input[type="radio"]'),

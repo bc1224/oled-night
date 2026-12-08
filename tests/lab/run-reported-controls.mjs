@@ -25,6 +25,7 @@ import {financeControlsScenario} from './finance-controls-scenario.mjs';
 import {vividBandScenario,vividBandRestored} from './vivid-band-scenario.mjs';
 import {grayConsoleScenario,grayConsoleRestored} from './gray-console-scenario.mjs';
 import {stretchedRadioScenario,stretchedRadioRestored} from './stretched-radio-scenario.mjs';
+import {materialCheckboxScenario,materialCheckboxRestored} from './material-checkbox-scenario.mjs';
 const root=resolve(import.meta.dirname,'../..'),output=join(root,'dist/reported-controls');mkdirSync(output,{recursive:true});
 const server=await serveLab(join(root,'tests/e2e/site'));let browser;const checks=[];
 try{
@@ -185,6 +186,15 @@ try{
     await options.eval('chrome.storage.sync.set({extensionEnabled:false})');await wait(450);
     checks.push({...await page.eval(`(${stretchedRadioRestored.toString()})()`),name:mode+' / '+appearance+' / Stretched radio: disable restores authored colors'});
   }
+  for(const [mode,appearance,query] of [['auto','oled',''],['deepen','oled',''],['auto','oled','?light'],['recolor','soft','?light']]){
+    const label=mode+' / '+appearance+(query?' / light page':' / dark page');
+    await options.eval(`chrome.storage.sync.set({extensionEnabled:true,appearance:${JSON.stringify(appearance)},siteRules:${mode==='auto'?'{}':`{'127.0.0.1':${JSON.stringify(mode)}}`}})`);await wait(450);
+    await page.go(server.origin+'/material-checkbox-page.html'+query);await wait(900);
+    checks.push(...(await page.eval(`(${materialCheckboxScenario.toString()})()`)).map(c=>({...c,name:label+' / '+c.name})));
+    writeFileSync(join(output,'material-checkbox-'+mode+'-'+appearance+(query?'-light':'-dark')+'.png'),await page.screenshot());
+    await options.eval('chrome.storage.sync.set({extensionEnabled:false})');await wait(450);
+    checks.push({...await page.eval(`(${materialCheckboxRestored.toString()})()`),name:label+' / Material checkbox: disable restores authored colors'});
+  }
   for(const mode of ['deepen','invert']){
     await options.eval(`chrome.storage.sync.set({extensionEnabled:true,siteRules:{'127.0.0.1':${JSON.stringify(mode)}}})`);await wait(450);
     await page.go(server.origin+'/google-docs.html');await wait(600);
@@ -202,5 +212,5 @@ try{
   checks.push(...(await page.eval(`(${retainedSurfacesScenario.toString()})()`)).map(c=>({...c,name:'deepen / '+c.name})));
 }finally{await browser?.close();await server.close()}
 writeFileSync(join(output,'results.json'),JSON.stringify(checks,null,2));for(const c of checks)console.log((c.ok?'PASS ':'FAIL ')+c.name+' '+c.detail);
-mkdirSync(join(root,'dist/lab-results'),{recursive:true});writeFileSync(join(root,'dist/lab-results/reported-controls-chrome.json'),JSON.stringify(componentReceipt('Chrome',{fixtures:['finance-controls.html','google-docs.html','apple-ads-controls.html','ring-fields.html','layer-utilities.html','app-store-icons.html','google-analytics.html','reported-controls.html','calendar-booking.html','retained-surfaces.html','layered-surfaces.html','logo-contrast.html','vivid-band-page.html','gray-console-page.html','stretched-radio-page.html'],modes:['auto','recolor','soft','deepen','invert'],checks}),null,2));
+mkdirSync(join(root,'dist/lab-results'),{recursive:true});writeFileSync(join(root,'dist/lab-results/reported-controls-chrome.json'),JSON.stringify(componentReceipt('Chrome',{fixtures:['finance-controls.html','google-docs.html','apple-ads-controls.html','ring-fields.html','layer-utilities.html','app-store-icons.html','google-analytics.html','reported-controls.html','calendar-booking.html','retained-surfaces.html','layered-surfaces.html','logo-contrast.html','vivid-band-page.html','gray-console-page.html','stretched-radio-page.html','material-checkbox-page.html'],modes:['auto','recolor','soft','deepen','invert'],checks}),null,2));
 if(checks.some(c=>!c.ok))process.exitCode=1;

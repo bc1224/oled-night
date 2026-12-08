@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Material checkbox page</title>
+<style>
+:root{--page:#131314;--ink:#e3e3e3;--primary:#a8c7fa;--on-primary:#062e6f;--outline:#c4c7c5;color-scheme:dark}
+:root.light{--page:#fff;--ink:#1f1f1f;--primary:#0b57d0;--on-primary:#ffffff;--outline:#444746;color-scheme:light}
+html,body{margin:0;background:var(--page);color:var(--ink);font:14px/1.5 system-ui,sans-serif}
+form{width:420px;margin:40px auto}
+.row{display:flex;align-items:center;gap:8px;min-height:40px}
+.box{position:relative;width:40px;height:40px;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center}
+.native{position:absolute;inset:0;width:40px;height:40px;margin:0;opacity:0;cursor:pointer;z-index:1}
+.bg{box-sizing:border-box;width:18px;height:18px;border:2px solid var(--outline);border-radius:2px;display:inline-flex;align-items:center;justify-content:center;background:transparent;pointer-events:none}
+.mark{width:14px;height:14px;opacity:0;color:var(--on-primary)}
+.mark path{stroke:currentColor;stroke-width:4px;fill:none}
+.native:checked ~ .bg{background:var(--primary);border-color:var(--primary)}
+.native:checked ~ .bg .mark{opacity:1}
+</style>
+<script>if(location.search.includes("light"))document.documentElement.classList.add("light")</script>
+</head>
+<body>
+<form id="form">
+<div class="row"><div class="box"><input class="native" type="checkbox" id="allDay"><div class="bg" id="bgAllDay"><svg class="mark" viewBox="0 0 24 24"><path id="markAllDay" d="M1.73,12.91 8.1,19.28 22.79,4.59"/></svg></div></div><label for="allDay">All day</label></div>
+<div class="row"><div class="box"><input class="native" type="checkbox" id="invite" checked><div class="bg" id="bgInvite"><svg class="mark" viewBox="0 0 24 24"><path id="markInvite" d="M1.73,12.91 8.1,19.28 22.79,4.59"/></svg></div></div><label for="invite">Invite others</label></div>
+<div class="row"><div class="box"><input class="native" type="checkbox" id="guests" checked><div class="bg" id="bgGuests"><svg class="mark" viewBox="0 0 24 24"><path id="markGuests" d="M1.73,12.91 8.1,19.28 22.79,4.59"/></svg></div></div><label for="guests">See guest list</label></div>
+</form>
+</body>
+</html>
