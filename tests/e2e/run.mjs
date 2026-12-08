@@ -743,6 +743,12 @@ try {
   const grown = await page.eval("(() => { const d = document.getElementById('consent').contentDocument; const c = id => getComputedStyle(d.getElementById(id)); return { bg: c('dialog').backgroundColor, fg: c('body').color }; })()");
   check("collapsed consent frame is themed after it grows", lum(grown.bg) < .05 && contrast(grown.fg, grown.bg) >= 4.5, JSON.stringify(grown));
 
+  await page.go(site("127.0.0.1", "promo-message-frame.html"), 1800);
+  const promo = await page.eval("(() => { const f = id => document.getElementById(id).contentDocument; const d = f('promo'), c = (doc, id, p) => getComputedStyle(doc.getElementById(id))[p]; return { page: getComputedStyle(document.body).backgroundColor, line: c(d, 'line', 'color'), plans: c(d, 'plans', 'color'), frameBody: getComputedStyle(d.body).backgroundColor, badge: c(d, 'badge', 'backgroundColor'), badgeInk: c(d, 'badge', 'color'), themed: d.documentElement.hasAttribute('data-oled-night-root'), pixel: f('pixel').documentElement.hasAttribute('data-oled-night-root') }; })()");
+  check("short payment message frame: its text is readable on the dark page", lum(promo.page) < .01 && contrast(promo.line, promo.page) >= 4.5 && contrast(promo.plans, promo.page) >= 4.5, JSON.stringify(promo));
+  check("short payment message frame: stays see-through and keeps its badge readable", promo.themed && promo.frameBody === "rgba(0, 0, 0, 0)" && contrast(promo.badgeInk, promo.badge) >= 4.5, JSON.stringify(promo));
+  check("1px tracking frame is still left alone", !promo.pixel, JSON.stringify(promo));
+
   // A white card over a pale page must remain distinguishable after both are
   // darkened. Keep authored outlines and gradient depth, and let a transparent
   // canvas iframe show the host's colored surface instead of a black rectangle.

@@ -151,6 +151,14 @@
       const bg = lum(getComputedStyle(d.getElementById('dialog')).backgroundColor), fg = lum(getComputedStyle(d.getElementById('body')).color);
       return bg < .05 && (fg + .05) / (bg + .05) >= 4.5;
     }));
+    await open('promo-message-frame.html');await wait(1200);
+    check('short payment message frame text is readable and a 1px frame is left alone', await inspect(() => {
+      const lum = value => {const c=value.match(/[\d.]+/g).slice(0,3).map(x=>{const v=+x/255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4});return c[0]*.2126+c[1]*.7152+c[2]*.0722};
+      const ratio = (a, b) => (Math.max(lum(a), lum(b)) + .05) / (Math.min(lum(a), lum(b)) + .05);
+      const d = document.getElementById('promo').contentDocument, page = getComputedStyle(document.body).backgroundColor;
+      const pixel = document.getElementById('pixel').contentDocument.documentElement.hasAttribute('data-oled-night-root');
+      return ratio(getComputedStyle(d.getElementById('line')).color, page) >= 4.5 && ratio(getComputedStyle(d.getElementById('plans')).color, page) >= 4.5 && !pixel;
+    }));
     await open('indicators.html');
     check('ratings, generic bars, generated progress and vertical data remain visible', await inspect(() => {
       const lum = value => {const c=value.match(/[\d.]+/g).slice(0,3).map(x=>{const v=+x/255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4});return c[0]*.2126+c[1]*.7152+c[2]*.0722};

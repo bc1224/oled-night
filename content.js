@@ -433,7 +433,7 @@
       if (UNTOUCHED_FRAMES.test(location.href)) return true;
       // Consent and sign-in frames are often created collapsed and sized
       // later (BBC's privacy dialog). Wait for real size instead of skipping.
-      return innerWidth < 80 || innerHeight < 40 ? "tiny" : false;
+      return innerWidth < 80 || innerHeight < 16 ? "tiny" : false;
     } catch { return true; }
   }
 
@@ -5416,7 +5416,7 @@
   if (untouched === true) return;
   if (untouched === "tiny") {
     const grow = () => {
-      if (innerWidth < 80 || innerHeight < 40) return;
+      if (innerWidth < 80 || innerHeight < 16) return;
       removeEventListener("resize", grow);
       domReady = document.readyState !== "loading";
       boot();
