@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Stretched radio page</title>
+<style>
+html,body{margin:0;background:#fff;color:#1f1f22;font:16px/1.5 system-ui,sans-serif}
+.dialog{width:520px;margin:48px auto;background:#fff;border:1px solid #d6d6d9;border-radius:12px;padding:24px}
+.row{position:relative;display:flex;align-items:center;gap:12px;padding:10px 0;cursor:pointer}
+.slot{display:flex;flex-shrink:0}
+.hidden{position:absolute;inset:0;margin:0;opacity:0;z-index:-1000}
+.ring{box-sizing:border-box;width:24px;height:24px;padding:4px;border:2px solid rgb(141,141,144);border-radius:99999px;background:#fff}
+.dot{width:12px;height:12px;border-radius:99999px;background:#fff}
+input:checked + .ring{border-color:rgb(66,67,68);background:rgb(244,244,244)}
+input:checked + .ring > .dot{background:rgb(66,67,68)}
+.avatar{box-sizing:border-box;width:24px;height:24px;border:2px solid rgb(230,230,232);border-radius:99999px;background:#fff}
+</style>
+</head>
+<body>
+<div class="dialog" id="dialog" role="dialog" aria-label="Call setting">
+<h2 id="title">When can the owner call your number?</h2>
+<label class="row" id="rowNever"><div class="slot"><input class="hidden" type="radio" name="when" id="never"><div class="ring" id="ringNever"><div class="dot" id="dotNever"></div></div></div><span>Never</span></label>
+<label class="row" id="rowBooked"><div class="slot"><input class="hidden" type="radio" name="when" id="booked"><div class="ring" id="ringBooked"><div class="dot" id="dotBooked"></div></div></div><span>Once you've booked</span></label>
+<label class="row" id="rowAny"><div class="slot"><input class="hidden" type="radio" name="when" id="any" checked><div class="ring" id="ringAny"><div class="dot" id="dotAny"></div></div></div><span>Anytime</span></label>
+<div class="row"><div class="avatar" id="avatar"></div><span id="owner">Owner photo placeholder</span></div>
+</div>
+</body>
+</html>
