@@ -1020,8 +1020,15 @@
   function stateMarkerHost(element, computed) {
     const width = parseFloat(computed.width), height = parseFloat(computed.height);
     if (!(width >= 10 && width <= 28) || Math.abs(width - height) > 2 || element.textContent.trim()) return null;
-    const host = element.parentElement?.closest('[role="radio"], [role="checkbox"]');
+    const host = element.parentElement?.closest('[role="radio"], [role="checkbox"]') || hiddenRadioBeside(element);
     return host && !host.matches(':disabled, [aria-disabled="true"], [data-disabled]') ? host : null;
+  }
+
+  function hiddenRadioBeside(element) {
+    const input = element.previousElementSibling;
+    if (!input?.matches('input[type="radio"]')) return null;
+    const style = getComputedStyle(input);
+    return parseFloat(style.opacity) <= .05 || (parseFloat(style.width) <= 1 && parseFloat(style.height) <= 1) ? input : null;
   }
 
   function isStateMarker(element, computed) {
@@ -1036,7 +1043,7 @@
     const fill = colorsApi().parseColor(computed.backgroundColor);
     if (!fill || fill.a < 0.5 || colorsApi().chroma(fill) <= 0.15 || computed.backgroundImage !== "none") return false;
     const luminance = colorsApi().luminance(fill);
-    return luminance >= 0.08 && luminance <= 0.6 && !!stateMarkerHost(element, computed)?.matches('[aria-checked="true"]');
+    return luminance >= 0.08 && luminance <= 0.6 && !!stateMarkerHost(element, computed)?.matches('[aria-checked="true"], input:checked');
   }
 
   // Some compact controls draw their icon with thin neutral background bars.
@@ -1147,8 +1154,12 @@
       if (!control) continue;
       if (!control.checked || control.matches(':disabled, [aria-disabled="true"]')) return null;
       const style = ctx.style(control), cw = parseFloat(style.width), ch = parseFloat(style.height);
-      if (!(parseFloat(style.opacity) <= .05 && cw <= 40 && ch <= 40 && w <= cw * .8 && h <= ch * .8)) return null;
-      return colors.mapForeground(paint, 1);
+      if (!(parseFloat(style.opacity) <= .05)) return null;
+      const ring = element.parentElement, ringStyle = ring && ring !== scope && ring.previousElementSibling === control && ctx.style(ring);
+      const rw = ringStyle && parseFloat(ringStyle.width), rh = ringStyle && parseFloat(ringStyle.height);
+      const boxed = cw <= 40 && ch <= 40 ? w <= cw * .8 && h <= ch * .8 :
+        rw >= 10 && rw <= 28 && Math.abs(rw - rh) <= 2 && parseFloat(ringStyle.borderTopLeftRadius) >= rw / 2 - 1 && w <= rw * .8 && h <= rh * .8;
+      return boxed ? colors.mapForeground(paint, 1) : null;
     }
     return null;
   }
@@ -3584,6 +3595,11 @@
     if ((event.type === "input" || event.type === "change") &&
         control?.matches('input[type="checkbox"]')) {
       for (const label of control.labels || []) queueInteraction(label, true, currentPaint);
+    }
+    if ((event.type === "input" || event.type === "change") && control?.matches('input[type="radio"]')) {
+      const group = control.name ? Array.prototype.filter.call(control.getRootNode().querySelectorAll('input[type="radio"]'),
+        radio => radio.name === control.name && radio.form === control.form).slice(0, 64) : [control];
+      for (const radio of group) if (radio.parentElement) queueInteraction(radio.parentElement, true, currentPaint);
     }
     if (groupTree) queueInteraction(group, true, currentPaint && !/^pointer(?:over|out)$/.test(event.type));
     // Native focus/hover can change inside a frame callback. Waiting for the
