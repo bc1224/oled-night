@@ -433,7 +433,7 @@
       if (UNTOUCHED_FRAMES.test(location.href)) return true;
       // Consent and sign-in frames are often created collapsed and sized
       // later (BBC's privacy dialog). Wait for real size instead of skipping.
-      return innerWidth < 80 || innerHeight < 40 ? "tiny" : false;
+      return innerWidth < 80 || innerHeight < 16 ? "tiny" : false;
     } catch { return true; }
   }
 
@@ -4868,6 +4868,7 @@
          otherwise start from our black, and a light page would read as dark. */
       html[data-oled-night-root]:is([${MEASURE}], [${MEASURE_ROOT}]), html[data-oled-night-root]:is([${MEASURE}], [${MEASURE_ROOT}]) body { transition: none !important; }
       ${surface}[data-oled-night-transparent-frame]:not([data-oled-night-page="none"]), ${surface}[data-oled-night-transparent-frame]:not([data-oled-night-page="none"]) body { background: transparent !important; }
+      ${root}[data-oled-night-transparent-frame]:not([data-oled-night-page="none"]), ${root}[data-oled-night-transparent-frame]:not([data-oled-night-page="none"]) body { color-scheme: light dark !important; }
       ${overrideRules(true)}
       html[data-oled-night-root] :focus-visible { outline-color: #66a3ff !important; }
       ${root}[data-oled-night-site="sofi-help"]:is([data-oled-night-mode="oled"], [data-oled-night-mode="soft"]) :has(> input[type="search"]:focus-visible) {
@@ -5416,7 +5417,7 @@
   if (untouched === true) return;
   if (untouched === "tiny") {
     const grow = () => {
-      if (innerWidth < 80 || innerHeight < 40) return;
+      if (innerWidth < 80 || innerHeight < 16) return;
       removeEventListener("resize", grow);
       domReady = document.readyState !== "loading";
       boot();

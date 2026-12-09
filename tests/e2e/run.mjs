@@ -743,6 +743,16 @@ try {
   const grown = await page.eval("(() => { const d = document.getElementById('consent').contentDocument; const c = id => getComputedStyle(d.getElementById(id)); return { bg: c('dialog').backgroundColor, fg: c('body').color }; })()");
   check("collapsed consent frame is themed after it grows", lum(grown.bg) < .05 && contrast(grown.fg, grown.bg) >= 4.5, JSON.stringify(grown));
 
+  await page.go(site("127.0.0.1", "promo-message-frame.html"), 1800);
+  const promo = await page.eval("(() => { const f = id => document.getElementById(id).contentDocument; const d = f('promo'), c = (doc, id, p) => getComputedStyle(doc.getElementById(id))[p]; return { page: getComputedStyle(document.body).backgroundColor, line: c(d, 'line', 'color'), plans: c(d, 'plans', 'color'), frameBody: getComputedStyle(d.body).backgroundColor, badge: c(d, 'badge', 'backgroundColor'), badgeInk: c(d, 'badge', 'color'), themed: d.documentElement.hasAttribute('data-oled-night-root'), pixel: f('pixel').documentElement.hasAttribute('data-oled-night-root') }; })()");
+  check("short payment message frame: its text is readable on the dark page", lum(promo.page) < .01 && contrast(promo.line, promo.page) >= 4.5 && contrast(promo.plans, promo.page) >= 4.5, JSON.stringify(promo));
+  check("short payment message frame: stays see-through and keeps its badge readable", promo.themed && promo.frameBody === "rgba(0, 0, 0, 0)" && contrast(promo.badgeInk, promo.badge) >= 4.5, JSON.stringify(promo));
+  check("1px tracking frame is still left alone", !promo.pixel, JSON.stringify(promo));
+  const formFrame = await page.eval("(() => { const d = document.getElementById('form').contentDocument, s = id => getComputedStyle(d.getElementById(id)); return { page: getComputedStyle(document.body).backgroundColor, plain: s('plain').color, label: s('saveLabel').color, field: s('field').backgroundColor, fieldInk: s('field').color, pick: s('pick').backgroundColor, pickInk: s('pick').color, boxScheme: s('save').colorScheme, fieldScheme: s('field').colorScheme, transparent: d.documentElement.hasAttribute('data-oled-night-transparent-frame'), strip: document.getElementById('strip').contentDocument.documentElement.hasAttribute('data-oled-night-root') }; })()");
+  check("light-only see-through frame: plain text and labels are readable", formFrame.transparent && contrast(formFrame.plain, formFrame.page) >= 4.5 && contrast(formFrame.label, formFrame.page) >= 4.5, JSON.stringify(formFrame));
+  check("light-only see-through frame: fields, selects and checkboxes stay dark", lum(formFrame.field) < .1 && contrast(formFrame.fieldInk, formFrame.field) >= 4.5 && lum(formFrame.pick) < .1 && contrast(formFrame.pickInk, formFrame.pick) >= 4.5 && formFrame.boxScheme === "dark" && formFrame.fieldScheme === "dark", JSON.stringify(formFrame));
+  check("a wide frame under 16px tall is still left alone", !formFrame.strip, JSON.stringify(formFrame));
+
   // A white card over a pale page must remain distinguishable after both are
   // darkened. Keep authored outlines and gradient depth, and let a transparent
   // canvas iframe show the host's colored surface instead of a black rectangle.

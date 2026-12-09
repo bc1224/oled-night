@@ -1,0 +1,14 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Short payment message frame</title><style>
+body{background:#fff;color:#222;font:16px sans-serif;margin:0;padding:24px}
+.buy{width:400px}
+.price{font-size:20px;font-weight:700;color:#111}
+#promo{border:0;margin:-4px;padding:0;width:calc(100% + 8px);display:block;height:26px;color-scheme:light only}
+#pixel{border:0;width:1px;height:1px;position:absolute;left:-10px}
+</style></head><body>
+<div class="buy"><p class="price" id="price">$100.45</p>
+<iframe id="promo" src="promo-message-content.html" title="Payment method messaging"></iframe>
+<iframe id="form" src="promo-form-content.html" title="Embedded form" style="border:0;width:400px;height:90px;display:block;color-scheme:light only"></iframe>
+<p id="after">All purchases are covered by buyer protection.</p></div>
+<iframe id="pixel" src="promo-message-content.html" title="Pixel"></iframe>
+<iframe id="strip" src="promo-message-content.html" title="Strip" style="border:0;width:300px;height:10px;display:block"></iframe>
+</body></html>
