@@ -5,7 +5,7 @@ export async function previewTuningScenario({page, ext, url, check, sleep}) {
   const painted = async () => {
     await sleep(32);
     return page.eval(`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
-      const root=document.documentElement, style=getComputedStyle(document.querySelector('.c'));
+      const root=document.documentElement, style=getComputedStyle([...document.querySelectorAll('.c')].find(node=>{const rect=node.getBoundingClientRect();return rect.bottom>0&&rect.top<innerHeight;}));
       resolve({active:root.hasAttribute('data-oled-night-root'),brightness:root.style.getPropertyValue('--oln-light'),strength:root.style.getPropertyValue('--oln-strength'),dim:root.hasAttribute('data-oled-night-dim'),color:style.color});
     })))`);
   };

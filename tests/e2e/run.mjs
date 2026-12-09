@@ -137,6 +137,7 @@ try {
     check("turning on over a large loaded page paints the screen at once and the rest before it scrolls into view", lum(first.page) < .01 && lum(first.card) < .05 && first.ms < 1500 && converged < 20000 && lum(scrolled) < .05 && lum(settled.last) < .05 && lum(settled.middle) < .05, JSON.stringify({first, scrolled, converged, settled}));
   };
   if (process.env.OLED_TEST_SCOPE === "toggle") { await toggleChecks(); break suite; }
+  if (process.env.OLED_TEST_SCOPE === "preview") { await setSettings({extensionEnabled:true,globalEnabled:true}); await page.go(site('127.0.0.1','rows.html'),2500); await previewTuningScenario({page,ext,url:site('127.0.0.1','rows.html'),check,sleep}); break suite; }
   const themeContrast = (a,b) => (Math.max(lum(a),lum(b))+.05)/(Math.min(lum(a),lum(b))+.05);
   const themeChecks = async () => {
     await page.go(site("127.0.0.1", "nested-theme-attribute.html"), 1200);
@@ -1183,6 +1184,7 @@ try {
   check('transition-free churn avoids an extra style measurement per update', stylePasses.every(p => p.recalculations <= 2.25 * p.frames + 3), JSON.stringify(stylePasses));
   await resetSettings(); await sleep(400);
   await sleep(500);
+  await page.eval("new Promise(done=>{let last=performance.now();const quiet=new MutationObserver(()=>{last=performance.now()});quiet.observe(document.documentElement,{attributes:true,subtree:true,attributeFilter:['data-oled-night-measure','data-oled-night-measure-self']});const start=performance.now();const tick=()=>{if(performance.now()-last>500||performance.now()-start>30000){quiet.disconnect();done(true)}else setTimeout(tick,100)};tick()})");
   await page.eval("window.tuningPasses=0;window.tuningWatch=new MutationObserver(r=>{window.tuningPasses+=r.length});window.tuningWatch.observe(document.documentElement,{attributes:true,subtree:true,attributeFilter:['data-oled-night-measure','data-oled-night-measure-self']})");
   const slider = await ext.eval(`(async () => { const [t] = await chrome.tabs.query({ url: "${site("127.0.0.1", "rows.html")}" }); const start = performance.now();
     for (const b of [60, 70, 80, 90]) await chrome.tabs.sendMessage(t.id, { type: "oled-night-preview", patch: { brightness: b } }); return Math.round((performance.now() - start) / 4); })()`);

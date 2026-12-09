@@ -225,7 +225,7 @@
   const refreshRoots = new Map();
   let refreshFrame = null;
   let refreshIdle = false;
-  let refreshBatchLimit = 32;
+  let refreshBatchLimit = 32, bulkBatchLimit = 256;
   let refreshEpoch = 0;
   const surfaceEpoch = new WeakMap();
   let lastPaintFrame = null;
@@ -272,6 +272,7 @@
   const MAX_OBSERVED_PAINT = 4096;
   const MAX_PENDING_OBSERVED_PAINT = 64;
   const LARGE_ENABLE_ELEMENTS = 6000;
+  let settingsChanging = false;
   let viewportObserver = null;
 
   function forgetDeferredPaint(node) {
@@ -2644,7 +2645,8 @@
       // large documents, so tiny batches multiplied the total work: Wikipedia
       // spent about 8 s in 565 batches of 8 to 17 nodes after load.
       const budget = deadline && !deadline.didTimeout ? Math.max(6, Math.min(16, deadline.timeRemaining() - 2)) : 6;
-      const limit = Math.max(24, Math.min(256, Math.round(refreshBatchLimit * budget / 6)));
+      const bulk = [...refreshRoots.values()].some(state => state.bulk);
+      const limit = bulk ? bulkBatchLimit : Math.max(24, Math.min(256, Math.round(refreshBatchLimit * budget / 6)));
       for (const [root, state] of refreshRoots) {
         if (!root.isConnected) { refreshRoots.delete(root); continue; }
         let last = null, finished = false;
@@ -2674,7 +2676,8 @@
         // Retained paint can wait for idle time. Adapt below the existing
         // 96-node cap so complex CSS does not consume an entire input frame.
         const elapsed = performance.now() - started;
-        refreshBatchLimit = Math.max(8, Math.min(96, Math.round(count * 6 / Math.max(1, elapsed))));
+        if (bulk) bulkBatchLimit = Math.max(64, Math.min(4096, Math.round(elapsed < 100 ? count * 2 : elapsed > 200 ? count / 2 : count)));
+        else refreshBatchLimit = Math.max(8, Math.min(96, Math.round(count * 6 / Math.max(1, elapsed))));
         observer.takeRecords();
         recentBackgroundWrites.clear(); recentSharedBackgrounds.clear();
       }
@@ -5189,7 +5192,7 @@
       if (refreshIdle) cancelIdleCallback(refreshFrame); else cancelAnimationFrame(refreshFrame);
     }
     refreshFrame = null;
-    refreshBatchLimit = 32;
+    refreshBatchLimit = 32; bulkBatchLimit = 256;
     refreshRoots.clear();
     for (const root of [...themeSweeps.keys()]) endThemeSweep(root);
     parsingSurfaces.clear();
@@ -5371,11 +5374,14 @@
     document.addEventListener("loadeddata", onSheetLoad, true);
     document.addEventListener("load", onImageLoad, true);
     for (const type of INTERACTION_EVENTS) document.addEventListener(type, onInteraction, true);
-    if (document.body && document.getElementsByTagName("*").length > LARGE_ENABLE_ELEMENTS) {
+    if (settingsChanging && document.body && document.getElementsByTagName("*").length > LARGE_ENABLE_ELEMENTS) {
       largeScopes.add(root);
       classSnapshots.set(root, root.getAttribute("class"));
       themeSwitched.add(root);
+      retainedHeadFrames.delete(root);
       process([root], [], false);
+      const state = refreshRoots.get(root);
+      if (state) state.bulk = true;
     } else process([root], [], true);
     observer.takeRecords();
   }
@@ -5555,10 +5561,14 @@
   }
   if (globalThis.browser) chrome.storage.sync.get(DEFAULTS).then(applySettings);
   else chrome.storage.sync.get(DEFAULTS, applySettings);
+  const applyChangedSettings = (config, preview = false) => {
+    settingsChanging = true;
+    try { applySettings(config, preview); } finally { settingsChanging = false; }
+  };
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "sync") return;
-    if (globalThis.browser) chrome.storage.sync.get(DEFAULTS).then(applySettings);
-    else chrome.storage.sync.get(DEFAULTS, applySettings);
+    if (globalThis.browser) chrome.storage.sync.get(DEFAULTS).then(config => applyChangedSettings(config));
+    else chrome.storage.sync.get(DEFAULTS, config => applyChangedSettings(config));
   });
   try {
     matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applySettings(settings));
@@ -5576,7 +5586,7 @@
       return;
     }
     if (message?.type !== "oled-night-preview") return;
-    applySettings({ ...settings, ...message.patch }, true);
+    applyChangedSettings({ ...settings, ...message.patch }, true);
     if (isTopFrame) sendResponse({ ok: true, revision });
   });
   }
