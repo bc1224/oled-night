@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "OLED Night Chrome Theme",
-  "version": "1.0.3",
-  "description": "OLED-black tab strip and new-tab page, with subtle charcoal tab separators and a distinct active tab.",
+  "version": "1.0.4",
+  "description": "True-black Chrome toolbar, address bar, tab strip and new-tab page, with dark gray inactive tabs so every tab stays easy to see.",
   "icons": {
     "16": "assets/icon-16.png",
     "32": "assets/icon-32.png",
@@ -13,11 +13,11 @@
     "colors": {
       "frame": [0, 0, 0],
       "frame_inactive": [0, 0, 0],
-      "toolbar": [48, 48, 54],
+      "toolbar": [0, 0, 0],
       "toolbar_text": [238, 238, 242],
       "toolbar_button_icon": [220, 220, 226],
       "tab_text": [255, 255, 255],
-      "tab_background_text": [166, 166, 176],
+      "tab_background_text": [222, 222, 230],
       "bookmark_text": [224, 224, 230],
       "omnibox_background": [10, 10, 12],
       "omnibox_text": [245, 245, 248],
@@ -25,8 +25,8 @@
       "ntp_background": [0, 0, 0],
       "ntp_text": [238, 238, 242],
       "ntp_link": [102, 163, 255],
-      "background_tab": [0, 0, 0],
-      "background_tab_inactive": [0, 0, 0]
+      "background_tab": [34, 34, 40],
+      "background_tab_inactive": [34, 34, 40]
     },
     "tints": {
       "buttons": [0, 0, 0.82]
