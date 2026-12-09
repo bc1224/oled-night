@@ -124,6 +124,19 @@ try {
   await resetSettings();
 
   const page = await openTab();
+  const toggleChecks = async () => {
+    await setSettings({extensionEnabled:false,globalEnabled:true});
+    await page.go(site("127.0.0.1", "toggle-large.html"), 2500);
+    await page.eval("(() => { window.__longest = 0; let last = performance.now(); const gap = () => { const now = performance.now(); window.__longest = Math.max(window.__longest, now - last - 20); last = now; setTimeout(gap, 20); }; setTimeout(gap, 20); return true; })()");
+    await setSettings({extensionEnabled:true,globalEnabled:true});
+    const first = await page.eval("new Promise(done => { const lum = v => { const c = v.match(/[\\d.]+/g).slice(0,3).map(x => { x /= 255; return x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; }); return c[0]*.2126 + c[1]*.7152 + c[2]*.0722; }; const start = performance.now(); const tick = () => { const card = getComputedStyle(document.getElementById('card-0')).backgroundColor; if (lum(card) < .05 || performance.now() - start > 8000) done({ card, ms: Math.round(performance.now() - start), page: getComputedStyle(document.body).backgroundColor }); else requestAnimationFrame(tick); }; tick(); })");
+    const scrolled = await page.eval("(async () => { const frame = () => new Promise(r => requestAnimationFrame(r)); const target = document.getElementById('card-2300'); scrollTo(0, target.getBoundingClientRect().top + scrollY - 100); await frame(); await frame(); return getComputedStyle(target).backgroundColor; })()");
+    const converged = await page.eval("new Promise(done => { const start = performance.now(); const tick = () => { if (getComputedStyle(document.getElementById('card-2399')).backgroundColor === 'rgb(0, 0, 0)' || performance.now() - start > 20000) done(Math.round(performance.now() - start)); else setTimeout(tick, 100); }; tick(); })");
+    const settled = await page.eval("({ longest: Math.round(window.__longest), last: getComputedStyle(document.getElementById('card-2399')).backgroundColor, middle: getComputedStyle(document.getElementById('card-1200')).backgroundColor })");
+    check("turning on over a large loaded page never blocks the page for long", settled.longest < 600, JSON.stringify(settled));
+    check("turning on over a large loaded page paints the screen at once and the rest before it scrolls into view", lum(first.page) < .01 && lum(first.card) < .05 && first.ms < 1500 && converged < 20000 && lum(scrolled) < .05 && lum(settled.last) < .05 && lum(settled.middle) < .05, JSON.stringify({first, scrolled, converged, settled}));
+  };
+  if (process.env.OLED_TEST_SCOPE === "toggle") { await toggleChecks(); break suite; }
   const themeContrast = (a,b) => (Math.max(lum(a),lum(b))+.05)/(Math.min(lum(a),lum(b))+.05);
   const themeChecks = async () => {
     await page.go(site("127.0.0.1", "nested-theme-attribute.html"), 1200);

@@ -271,6 +271,7 @@
   const MAX_DEFERRED_PAINT = 2048;
   const MAX_OBSERVED_PAINT = 4096;
   const MAX_PENDING_OBSERVED_PAINT = 64;
+  const LARGE_ENABLE_ELEMENTS = 6000;
   let viewportObserver = null;
 
   function forgetDeferredPaint(node) {
@@ -2592,7 +2593,7 @@
     return false;
   }
 
-  function* refreshElements(root) {
+  function* refreshElements(root, skipDescendants = null) {
     if (root instanceof Element) {
       if (root.matches(PRESERVE) || root.matches(NON_RENDERED) || isExternalOverlay(root)) return;
       if ((deferredPaint.has(root) || largeScopes.has(root)) && getComputedStyle(root).display === 'none') {
@@ -2600,18 +2601,18 @@
         return;
       }
       yield root;
-      if (isMedia(root)) return;
+      if (isMedia(root) || skipDescendants?.(root)) return;
       const shadow = shadowOf(root);
       if (shadow) {
         unresolvedShadowHosts.delete(root);
         adoptShadowRoot(shadow);
-        yield* refreshElements(shadow);
+        yield* refreshElements(shadow, skipDescendants);
       } else if (root.localName.includes('-')) {
         unresolvedShadowHosts.add(root);
         scheduleShadowDiscovery();
       }
     }
-    for (let node = root.firstElementChild; node; node = node.nextElementSibling) yield* refreshElements(node);
+    for (let node = root.firstElementChild; node; node = node.nextElementSibling) yield* refreshElements(node, skipDescendants);
   }
 
   function appendRefresh(batch, node) {
@@ -2687,14 +2688,21 @@
   let themeSweepListening = false;
   const sweepRange = () => [scrollY - innerHeight / 2, scrollY + innerHeight * 2];
 
-  function startThemeSweep(root, add) {
-    const [top, bottom] = sweepRange(), rest = [];
-    for (const node of refreshElements(root)) {
+  function sweepInto(root, add, rest) {
+    const [top, bottom] = sweepRange(), y = scrollY, margin = innerHeight, far = new Set();
+    for (const node of refreshElements(root, node => far.has(node))) {
       const rect = node.getBoundingClientRect();
       if (!rect.width && !rect.height) continue;
-      const entry = [rect.top + scrollY, rect.bottom + scrollY, node];
-      if (entry[1] >= top && entry[0] <= bottom) add(node); else rest.push(entry);
+      const entry = [rect.top + y, rect.bottom + y, node];
+      if (entry[1] >= top && entry[0] <= bottom) { add(node); continue; }
+      if (entry[1] < top - margin || entry[0] > bottom + margin) { far.add(node); entry.push(true); }
+      rest.push(entry);
     }
+  }
+
+  function startThemeSweep(root, add) {
+    const rest = [];
+    sweepInto(root, add, rest);
     if (rest.length) themeSweeps.set(root, rest); else themeSweeps.delete(root);
     if (themeSweeps.size && !themeSweepListening) { themeSweepListening = true; document.addEventListener("scroll", sweepTheme, { capture: true, passive: true }); }
   }
@@ -2713,6 +2721,7 @@
       const rest = [];
       for (const entry of entries) {
         if (entry[1] < top || entry[0] > bottom) rest.push(entry);
+        else if (entry[2].isConnected && entry[3]) sweepInto(entry[2], node => appendRefresh(batch, node), rest);
         else if (entry[2].isConnected) appendRefresh(batch, entry[2]);
       }
       if (rest.length) themeSweeps.set(root, rest); else endThemeSweep(root);
@@ -5362,7 +5371,12 @@
     document.addEventListener("loadeddata", onSheetLoad, true);
     document.addEventListener("load", onImageLoad, true);
     for (const type of INTERACTION_EVENTS) document.addEventListener(type, onInteraction, true);
-    process([root], [], true);
+    if (document.body && document.getElementsByTagName("*").length > LARGE_ENABLE_ELEMENTS) {
+      largeScopes.add(root);
+      classSnapshots.set(root, root.getAttribute("class"));
+      themeSwitched.add(root);
+      process([root], [], false);
+    } else process([root], [], true);
     observer.takeRecords();
   }
 
