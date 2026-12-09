@@ -159,6 +159,18 @@
       const pixel = document.getElementById('pixel').contentDocument.documentElement.hasAttribute('data-oled-night-root');
       return ratio(getComputedStyle(d.getElementById('line')).color, page) >= 4.5 && ratio(getComputedStyle(d.getElementById('plans')).color, page) >= 4.5 && !pixel;
     }));
+    await open('nested-theme-attribute.html');
+    check('section switched light by a wrapper attribute never flashes white', await inspect(() => new Promise(done => {
+      const lum = value => {const c=value.match(/[\d.]+/g).slice(0,3).map(x=>{const v=+x/255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4});return c[0]*.2126+c[1]*.7152+c[2]*.0722};
+      const wrap = document.getElementById('wrap'), panel = document.getElementById('panel');
+      let light = false; wrap.removeAttribute('data-demo-dark');
+      const start = performance.now();
+      const tick = () => {
+        for (const node of [wrap, panel]) { const bg = getComputedStyle(node).backgroundColor; if (bg !== 'rgba(0, 0, 0, 0)' && lum(bg) >= .05) light = true; }
+        if (performance.now() - start < 1200) requestAnimationFrame(tick); else done(!light && lum(getComputedStyle(panel).backgroundColor) < .05);
+      };
+      requestAnimationFrame(tick);
+    })));
     await open('indicators.html');
     check('ratings, generic bars, generated progress and vertical data remain visible', await inspect(() => {
       const lum = value => {const c=value.match(/[\d.]+/g).slice(0,3).map(x=>{const v=+x/255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4});return c[0]*.2126+c[1]*.7152+c[2]*.0722};

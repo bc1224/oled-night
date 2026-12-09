@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Section theme switched by a wrapper attribute</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: #fff; color: #222; }
+  #wrap { --panel: #fefdfa; background: #fefdfa; padding: 24px; }
+  #wrap[data-demo-dark] { --panel: transparent; background: #030303; color: #eee; }
+  #panel { background: var(--panel); padding: 48px; transition: background-color 0s linear .3s; }
+</style>
+</head>
+<body>
+<div id="wrap" data-demo-dark>
+  <section id="panel"><h2 id="heading">Safe to use at home</h2><p>Sealed resin and an activated carbon filter.</p></section>
+</div>
+</body>
+</html>
