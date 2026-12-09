@@ -171,6 +171,20 @@
       };
       requestAnimationFrame(tick);
     })));
+    await open('nested-theme-large.html');
+    check('large wrapper switching its theme during a scroll: no white section', await inspect(async () => {
+      const lum = value => {const c=value.match(/[\d.]+/g).slice(0,3).map(x=>{const v=+x/255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4});return c[0]*.2126+c[1]*.7152+c[2]*.0722};
+      const wrap = document.getElementById('wrap'), panel = document.getElementById('panel');
+      const frame = () => new Promise(r => requestAnimationFrame(r)), wait = ms => new Promise(r => setTimeout(r, ms));
+      wrap.setAttribute('data-demo-dark', ''); await wait(400);
+      const top = panel.getBoundingClientRect().top + scrollY;
+      scrollTo(0, top - innerHeight * 1.2); await wait(600);
+      wrap.removeAttribute('data-demo-dark'); await frame(); await frame();
+      scrollTo(0, top);
+      let light = false; const start = performance.now();
+      while (performance.now() - start < 1200) { await frame(); const bg = getComputedStyle(panel).backgroundColor; if (bg !== 'rgba(0, 0, 0, 0)' && lum(bg) >= .05) light = true; }
+      return !light;
+    }));
     await open('indicators.html');
     check('ratings, generic bars, generated progress and vertical data remain visible', await inspect(() => {
       const lum = value => {const c=value.match(/[\d.]+/g).slice(0,3).map(x=>{const v=+x/255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4});return c[0]*.2126+c[1]*.7152+c[2]*.0722};

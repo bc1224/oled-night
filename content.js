@@ -2651,7 +2651,7 @@
           const next = state.cursor.next();
           if (next.done) {
             if (state.again) { state.cursor = refreshElements(root); state.again = false; }
-            else refreshRoots.delete(root);
+            else { refreshRoots.delete(root); endThemeSweep(root); }
             finished = true;
             break;
           }
@@ -2681,6 +2681,47 @@
     };
     refreshIdle = typeof requestIdleCallback === 'function';
     refreshFrame = refreshIdle ? requestIdleCallback(deadline => run(document.timeline?.currentTime, deadline), {timeout:100}) : requestAnimationFrame(run);
+  }
+
+  const themeSwitched = new WeakSet(), themeSweeps = new Map();
+  let themeSweepListening = false;
+  const sweepRange = () => [scrollY - innerHeight / 2, scrollY + innerHeight * 2];
+
+  function startThemeSweep(root, add) {
+    const [top, bottom] = sweepRange(), rest = [];
+    for (const node of refreshElements(root)) {
+      const rect = node.getBoundingClientRect();
+      if (!rect.width && !rect.height) continue;
+      const entry = [rect.top + scrollY, rect.bottom + scrollY, node];
+      if (entry[1] >= top && entry[0] <= bottom) add(node); else rest.push(entry);
+    }
+    if (rest.length) themeSweeps.set(root, rest); else themeSweeps.delete(root);
+    if (themeSweeps.size && !themeSweepListening) { themeSweepListening = true; document.addEventListener("scroll", sweepTheme, { capture: true, passive: true }); }
+  }
+
+  function endThemeSweep(root) {
+    themeSweeps.delete(root);
+    if (!themeSweeps.size && themeSweepListening) { themeSweepListening = false; document.removeEventListener("scroll", sweepTheme, { capture: true }); }
+  }
+
+  function sweepTheme() {
+    if (!observer) return;
+    const [top, bottom] = sweepRange();
+    const batch = []; batch.icons = new Set(); batch.images = new Set();
+    for (const [root, entries] of themeSweeps) {
+      if (!root.isConnected || ![...refreshRoots.keys()].some(owner => owner === root || owner.contains(root))) { endThemeSweep(root); continue; }
+      const rest = [];
+      for (const entry of entries) {
+        if (entry[1] < top || entry[0] > bottom) rest.push(entry);
+        else if (entry[2].isConnected) appendRefresh(batch, entry[2]);
+      }
+      if (rest.length) themeSweeps.set(root, rest); else endThemeSweep(root);
+    }
+    if (!batch.length && !batch.icons.size && !batch.images.size) return;
+    onMutations(observer.takeRecords(), false);
+    processBatch(batch, [], batch, true);
+    observer.takeRecords();
+    recentBackgroundWrites.clear(); recentSharedBackgrounds.clear();
   }
 
   function queueRefresh(root) {
@@ -2731,6 +2772,7 @@
         for (const node of refreshElements(root)) { add(node); if (++count === 32) break; }
         for (const node of root.querySelectorAll('input, select, textarea, [aria-selected="true"], [aria-checked="true"], [aria-pressed="true"]'))
           if (!preservesColor(node)) add(node);
+        if (themeSwitched.has(root)) { themeSwitched.delete(root); startThemeSweep(root, add); }
       }
       process(trees.filter(node => !roots.has(node)), selves, eager);
       if (head.length || head.icons.size || head.images.size) processBatch(head, [], head, true);
@@ -4468,6 +4510,7 @@
         if (target === document.documentElement || target === document.body) polarityDirty = true;
         // Class changes can restyle the whole subtree through descendant selectors.
         if (record.attributeName === "class" && fastBackgroundState(target, backgroundScopes)) continue;
+        if (themeAttributes.has(record.attributeName)) themeSwitched.add(target);
         pendingTrees.add(target);
         // Expanded controls commonly reveal a sibling menu. Its existing
         // descendants can acquire a new surface without their own mutation.
@@ -5139,6 +5182,7 @@
     refreshFrame = null;
     refreshBatchLimit = 32;
     refreshRoots.clear();
+    for (const root of [...themeSweeps.keys()]) endThemeSweep(root);
     parsingSurfaces.clear();
     basePaints.clear();
     unresolvedShadowHosts.clear();
