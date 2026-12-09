@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Large wrapper switches its theme while the page scrolls</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: #fff; color: #222; }
+  #wrap { --panel: #fefdfa; background: #fefdfa; }
+  #wrap[data-demo-dark] { --panel: transparent; background: #030303; color: #eee; }
+  .block { padding: 24px; min-height: 60vh; background: var(--panel); }
+  .block.is-offscreen, .block.is-offscreen * { transition: none; }
+  .row { padding: 2px 12px; }
+  #panel { transition: background-color 0s linear .8s; }
+</style>
+</head>
+<body>
+<main id="wrap"></main>
+<script>
+  const wrap = document.getElementById('wrap');
+  for (let b = 0; b < 12; b++) {
+    const block = document.createElement('section');
+    block.className = 'block';
+    if (b === 9) block.id = 'panel';
+    block.innerHTML = '<h2' + (b === 9 ? ' id="heading"' : '') + '>Section ' + b + '</h2>';
+    for (let i = 0; i < 400; i++) { const row = document.createElement('div'); row.className = 'row'; row.innerHTML = '<span>Feature ' + b + '.' + i + '</span>'; block.append(row); }
+    wrap.append(block);
+  }
+  const sight = new IntersectionObserver(entries => { for (const entry of entries) entry.target.classList.toggle('is-offscreen', !entry.isIntersecting); }, { rootMargin: '100% 0px' });
+  for (const block of wrap.children) sight.observe(block);
+  (function busy() { const start = performance.now(); while (performance.now() - start < 18); requestAnimationFrame(busy); })();
+</script>
+</body>
+</html>

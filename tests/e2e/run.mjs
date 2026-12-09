@@ -124,6 +124,16 @@ try {
   await resetSettings();
 
   const page = await openTab();
+  const themeContrast = (a,b) => (Math.max(lum(a),lum(b))+.05)/(Math.min(lum(a),lum(b))+.05);
+  const themeChecks = async () => {
+    await page.go(site("127.0.0.1", "nested-theme-attribute.html"), 1200);
+    const nestedTheme = await page.eval("new Promise(done => { const wrap = document.getElementById('wrap'), panel = document.getElementById('panel'), seen = new Set(); wrap.removeAttribute('data-demo-dark'); const start = performance.now(); const tick = () => { seen.add(getComputedStyle(wrap).backgroundColor + ' / ' + getComputedStyle(panel).backgroundColor); if (performance.now() - start < 1200) requestAnimationFrame(tick); else done({ seen: [...seen], heading: getComputedStyle(document.getElementById('heading')).color, panel: getComputedStyle(panel).backgroundColor }); }; requestAnimationFrame(tick); })");
+    check("section switched light by a wrapper attribute never flashes white",nestedTheme.seen.every(pair => pair.split(' / ').every(c => c === 'rgba(0, 0, 0, 0)' || lum(c) < .05)) && themeContrast(nestedTheme.heading, nestedTheme.panel === 'rgba(0, 0, 0, 0)' ? 'rgb(0, 0, 0)' : nestedTheme.panel) >= 4.5, JSON.stringify(nestedTheme));
+    await page.go(site("127.0.0.1", "nested-theme-large.html"), 1500);
+    const largeTheme = await page.eval("(async () => { const wrap = document.getElementById('wrap'), panel = document.getElementById('panel'), seen = new Set(); const frame = () => new Promise(r => requestAnimationFrame(r)); const wait = ms => new Promise(r => setTimeout(r, ms)); wrap.setAttribute('data-demo-dark', ''); await wait(400); const top = panel.getBoundingClientRect().top + scrollY; scrollTo(0, top - innerHeight * 1.2); await wait(600); wrap.removeAttribute('data-demo-dark'); await frame(); await frame(); scrollTo(0, top); const start = performance.now(); while (performance.now() - start < 1200) { await frame(); seen.add(getComputedStyle(panel).backgroundColor); } return { seen: [...seen] }; })()");
+    check("large wrapper switching its theme during a scroll: no white section", largeTheme.seen.length > 0 && largeTheme.seen.every(c => c === 'rgba(0, 0, 0, 0)' || lum(c) < .05), JSON.stringify(largeTheme));
+  };
+  if (process.env.OLED_TEST_SCOPE === "theme") { await themeChecks(); break suite; }
   for(const mode of ['auto','recolor']){
     await setSettings({extensionEnabled:true,globalEnabled:true,siteRules:{'127.0.0.1':mode}});
     await page.go(site('127.0.0.1','google-sheets-colors.html'));
@@ -752,6 +762,8 @@ try {
   check("light-only see-through frame: plain text and labels are readable", formFrame.transparent && contrast(formFrame.plain, formFrame.page) >= 4.5 && contrast(formFrame.label, formFrame.page) >= 4.5, JSON.stringify(formFrame));
   check("light-only see-through frame: fields, selects and checkboxes stay dark", lum(formFrame.field) < .1 && contrast(formFrame.fieldInk, formFrame.field) >= 4.5 && lum(formFrame.pick) < .1 && contrast(formFrame.pickInk, formFrame.pick) >= 4.5 && formFrame.boxScheme === "dark" && formFrame.fieldScheme === "dark", JSON.stringify(formFrame));
   check("a wide frame under 16px tall is still left alone", !formFrame.strip, JSON.stringify(formFrame));
+
+  await themeChecks();
 
   // A white card over a pale page must remain distinguishable after both are
   // darkened. Keep authored outlines and gradient depth, and let a transparent

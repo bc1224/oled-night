@@ -96,6 +96,35 @@
   // attribute filter cannot list them all, so the two roots get their own.
   let themeObserver = null;
   const THEME_ATTRIBUTE = /theme|dark|light|scheme|mode|appearance/i;
+  const NESTED_THEME_ATTRIBUTE = /(?:^|[-_])(?:theme|dark|light|scheme|mode|appearance)(?=$|[-_])|(?:dark|light)mode|colou?rscheme/i;
+  const themeAttributes = new Set(), themeSheetsRead = new WeakMap();
+  const stateAttribute = name => STATE_ATTRIBUTES.includes(name) || themeAttributes.has(name);
+  const observeOptions = () => themeAttributes.size ? { ...OBSERVE, attributeFilter: [...OBSERVE.attributeFilter, ...themeAttributes] } : OBSERVE;
+  function learnThemeAttributes(sheets) {
+    let budget = 20000, added = false;
+    const inspect = rules => {
+      for (const rule of rules) {
+        if (--budget < 0 || themeAttributes.size >= 32) return;
+        const selector = rule.selectorText;
+        if (selector?.includes("[")) for (const [, name] of selector.matchAll(/\[\s*([\w-]+)/g)) {
+          const key = name.toLowerCase();
+          if (themeAttributes.has(key) || key.startsWith(MARK) || OBSERVE.attributeFilter.includes(key) || !NESTED_THEME_ATTRIBUTE.test(key)) continue;
+          themeAttributes.add(key); added = true;
+        }
+        if (rule.cssRules) inspect(rule.cssRules);
+      }
+    };
+    for (const sheet of sheets) {
+      if (!sheet || sheet.ownerNode?.id?.startsWith("oled-night-")) continue;
+      try {
+        if (themeSheetsRead.get(sheet) === sheet.cssRules.length) continue;
+        themeSheetsRead.set(sheet, sheet.cssRules.length);
+        inspect(sheet.cssRules);
+      } catch {}
+    }
+    if (added && observer) for (const root of [document.documentElement, ...shadowRoots]) observer.observe(root, observeOptions());
+    return added;
+  }
   let stopYouTubeTheme = null;
   let stopNativeChat = null;
   let stopInvertAssist = null;
@@ -503,7 +532,7 @@
   function adoptShadowRoot(root) {
     if (!shadowRoots.has(root)) {
       shadowRoots.add(root);
-      observer?.observe(root, OBSERVE);
+      observer?.observe(root, observeOptions());
       // Record the sheets already inside, so removing one later rechecks this
       // host instead of looking like a sheet no decision ever saw.
       for (const node of root.querySelectorAll('style, link[rel~="stylesheet"]'))
@@ -2622,7 +2651,7 @@
           const next = state.cursor.next();
           if (next.done) {
             if (state.again) { state.cursor = refreshElements(root); state.again = false; }
-            else refreshRoots.delete(root);
+            else { refreshRoots.delete(root); endThemeSweep(root); }
             finished = true;
             break;
           }
@@ -2652,6 +2681,47 @@
     };
     refreshIdle = typeof requestIdleCallback === 'function';
     refreshFrame = refreshIdle ? requestIdleCallback(deadline => run(document.timeline?.currentTime, deadline), {timeout:100}) : requestAnimationFrame(run);
+  }
+
+  const themeSwitched = new WeakSet(), themeSweeps = new Map();
+  let themeSweepListening = false;
+  const sweepRange = () => [scrollY - innerHeight / 2, scrollY + innerHeight * 2];
+
+  function startThemeSweep(root, add) {
+    const [top, bottom] = sweepRange(), rest = [];
+    for (const node of refreshElements(root)) {
+      const rect = node.getBoundingClientRect();
+      if (!rect.width && !rect.height) continue;
+      const entry = [rect.top + scrollY, rect.bottom + scrollY, node];
+      if (entry[1] >= top && entry[0] <= bottom) add(node); else rest.push(entry);
+    }
+    if (rest.length) themeSweeps.set(root, rest); else themeSweeps.delete(root);
+    if (themeSweeps.size && !themeSweepListening) { themeSweepListening = true; document.addEventListener("scroll", sweepTheme, { capture: true, passive: true }); }
+  }
+
+  function endThemeSweep(root) {
+    themeSweeps.delete(root);
+    if (!themeSweeps.size && themeSweepListening) { themeSweepListening = false; document.removeEventListener("scroll", sweepTheme, { capture: true }); }
+  }
+
+  function sweepTheme() {
+    if (!observer) return;
+    const [top, bottom] = sweepRange();
+    const batch = []; batch.icons = new Set(); batch.images = new Set();
+    for (const [root, entries] of themeSweeps) {
+      if (!root.isConnected || ![...refreshRoots.keys()].some(owner => owner === root || owner.contains(root))) { endThemeSweep(root); continue; }
+      const rest = [];
+      for (const entry of entries) {
+        if (entry[1] < top || entry[0] > bottom) rest.push(entry);
+        else if (entry[2].isConnected) appendRefresh(batch, entry[2]);
+      }
+      if (rest.length) themeSweeps.set(root, rest); else endThemeSweep(root);
+    }
+    if (!batch.length && !batch.icons.size && !batch.images.size) return;
+    onMutations(observer.takeRecords(), false);
+    processBatch(batch, [], batch, true);
+    observer.takeRecords();
+    recentBackgroundWrites.clear(); recentSharedBackgrounds.clear();
   }
 
   function queueRefresh(root) {
@@ -2702,6 +2772,7 @@
         for (const node of refreshElements(root)) { add(node); if (++count === 32) break; }
         for (const node of root.querySelectorAll('input, select, textarea, [aria-selected="true"], [aria-checked="true"], [aria-pressed="true"]'))
           if (!preservesColor(node)) add(node);
+        if (themeSwitched.has(root)) { themeSwitched.delete(root); startThemeSweep(root, add); }
       }
       process(trees.filter(node => !roots.has(node)), selves, eager);
       if (head.length || head.icons.size || head.images.size) processBatch(head, [], head, true);
@@ -2757,7 +2828,7 @@
           (property === "display" && rule.style.display === "contents"))))) return true;
         if (feature === "generated") {
           if (/:before\b|:after\b/i.test(rule.selectorText || "")) return true;
-        } else if (rule.style?.getPropertyValue("transition-duration") || rule.style?.getPropertyValue("transition")) {
+        } else if (rule.style?.getPropertyValue("transition-duration") || rule.style?.getPropertyValue("transition-delay") || rule.style?.getPropertyValue("transition")) {
           // An unrelated menu animation must not force a pre-measurement
           // computed-style pass on every streamed mail row. This remains a
           // per-batch CSSOM inspection; uncertain scopes stay conservative.
@@ -3117,6 +3188,10 @@
       if (!computed) { computed = getComputedStyle(node); styles.set(node, computed); }
       return computed;
     };
+    const timedTransition = style => {
+      const durations = style.transitionDuration.split(","), delays = style.transitionDelay.split(",");
+      return durations.some((duration, index) => Math.max(0, parseFloat(duration) || 0) + (parseFloat(delays[index % delays.length]) || 0) > 0);
+    };
     const mayTransition = node => {
       // A complete authored scope with no transition declarations needs no
       // pre-measurement computed-style pass. Reinspect each batch for CSSOM
@@ -3133,7 +3208,7 @@
           try { if (!node.matches(rules)) return false; } catch {} // Unknown selectors retain the native read.
         }
       }
-      return computedStyle(node).transitionDuration.split(",").some(duration => parseFloat(duration) > 0);
+      return timedTransition(computedStyle(node));
     };
     const needsCalm = list.icons.size > 0 || [...paintList, ...list.images].some(node =>
       PSEUDO_KEYS.test(node.getAttribute(MARK) || "") || mayTransition(node));
@@ -3148,7 +3223,7 @@
     const motion = [];
     if (needsCalm) for (const node of new Set([...paintList, ...list.images])) {
       const style = computedStyle(node);
-      if (!style.transitionDuration.split(",").some(duration => parseFloat(duration) > 0)) {
+      if (!timedTransition(style)) {
         if (!PSEUDO_KEYS.test(node.getAttribute(MARK) || '')) calmSelf.delete(node);
         continue;
       }
@@ -3157,7 +3232,7 @@
       const easing = split(style.transitionTimingFunction), delays = split(style.transitionDelay);
       const retained = []; let colorTransition = false;
       properties.forEach((property, index) => {
-        if (parseFloat(durations[index % durations.length]) <= 0) return;
+        if (Math.max(0, parseFloat(durations[index % durations.length]) || 0) + (parseFloat(delays[index % delays.length]) || 0) <= 0) return;
         if (COLOR_TRANSITION.test(property)) colorTransition = true;
         const props = property === "all" ? ["opacity", "transform", "translate", "rotate", "scale", "height", "width", "max-height", "max-width", "min-height", "min-width", "top", "right", "bottom", "left", "grid-template-rows", "grid-template-columns", "clip-path"] : [property];
         for (const prop of props) if (prop !== "none" && !COLOR_TRANSITION.test(prop)) retained.push(`${prop} ${durations[index % durations.length]} ${easing[index % easing.length]} ${delays[index % delays.length]}`);
@@ -4240,6 +4315,7 @@
   }
 
   function queuePageSheet(node, loaded = false, nativeLoad = false) {
+    if (node.isConnected && node.getRootNode() === document) learnThemeAttributes([node.sheet]);
     const before = sheetSnapshots.get(node), scope = node.isConnected ? node.getRootNode() : before?.scope;
     // Every decision runs in its own task after mutation delivery, and enable()
     // and adoptShadowRoot() record the sheets already present. A sheet first
@@ -4353,7 +4429,7 @@
     // both the trigger and its menu; changes to other attributes stay visible.
     const stateChanges = new Map();
     records = records.filter(record => {
-      if (record.type !== 'attributes' || (record.attributeName !== 'class' && !STATE_ATTRIBUTES.includes(record.attributeName))) return true;
+      if (record.type !== 'attributes' || (record.attributeName !== 'class' && !stateAttribute(record.attributeName))) return true;
       let names = stateChanges.get(record.target);
       if (!names) stateChanges.set(record.target, names = new Set());
       if (names.has(record.attributeName)) return false;
@@ -4392,7 +4468,7 @@
       if (scope instanceof ShadowRoot && shadowRoots.has(scope)) changedRoots.add(scope);
       // Class/state records were already deduplicated above. Avoid allocating
       // another per-row set for every animated background transition.
-      if (record.type === "attributes" && record.attributeName !== 'class' && !STATE_ATTRIBUTES.includes(record.attributeName)) {
+      if (record.type === "attributes" && record.attributeName !== 'class' && !stateAttribute(record.attributeName)) {
         let names = seenAttributes.get(target);
         if (!names) seenAttributes.set(target, names = new Set());
         if (names.has(record.attributeName)) continue;
@@ -4419,7 +4495,7 @@
         pendingSelf.add(target.parentElement);
       } else if (record.attributeName === SHARED_BG) {
         pendingTrees.add(target);
-      } else if (record.attributeName === "class" || STATE_ATTRIBUTES.includes(record.attributeName)) {
+      } else if (record.attributeName === "class" || stateAttribute(record.attributeName)) {
         if (record.attributeName === 'class') {
           const roots = classPaintRoots(target, backgroundScopes);
           classSnapshots.set(target, target.getAttribute('class'));
@@ -4434,6 +4510,7 @@
         if (target === document.documentElement || target === document.body) polarityDirty = true;
         // Class changes can restyle the whole subtree through descendant selectors.
         if (record.attributeName === "class" && fastBackgroundState(target, backgroundScopes)) continue;
+        if (themeAttributes.has(record.attributeName)) themeSwitched.add(target);
         pendingTrees.add(target);
         // Expanded controls commonly reveal a sibling menu. Its existing
         // descendants can acquire a new surface without their own mutation.
@@ -5105,6 +5182,7 @@
     refreshFrame = null;
     refreshBatchLimit = 32;
     refreshRoots.clear();
+    for (const root of [...themeSweeps.keys()]) endThemeSweep(root);
     parsingSurfaces.clear();
     basePaints.clear();
     unresolvedShadowHosts.clear();
@@ -5274,7 +5352,8 @@
       sheetSnapshots.set(node,{selectors:pageSheetSelectors(node),fingerprint:pageSheetFingerprint(node),opaque:opaqueSheetState(node),scope:document});
       if (!measuredElements && node.localName === 'link' && !node.sheet) unavailableSheets.set(node, {elements: new Set(), applied: false});
     }
-    observer.observe(root, OBSERVE);
+    learnThemeAttributes([...document.styleSheets]);
+    observer.observe(root, observeOptions());
     watchRootTheme();
     lockDarkReader(modeFor() !== "native");
     document.addEventListener("visibilitychange", scheduleShadowDiscovery);
