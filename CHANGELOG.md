@@ -1,5 +1,10 @@
 # Changelog
 
+## Chrome theme 1.0.4
+
+- The toolbar and address bar are true black again, matching the tab strip.
+- Inactive tabs are dark gray with brighter titles, so tabs are easy to tell apart and read in both horizontal and vertical tabs.
+
 ## 0.6.107
 
 - "Deepen blacks only" leaves light pages alone. It is meant for sites that are already dark.

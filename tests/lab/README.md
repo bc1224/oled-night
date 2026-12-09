@@ -98,7 +98,7 @@ Nested CSS and content beneath custom/slot/part boundaries retain native measure
 
 Document-only selection and inherited-ink proofs also reject ordinary closed hosts. This checks root presence without inspecting or styling an unknown root, and caches that boolean only within a delivery. If that check is unavailable, the proof fails closed. Later explicit dark ink on a streamed leaf is checked separately. The closed-slot cases include ordinary hosts, custom hosts and selection ink.
 
-The companion theme remains 1.0.3. Extension changes require the full release gates and separate store submission receipts.
+The companion theme is 1.0.4. Extension changes require the full release gates and separate store submission receipts.
 
 The complete Chrome and Firefox labs run in separate CI jobs with the same commands, workloads, reviewed baselines and 20-minute limits. They begin after the primary suite, keeping the primary performance benchmark separate from the full browser workloads. The primary suite still runs all other existing checks. An evidence job requires both full labs and the primary suite, downloads their exact-run receipts, and verifies matching SHA, version and runtime before publishing the combined passing report. Deployment and the extension release gate require this aggregation. This avoids exhausting a single job's limit immediately before evidence upload; it does not bypass a failing test or an incomplete browser run.
 
