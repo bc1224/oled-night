@@ -3631,7 +3631,7 @@
       const state = statePaint(node, rules);
       if (state) {
         analyzed.add(node);
-        if (rest) continue;
+        if (rest && !state.has) continue;
         if (state.self || state.tree) queueInteraction(node, state.tree, currentPaint);
         for (const target of state.targets) queueInteraction(target, true, currentPaint);
         continue;
@@ -3799,39 +3799,87 @@
     const id = flat.match(/#([\w-]+)/), cls = flat.match(/\.([\w-]+)/), tag = flat.match(/^([a-zA-Z][\w-]*)/);
     return id ? `#${id[1]}` : cls ? `.${cls[1]}` : tag ? tag[1].toLowerCase() : '*';
   }
-  function compileStateRules(rules, entries) {
+  function closingParen(text, open) {
+    for (let depth = 0, i = open; i < text.length; i++) {
+      if (text[i] === '\\') { i++; continue; }
+      if (text[i] === '(') depth++;
+      else if (text[i] === ')' && !--depth) return i;
+    }
+    throw Error('Unbalanced state selector');
+  }
+  function nestedSelectors(selectorText, parents) {
+    const parts = selectorText.split(/,(?![^()]*\))/).map(part => part.trim()).filter(Boolean);
+    if (!parents) return parts;
+    const selectors = [];
+    for (const part of parts) for (const parent of parents) {
+      if (!part.includes('&')) selectors.push(`${parent} ${part}`);
+      else if (part.startsWith('&') && part.indexOf('&', 1) < 0) selectors.push(parent + part.slice(1));
+      else selectors.push(part.replaceAll('&', `:is(${parent})`));
+    }
+    if (selectors.length > 64) throw Error('Broad nested state rules');
+    return selectors;
+  }
+  const STATE_ANCESTOR = {hover: ':hover', active: ':active', focus: ':focus-within', 'focus-visible': ':focus-within', 'focus-within': ':focus-within'};
+  function hasStateVariants(selector) {
+    let variants = [{selector, has: false, sibling: false}];
+    for (let guard = 0; guard < 8; guard++) {
+      const next = [];
+      let changed = false;
+      for (const variant of variants) {
+        const text = variant.selector;
+        let at = -1;
+        for (let from = 0; (from = text.indexOf(':has(', from)) >= 0; from++) {
+          if (STATE_PSEUDO.test(text.slice(from + 5, closingParen(text, from + 4)))) { at = from; break; }
+        }
+        if (at < 0) { next.push(variant); continue; }
+        changed = true;
+        const end = closingParen(text, at + 4), argument = text.slice(at + 5, end);
+        const sibling = argument.split(/,(?![^()]*\))/).some(part => /^\s*[+~]/.test(part));
+        const states = new Set([...argument.matchAll(/(?<!\\):(hover|focus(?:-visible|-within)?|active)\b/g)].map(match => STATE_ANCESTOR[match[1]]));
+        for (const state of states) next.push({selector: text.slice(0, at) + state + text.slice(end + 1), has: true, sibling: variant.sibling || sibling});
+      }
+      variants = next;
+      if (!changed) return variants;
+      if (variants.length > 16) throw Error('Broad state selector');
+    }
+    throw Error('Deep state selector');
+  }
+  function compileStateRules(rules, entries, parents = null) {
     for (const rule of rules) {
       if (rule.type === 3) throw Error('Unknown imported state rules');
-      if (rule.selectorText && rule.cssRules?.length) throw Error('Nested state rules');
-      if (rule.selectorText && STATE_PSEUDO.test(rule.selectorText)) {
+      const selectors = rule.selectorText != null ? nestedSelectors(rule.selectorText, parents) :
+        parents && rule.style ? parents : null;
+      if (selectors && selectors.some(selector => STATE_PSEUDO.test(selector))) {
         const style = rule.style, names = style ? [...style] : [];
         const paint = !style || /\b(?:inherit|all)\b/.test(style.cssText) ||
           names.some(name => name.startsWith('--') || (!name.startsWith('text-decoration') && STATE_PAINT.test(name)));
         const ink = !style || /\b(?:inherit|all)\b/.test(style.cssText) ||
-          // Inherited ink, or a backdrop that descendants' ink is read against.
           names.some(name => name.startsWith('--') || STATE_INK.test(name) || /^(?:background|filter|backdrop-filter|opacity|mix-blend-mode)/.test(name));
-        for (const selector of rule.selectorText.split(/,(?![^()]*\))/)) {
-          if (!STATE_PSEUDO.test(selector)) continue;
-          if (/:has\(|::part|::slotted|&/.test(selector)) throw Error('Unknown state subject');
-          const {compounds, combinators} = splitCompounds(selector);
-          for (let i = 0; i < compounds.length; i++) {
-            if (!STATE_PSEUDO.test(compounds[i])) continue;
-            const prefix = compounds.slice(0, i + 1).map((part, index) => {
-              const bare = part.replace(/(?<!\\):not\(:(?:hover|focus(?:-visible|-within)?|active)\)/g, '')
-                .replace(/(?<!\\):(?:hover|focus(?:-visible|-within)?|active)\b/g, '').replace(/(?<!\\)::?(?:before|after|marker|placeholder)\b/g, '');
-              return `${index ? combinators[index] : ''} ${bare || '*'}`;
-            }).join('').trim();
-            const key = stateKey(compounds[i]);
-            if (i === compounds.length - 1) { if (paint) entries.push({prefix, key, ink}); continue; }
-            if (/[+~]/.test(combinators[i + 1])) { entries.push({prefix, key, sibling: true}); continue; }
-            const tail = compounds.slice(i + 1).map((part, index) => `${combinators[i + 1 + index]} ${part}`).join('')
-              .replace(/(?<!\\)::?(?:before|after|marker|placeholder)\b/g, '').trim();
-            if (/[+~]/.test(tail)) { entries.push({prefix, key, sibling: true}); continue; }
-            if (paint) entries.push({prefix, key, tail});
+        for (const written of selectors) {
+          if (!STATE_PSEUDO.test(written)) continue;
+          if (/::part|::slotted|:scope\b|&/.test(written)) throw Error('Unknown state subject');
+          for (const {selector, has, sibling: hasSibling} of hasStateVariants(written)) {
+            const {compounds, combinators} = splitCompounds(selector);
+            for (let i = 0; i < compounds.length; i++) {
+              if (!STATE_PSEUDO.test(compounds[i])) continue;
+              const prefix = compounds.slice(0, i + 1).map((part, index) => {
+                const bare = part.replace(/(?<!\\):not\(:(?:hover|focus(?:-visible|-within)?|active)\)/g, '')
+                  .replace(/(?<!\\):(?:hover|focus(?:-visible|-within)?|active)\b/g, '').replace(/(?<!\\)::?(?:before|after|marker|placeholder)\b/g, '');
+                return `${index ? combinators[index] : ''} ${bare || '*'}`;
+              }).join('').trim();
+              const key = stateKey(compounds[i]);
+              if (hasSibling) { entries.push({prefix, key, sibling: true}); continue; }
+              if (i === compounds.length - 1) { if (paint) entries.push({prefix, key, ink, has}); continue; }
+              if (/[+~]/.test(combinators[i + 1])) { entries.push({prefix, key, sibling: true}); continue; }
+              const tail = compounds.slice(i + 1).map((part, index) => `${combinators[i + 1 + index]} ${part}`).join('')
+                .replace(/(?<!\\)::?(?:before|after|marker|placeholder)\b/g, '').trim();
+              if (/[+~]/.test(tail)) { entries.push({prefix, key, sibling: true}); continue; }
+              if (paint) entries.push({prefix, key, tail, has});
+            }
           }
         }
       }
-      if (rule.cssRules) compileStateRules(rule.cssRules, entries);
+      if (rule.cssRules) compileStateRules(rule.cssRules, entries, rule.selectorText != null ? selectors : parents);
     }
   }
   let stateRuleSet = null;
@@ -3842,7 +3890,7 @@
     for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) {
       if (sheet === shadowSheet || sheet.ownerNode?.id?.startsWith('oled-night-')) continue;
       let rules = null;
-      try { rules = sheet.cssRules; } catch {}
+      try { rules = sheet.cssRules; } catch { rules = fetchedSheetRules(sheet); }
       sheets.push([sheet, rules, rules?.length]);
     }
     if (stateRuleSet && stateRuleSet.sheets.length === sheets.length &&
@@ -3878,7 +3926,7 @@
     if (!entries || node.getRootNode() !== document || node.shadowRoot || node.localName.includes('-') ||
         /^(?:button|input|textarea|select|option|summary|details)$/.test(node.localName) ||
         node.isContentEditable || hasDescendantShadow(node)) return null;
-    const found = {self: false, tree: false, targets: new Set()};
+    const found = {self: false, tree: false, has: false, targets: new Set()};
     const keys = ['*', node.localName.toLowerCase()];
     if (node.id) keys.push(`#${node.id}`);
     for (const name of node.classList) keys.push(`.${name}`);
@@ -3889,6 +3937,7 @@
       for (const entry of candidates) {
         if (!node.matches(entry.prefix)) continue;
         if (entry.sibling) return null;
+        if (entry.has) found.has = true;
         if (entry.tail) {
           for (const target of node.querySelectorAll(`:scope ${entry.tail}`)) {
             found.targets.add(target);
