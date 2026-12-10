@@ -2,6 +2,8 @@
 
 Canonical project context and release evidence live in `C:\Projects\Project Memory\10 Projects\external-unmatched-sessions\PROJECT.md` and `CHANGELOG.md` (OLED Night entries). Load a scoped Project Memory brief before substantive work.
 
+Rendering and design bugs: fix the shared rule for every site, never a site-specific patch. Follow `.claude/skills/oled-night-foundational-fixes/SKILL.md` and prove fixes with `.claude/skills/oled-night-design-audit/SKILL.md`.
+
 ## Standing release instruction (user authorized September 22, 2026)
 
 After an update, complete the applicable release workflow: validate, commit and push to `bc1224/oled-night`, publish matching GitHub release assets, and upload **and submit** changed extension packages to Chrome Web Store and Mozilla Add-ons. Submit changed Chrome theme packages to Chrome Web Store too. Do not stop at a store draft. This is standing authorization; do not ask for the same release permission again unless the user limits the current task (for example, read-only or do not publish).

@@ -1,0 +1,24 @@
+<!doctype html><meta charset="utf-8"><title>Sign in with a code</title>
+<style>
+body{font:15px system-ui;margin:0;background:#f0f2f5;color:#1c1e21}
+.veil{position:fixed;inset:0;background:rgba(255,255,255,.8);display:grid;place-items:center}
+.card{background:#fff;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.2);padding:24px;width:620px}
+.codes{display:flex;gap:24px;align-items:flex-start}
+figure{margin:0;text-align:center}
+figcaption{font-size:13px;color:#65676b;margin-top:6px}
+</style>
+<div class="veil"><div class="card">
+<h2>Scan to sign in</h2>
+<div class="codes">
+<figure><svg id="vector" width="164" height="164" viewBox="0 0 41 41" shape-rendering="crispEdges"></svg><figcaption>Vector code</figcaption></figure>
+<figure><img id="picture" width="164" height="164" alt="Sign-in code"><figcaption>Image code</figcaption></figure>
+<figure><canvas id="drawn" width="164" height="164"></canvas><figcaption>Drawn code</figcaption></figure>
+</div></div></div>
+<script>
+let seed=7;const bit=()=>(seed=(seed*1103515245+12345)%2147483648)%3===0;
+const cells=[];for(let y=0;y<41;y++)for(let x=0;x<41;x++){const finder=[[0,0],[34,0],[0,34]].some(([a,b])=>x>=a&&x<a+7&&y>=b&&y<b+7&&(x===a||x===a+6||y===b||y===b+6||(x>=a+2&&x<=a+4&&y>=b+2&&y<=b+4)));const inFinder=[[0,0],[34,0],[0,34]].some(([a,b])=>x>=a-1&&x<a+8&&y>=b-1&&y<b+8);if(finder||(!inFinder&&bit()))cells.push([x,y])}
+const path=cells.map(([x,y])=>`M${x} ${y}h1v1h-1z`).join('');
+document.getElementById('vector').innerHTML=`<path d="${path}" fill="#000"/>`;
+document.getElementById('picture').src='data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 41 41" shape-rendering="crispEdges"><path d="${path}" fill="#000"/></svg>`);
+const g=document.getElementById('drawn').getContext('2d');g.fillStyle='#000';for(const [x,y] of cells)g.fillRect(x*4,y*4,4,4);
+</script>

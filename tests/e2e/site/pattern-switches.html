@@ -1,0 +1,22 @@
+<!doctype html><meta charset="utf-8"><title>Notification switches</title>
+<style>
+body{font:15px system-ui;margin:40px;background:#fff;color:#222}
+.row{display:flex;align-items:center;gap:16px;margin:14px 0}
+.a{appearance:none;width:44px;height:24px;border-radius:12px;background:#d7d7d7;position:relative;margin:0;cursor:pointer}
+.a::after{content:"";position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .1s}
+.a:checked{background:#1b7a5a}.a:checked::after{left:22px}
+.b{width:46px;height:26px;border-radius:13px;background:#e6e6e6;border:0;position:relative;padding:0}
+.b span{position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.3)}
+.b[aria-checked=true]{background:#1b7a5a}.b[aria-checked=true] span{left:23px}
+.c-track{display:inline-block;width:40px;height:22px;border-radius:11px;background:#cfcfcf;position:relative}
+.c-track i{position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff}
+input:checked+.c-track{background:#2563eb}input:checked+.c-track i{left:20px}
+.c-input{position:absolute;opacity:0;width:1px;height:1px}
+</style>
+<h1>Notifications</h1>
+<div class="row"><input class="a" type="checkbox" role="switch" checked aria-label="Email on"><span>Email messages</span></div>
+<div class="row"><input class="a" type="checkbox" role="switch" aria-label="Email off"><span>Email reminders</span></div>
+<div class="row"><button class="b" role="switch" aria-checked="true" aria-label="Push on"><span></span></button><span>Push messages</span></div>
+<div class="row"><button class="b" role="switch" aria-checked="false" aria-label="Push off"><span></span></button><span>Push reminders</span></div>
+<label class="row"><input class="c-input" type="checkbox" checked><span class="c-track toggle"><i></i></span><span>Text messages</span></label>
+<label class="row"><input class="c-input" type="checkbox"><span class="c-track toggle"><i></i></span><span>Text reminders</span></label>

@@ -1,0 +1,20 @@
+<!doctype html><meta charset="utf-8"><title>Chart tooltip</title>
+<style>body{font:14px system-ui;margin:40px;background:#fff;color:#222}</style>
+<h1>Weekly totals</h1>
+<svg id="chart" width="600" height="260" viewBox="0 0 600 260">
+  <g id="grid"></g>
+  <polyline points="40,200 140,150 240,170 340,90 440,120 540,60" fill="none" stroke="#2f7d5b" stroke-width="3"/>
+  <g id="tip" style="display:none">
+    <path d="M0,0 h150 a6,6 0 0 1 6,6 v52 a6,6 0 0 1 -6,6 h-150 a6,6 0 0 1 -6,-6 v-52 a6,6 0 0 1 6,-6z" fill="#ffffff" stroke="#d6d6d6"/>
+    <text x="10" y="24" fill="#424344" font-size="14">Week of Mar 3</text>
+    <text x="10" y="46" fill="#262729" font-size="16" font-weight="700">12 requests</text>
+  </g>
+</svg>
+<script>
+const grid=document.getElementById('grid');
+for(let i=0;i<14;i++){const l=document.createElementNS('http://www.w3.org/2000/svg','line');l.setAttribute('x1',40+i*40);l.setAttribute('x2',40+i*40);l.setAttribute('y1',20);l.setAttribute('y2',220);l.setAttribute('stroke','#eeeeee');grid.append(l)}
+for(let i=0;i<20;i++){const c=document.createElementNS('http://www.w3.org/2000/svg','circle');c.setAttribute('cx',40+i*26);c.setAttribute('cy',230);c.setAttribute('r',2);c.setAttribute('fill','#bbbbbb');grid.append(c)}
+const chart=document.getElementById('chart'),tip=document.getElementById('tip');
+chart.addEventListener('mousemove',e=>{const r=chart.getBoundingClientRect();tip.style.display='';tip.setAttribute('transform',`translate(${Math.min(420,e.clientX-r.left)},${Math.max(10,e.clientY-r.top-80)})`)});
+chart.addEventListener('mouseleave',()=>tip.style.display='none');
+</script>

@@ -1,0 +1,113 @@
+import {PNG} from 'pngjs';
+
+export const parse=value=>{const n=String(value||'').match(/[\d.]+/g)?.map(Number)||[];if(n.length<3)return null;return{r:n[0],g:n[1],b:n[2],a:n.length>3?n[3]:1}};
+const linear=v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4};
+export const luminance=c=>.2126*linear(c.r)+.7152*linear(c.g)+.0722*linear(c.b);
+export const chroma=c=>(Math.max(c.r,c.g,c.b)-Math.min(c.r,c.g,c.b))/255;
+export const contrast=(a,b)=>{const x=luminance(a),y=luminance(b);return(Math.max(x,y)+.05)/(Math.min(x,y)+.05)};
+export const over=(top,base)=>({r:top.r*top.a+base.r*(1-top.a),g:top.g*top.a+base.g*(1-top.a),b:top.b*top.a+base.b*(1-top.a),a:1});
+export function hue(c){const r=c.r/255,g=c.g/255,b=c.b/255,max=Math.max(r,g,b),d=max-Math.min(r,g,b);if(!d)return null;const h=max===r?((g-b)/d)%6:max===g?(b-r)/d+2:(r-g)/d+4;return(h*60+360)%360}
+const hueGap=(a,b)=>{const d=Math.abs(a-b)%360;return d>180?360-d:d};
+
+export function nativeTier(ink,backdrop){
+  const seen=over(ink,backdrop),x=luminance(seen),y=luminance(backdrop),ratio=contrast(seen,backdrop);
+  if(x>y&&(ratio>=3||(x>.8&&chroma(backdrop)>.12)))return 1;
+  return ratio>=9?1:ratio>=4.5?.82:.66;
+}
+export const themedTier=ratio=>ratio>=13?1:ratio>=9?.82:.66;
+const largeText=item=>item.size>=24||(item.size>=18.6&&item.weight>=700);
+
+export function textFindings(on,off,painted){
+  const out=[];
+  if(!on.ink||!off.ink||!on.backdrop||!off.backdrop||on.imageBackdrop||off.imageBackdrop)return out;
+  const onSeen=over(on.ink,on.backdrop),offSeen=over(off.ink,off.backdrop);
+  const onRatio=contrast(onSeen,on.backdrop),offRatio=contrast(offSeen,off.backdrop),floor=largeText(on)?3:4.5;
+  const shown=painted?.on,native=painted?.off;
+  if(native!=null&&native<floor)return out;
+  if(onRatio<floor&&offRatio>=floor&&(shown==null||shown<floor))out.push({check:'readable',detail:`${onRatio.toFixed(2)}:1 themed, ${offRatio.toFixed(2)}:1 native`});
+  const neutral=chroma(offSeen)<.15&&chroma(onSeen)<.15;
+  if(neutral&&chroma(on.backdrop)<.1&&chroma(off.backdrop)<.1&&luminance(on.backdrop)<.2&&nativeTier(off.ink,off.backdrop)===1&&themedTier(onRatio)<1&&(shown==null||themedTier(shown)<1))out.push({check:'emphasis',detail:`main text shown as ${themedTier(onRatio)===.66?'muted':'secondary'} grey (${onRatio.toFixed(2)}:1, native ${offRatio.toFixed(2)}:1)`});
+  return out;
+}
+
+export function controlFindings(on,off){
+  const out=[];
+  if(!on.fill||!off.fill||off.fill.a<.9)return out;
+  const offFill=off.fill,onFill=over(on.fill,on.backdrop||{r:0,g:0,b:0,a:1});
+  if(chroma(offFill)>=.2){
+    const a=hue(offFill),b=hue(onFill);
+    if(chroma(onFill)<chroma(offFill)*.5||b===null||hueGap(a,b)>25)out.push({check:'brand-color',detail:`native ${fmt(offFill)} became ${fmt(onFill)}`});
+    else if(luminance(onFill)<luminance(offFill)*.35)out.push({check:'brand-color',detail:`native ${fmt(offFill)} darkened to ${fmt(onFill)}`});
+  }else if(luminance(offFill)<.04&&luminance(onFill)>.25)out.push({check:'brand-color',detail:`dark native button ${fmt(offFill)} turned light ${fmt(onFill)}`});
+  return out;
+}
+const fmt=c=>`rgb(${Math.round(c.r)},${Math.round(c.g)},${Math.round(c.b)})`;
+
+export const readPng=bytes=>PNG.sync.read(Buffer.from(bytes));
+function pixels(png,rect){
+  const x0=Math.max(0,Math.floor(rect.x)),y0=Math.max(0,Math.floor(rect.y)),x1=Math.min(png.width,Math.ceil(rect.x+rect.width)),y1=Math.min(png.height,Math.ceil(rect.y+rect.height)),out=[];
+  for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){const i=(y*png.width+x)*4;out.push({r:png.data[i],g:png.data[i+1],b:png.data[i+2],a:1})}
+  return out;
+}
+const key=c=>`${c.r>>3},${c.g>>3},${c.b>>3}`;
+const distance=(a,b)=>Math.abs(a.r-b.r)+Math.abs(a.g-b.g)+Math.abs(a.b-b.b);
+function mode(list){const counts=new Map();for(const c of list){const k=key(c),e=counts.get(k);if(e)e.n++;else counts.set(k,{c,n:1})}let best=null;for(const e of counts.values())if(!best||e.n>best.n)best=e;return best}
+
+export function paintedContrast(png,rect,backdrop){
+  const list=pixels(png,rect);if(list.length<4)return null;
+  const bg=backdrop||mode(list)?.c;if(!bg)return null;
+  const ink=mode(list.filter(c=>distance(c,bg)>=48));
+  if(!ink||ink.n<Math.max(2,list.length*.02))return{ratio:1,bg,ink:null,share:0};
+  return{ratio:contrast(ink.c,bg),bg,ink:ink.c,share:ink.n/list.length};
+}
+export function inkContrast(png,rect){
+  const bg=ringBackdrop(png,rect);if(!bg)return null;
+  const list=pixels(png,rect).map(c=>contrast(c,bg)).sort((x,y)=>x-y);if(list.length<4)return null;
+  return list[list.length-1-Math.max(3,Math.floor(list.length*.003))];
+}
+export function ringBackdrop(png,rect,pad=4){
+  const ring=[...pixels(png,{x:rect.x-pad,y:rect.y-pad,width:rect.width+pad*2,height:pad}),...pixels(png,{x:rect.x-pad,y:rect.y+rect.height,width:rect.width+pad*2,height:pad}),...pixels(png,{x:rect.x-pad,y:rect.y,width:pad,height:rect.height}),...pixels(png,{x:rect.x+rect.width,y:rect.y,width:pad,height:rect.height})];
+  return mode(ring)?.c||null;
+}
+
+export function pixelChange(onPng,onRect,offPng,offRect){
+  const a=pixels(onPng,onRect),b=pixels(offPng,offRect),n=Math.min(a.length,b.length);if(!n)return 0;
+  let sum=0;for(let i=0;i<n;i++)sum+=distance(a[i],b[i]);return sum/n/3;
+}
+export function strongestInk(png,rect,backdrop){
+  const list=pixels(png,rect);if(list.length<4||!backdrop)return null;
+  const counts=new Map();for(const c of list){if(distance(c,backdrop)<48)continue;const k=key(c),e=counts.get(k);if(e)e.n++;else counts.set(k,{c,n:1})}
+  let best=null;for(const e of counts.values())if(e.n>=Math.max(2,list.length*.02)){const ratio=contrast(e.c,backdrop);if(!best||ratio>best.ratio)best={ratio,ink:e.c}}
+  return best||{ratio:1,ink:null};
+}
+export function iconFindings(onPng,onRect,offPng,offRect){
+  if(Math.abs(onRect.width-offRect.width)<1&&Math.abs(onRect.height-offRect.height)<1&&pixelChange(onPng,onRect,offPng,offRect)<6)return[];
+  const onBg=ringBackdrop(onPng,onRect),offBg=ringBackdrop(offPng,offRect);
+  const on=strongestInk(onPng,onRect,onBg),off=strongestInk(offPng,offRect,offBg);
+  if(!on||!off||!off.ink)return[];
+  return on.ratio<2&&off.ratio>=3?[{check:Math.max(onRect.width,onRect.height)>48?'graphic':'icon',detail:`${on.ratio.toFixed(2)}:1 themed, ${off.ratio.toFixed(2)}:1 native`}]:[];
+}
+
+export function switchFindings(onPng,onRect,offPng,offRect,checked){
+  const out=[],onBg=ringBackdrop(onPng,onRect),offBg=ringBackdrop(offPng,offRect);
+  const track=(png,rect,bg)=>{const list=pixels(png,rect).filter(c=>distance(c,bg)>=24);return mode(list)?.c||bg};
+  if(!onBg||!offBg)return out;
+  const onTrack=track(onPng,onRect,onBg),offTrack=track(offPng,offRect,offBg);
+  const onRatio=contrast(onTrack,onBg),offRatio=contrast(offTrack,offBg);
+  if(onRatio<1.5&&offRatio>=1.5)out.push({check:'switch',detail:`track ${onRatio.toFixed(2)}:1 themed, ${offRatio.toFixed(2)}:1 native`});
+  if(checked&&chroma(offTrack)>.2&&chroma(onTrack)<.1)out.push({check:'switch',detail:`on-state color ${fmt(offTrack)} lost (${fmt(onTrack)})`});
+  return out;
+}
+
+export function paintedTextFindings(check,onPng,onRect,offPng,offRect){
+  const on=paintedContrast(onPng,onRect,null),off=offPng?paintedContrast(offPng,offRect,null):{ratio:21,ink:{}};
+  return on&&on.ink&&off&&off.ink&&on.ratio<4.5&&off.ratio>=4.5?[{check,detail:`${on.ratio.toFixed(2)}:1 ${fmt(on.ink)} on ${fmt(on.bg)}, native ${off.ratio.toFixed(2)}:1`}]:[];
+}
+export function composite(layers){let base={r:255,g:255,b:255,a:1};for(const layer of layers||[]){const c=parse(layer);if(c)base=over(c,base)}return base}
+
+export const freezeFindings=(label,longest,limit=600)=>longest>limit?[{check:'freeze',detail:`${label}: page blocked for ${Math.round(longest)} ms`}]:[];
+
+export function crop(png,rect,pad=12){
+  const x=Math.max(0,Math.floor(rect.x-pad)),y=Math.max(0,Math.floor(rect.y-pad)),w=Math.max(1,Math.min(png.width-x,Math.ceil(rect.width+pad*2))),h=Math.max(1,Math.min(png.height-y,Math.ceil(rect.height+pad*2)));
+  const out=new PNG({width:w,height:h});PNG.bitblt(png,out,x,y,w,h,0,0);return PNG.sync.write(out).toString('base64');
+}
