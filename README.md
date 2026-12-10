@@ -15,7 +15,7 @@ Free and open source · readable text · images preserved · per-site control</p
   <a href="https://buymeacoffee.com/brandonbuilds">Buy me a coffee</a>
 </p>
 
-**Latest version:** 0.6.108, December 2026 ([changelog](CHANGELOG.md), [all releases](https://github.com/bc1224/oled-night/releases)).
+**Latest version:** 0.6.109, December 2026 ([changelog](CHANGELOG.md), [all releases](https://github.com/bc1224/oled-night/releases)).
 
 Most dark modes paint pages dark gray (around `#121212`). OLED Night paints page backgrounds true black, `#000000`. On an OLED or AMOLED screen a black pixel is switched off, so true black means deeper contrast, no gray glow in a dark room and less power drawn by the panel. Text stays readable, and photos, video and artwork keep their original colors.
 
