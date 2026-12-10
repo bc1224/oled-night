@@ -269,7 +269,6 @@
   // never reach inside them, so each gets our rules adopted directly.
   const shadowRoots = new Set();
   const fetchedSheets = new WeakMap();
-  const generatedSheetIndexes = new WeakMap();
   let sheetTextRequests = 0;
   // Only fully styled, ordinary offscreen branches can retain their existing
   // dark paint. New/uncertain content stays eager. Bound observer ownership.
@@ -2836,121 +2835,6 @@
     processBatch(list, trees, selves);
   }
 
-  function topLevelMask(text) {
-    let masked = "", depth = 0, quote = null;
-    for (let i = 0; i < text.length; i++) {
-      const c = text[i];
-      if (quote) { masked += " "; if (c === "\\") { masked += text[i + 1] === undefined ? "" : " "; i++; } else if (c === quote) quote = null; continue; }
-      if (c === "\\") { masked += "  ".slice(0, text[i + 1] === undefined ? 1 : 2); i++; continue; }
-      if (c === '"' || c === "'") { quote = c; masked += " "; continue; }
-      if (c === "(" || c === "[") { depth++; masked += depth === 1 ? c : " "; continue; }
-      if (c === ")" || c === "]") { depth--; masked += depth === 0 ? c : " "; continue; }
-      masked += depth ? " " : c;
-    }
-    return masked;
-  }
-
-  function splitSelectorList(text) {
-    const masked = topLevelMask(text), parts = [];
-    let start = 0;
-    for (let i = 0; i <= masked.length; i++) if (i === masked.length || masked[i] === ",") { parts.push(text.slice(start, i).trim()); start = i + 1; }
-    return parts.filter(Boolean);
-  }
-
-  function generatedRuleEntry(selector, quirks) {
-    const masked = topLevelMask(selector), found = /::?(?:before|after)\b/i.exec(masked);
-    if (!found) return null;
-    const subject = selector.slice(0, found.index).trim(), always = !!selector.slice(found.index + found[0].length).trim();
-    const tail = topLevelMask(subject), cut = Math.max(tail.lastIndexOf(" "), tail.lastIndexOf(">"), tail.lastIndexOf("+"), tail.lastIndexOf("~"));
-    const compound = tail.slice(cut + 1).replace(/\([^)]*\)|\[[^\]]*\]/g, "");
-    const fold = name => quirks ? name.toLowerCase() : name;
-    let key = "*";
-    if (!subject.includes("\\") && !compound.includes("|")) {
-      const id = compound.match(/#([\w-]+)/), name = compound.match(/\.([\w-]+)/), tag = compound.match(/^([a-z][\w-]*)/i);
-      key = id ? "#" + fold(id[1]) : name ? "." + fold(name[1]) : tag ? tag[1].toLowerCase() : "*";
-    }
-    return { key, selector: subject || "*", always };
-  }
-
-  function indexGeneratedRules(rules, quirks) {
-    const index = new Map(), groups = [];
-    let count = 0;
-    const walk = (list, parent) => {
-      groups.push([list, list.length]);
-      for (const rule of list) {
-        if (++count > 65536) return false;
-        if (rule.type === 3) {
-          let imported;
-          try { imported = rule.styleSheet?.cssRules; } catch { return false; }
-          if (!imported || !walk(imported, null)) return false;
-          continue;
-        }
-        let selectors = null;
-        if (rule.selectorText !== undefined) {
-          selectors = splitSelectorList(rule.selectorText);
-          if (parent) selectors = selectors.map(selector => selector.includes("&") ? selector.replaceAll("&", `:is(${parent})`) : `:is(${parent}) ${selector}`);
-          const content = rule.style?.getPropertyValue("content").trim();
-          if ((content && !/^(?:none|normal|initial|unset)$/i.test(content)) || rule.style?.getPropertyValue("all")) {
-            for (const selector of selectors) {
-              const entry = generatedRuleEntry(selector, quirks);
-              if (!entry) continue;
-              const bucket = index.get(entry.key);
-              if (bucket) bucket.push(entry); else index.set(entry.key, [entry]);
-            }
-          }
-        }
-        if (rule.cssRules && !walk(rule.cssRules, selectors ? selectors.join(", ") : parent)) return false;
-      }
-      return true;
-    };
-    return walk(rules, null) ? { index, groups } : { index: null, groups };
-  }
-
-  function generatedSheetIndex(sheet, quirks) {
-    let rules = null;
-    if (sheetSnapshots.get(sheet.ownerNode)?.opaque?.sheet !== sheet) {
-      try { rules = sheet.cssRules; } catch {}
-    }
-    const live = !!rules;
-    if (!rules) rules = fetchedSheetRules(sheet);
-    if (!rules) return null;
-    const cached = generatedSheetIndexes.get(sheet);
-    if (cached && cached.rules === rules && cached.quirks === quirks &&
-        (!live || cached.groups.every(([list, length]) => list.length === length) && cached.top.every((rule, i) => rules[i] === rule))) return cached.index;
-    const { index, groups } = indexGeneratedRules(rules, quirks);
-    generatedSheetIndexes.set(sheet, { rules, quirks, groups, top: live ? [...rules] : [], index });
-    return index;
-  }
-
-  function generatedRuleIndex(root) {
-    try {
-      const quirks = document.compatMode === "BackCompat";
-      const sheets = root === document ? [...document.styleSheets] :
-        [...root.querySelectorAll('style, link[rel~="stylesheet"]')].map(node => node.sheet);
-      sheets.push(...root.adoptedStyleSheets);
-      const merged = new Map();
-      for (const sheet of sheets) {
-        if (!sheet) return null;
-        if (sheet === shadowSheet || sheet.ownerNode?.id?.startsWith("oled-night-")) continue;
-        const index = generatedSheetIndex(sheet, quirks);
-        if (!index) return null;
-        for (const [key, entries] of index) { const bucket = merged.get(key); if (bucket) bucket.push(...entries); else merged.set(key, [...entries]); }
-      }
-      return { merged, quirks };
-    } catch { return null; }
-  }
-
-  function matchesGeneratedRule(element, { merged, quirks }) {
-    const test = bucket => bucket?.some(entry => {
-      if (entry.always) return true;
-      try { return element.matches(entry.selector); } catch { entry.always = true; return true; }
-    });
-    const fold = name => quirks ? name.toLowerCase() : name;
-    if (test(merged.get("*")) || test(merged.get(element.localName.toLowerCase())) || (element.id && test(merged.get("#" + fold(element.id))))) return true;
-    for (const name of element.classList) if (test(merged.get("." + fold(name)))) return true;
-    return false;
-  }
-
   // Skip empty generated-paint reads only when the complete, small authored
   // scope proves there are no before/after selectors. Re-scan each batch:
   // insertRule and adoptedStyleSheets can change without a DOM mutation.
@@ -3441,11 +3325,10 @@
       generated: element => {
         // Native quotes/controls and slotted content may use UA or another
         // scope's generated paint; never infer those from this scope's sheets.
-        if (element.assignedSlot || element.hasAttribute('part') || element.localName.includes('-') || element.shadowRoot || /^(q|input|button|select|textarea|progress|meter)$/.test(element.localName)) return true;
+        if (element.assignedSlot || element.hasAttribute('part') || element.localName.includes('-') || /^(q|input|button|select|textarea|progress|meter)$/.test(element.localName)) return true;
         const root = element.getRootNode();
-        if (!generatedScopes.has(root)) generatedScopes.set(root, generatedRuleIndex(root));
-        const index = generatedScopes.get(root);
-        return !index || matchesGeneratedRule(element, index);
+        if (!generatedScopes.has(root)) generatedScopes.set(root, hasAuthoredRules(root, "generated"));
+        return generatedScopes.get(root);
       },
       style: computedStyle
     };
