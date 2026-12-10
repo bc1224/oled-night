@@ -252,6 +252,8 @@
   let interactionFrame = null;
   let nativeTextInputTurn = false;
   let nativeTextInputEpoch = 0;
+  const textFieldStates = new WeakMap();
+  const TEXT_FIELD_STATES = [":placeholder-shown", ":invalid", ":user-invalid", ":autofill", ":dir(rtl)", ":read-only"];
   const interactionSurfaces = new WeakSet();
   const SETTLE_MS = 400;
   const INTERACTION_EVENTS = ["pointerover", "pointerout", "pointerdown", "pointerup", "pointercancel", "focusin", "focusout", "input", "change", "keydown", "keyup"];
@@ -3634,6 +3636,7 @@
       }));
     }
     if (control) interactionSurfaces.add(control);
+    if (textInput && !editing && !control.childElementCount && unchangedTextFieldState(control)) return;
     // Existing background AND ink overrides protect the current paint. Native
     // dark mode may own only a background; new native focus ink then needs the
     // immediate pass too. Fully protected leaf controls stay coalesced.
@@ -3992,6 +3995,16 @@
   // Moving between elements changes :hover/:focus-within only below the common
   // ancestor; typing changes state only up to the field's control. Everything
   // above is rechecked once interaction pauses (e.g. :has() rules).
+  function unchangedTextFieldState(control) {
+    let state = "";
+    for (const selector of TEXT_FIELD_STATES) {
+      try { state += control.matches(selector) ? "1" : "0"; } catch { state += "-"; }
+    }
+    const unchanged = textFieldStates.get(control) === state;
+    textFieldStates.set(control, state);
+    return unchanged;
+  }
+
   function firstUnchanged(event, path, control) {
     if (/^key|^input$|^change$/.test(event.type)) {
       const top = control || path[0];
