@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.109
+
+- The optional "Leave a rating" link in the popup now appears after three days and three popup opens, instead of a week and five. It still shows at most once and never returns after you click or dismiss it.
+- No new permissions; Chrome theme remains 1.0.5.
+
 ## 0.6.108
 
 - Pages no longer flash bright white while they load. The page stays black until OLED Night has darkened it.

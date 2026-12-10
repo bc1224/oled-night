@@ -70,19 +70,19 @@ try {
   check("popup: keyboard focus is visible on every control reached by Tab", reached >= 6 && unseen.length === 0, `${reached} stops, no outline: ${unseen.join(", ")}`);
   await browser.send("Target.closeTarget", { targetId: popup.targetId });
 
-  // 0.6.79: the rating link waits for a week and five opens, then stays gone once dismissed.
+  // 0.6.79, 0.6.109: the rating link waits for three days and three opens, then stays gone once dismissed.
   const ratingShown = async () => { const tab = await browser.open(`chrome-extension://${id}/popup.html`); await wait(600);
     const shown = await tab.eval("!document.getElementById('ratePrompt').hidden"); return { tab, shown }; };
-  await options.eval("chrome.storage.local.set({installedAt: Date.now(), popupOpens: 10, rateDone: false})");
+  await options.eval("chrome.storage.local.set({installedAt: Date.now() - 2 * 864e5, popupOpens: 10, rateDone: false})");
   let opened = await ratingShown();
-  check("rating: hidden during the first week", !opened.shown);
+  check("rating: hidden during the first three days", !opened.shown);
   await browser.send("Target.closeTarget", { targetId: opened.tab.targetId });
-  await options.eval("chrome.storage.local.set({installedAt: Date.now() - 8 * 864e5, popupOpens: 3, rateDone: false})");
+  await options.eval("chrome.storage.local.set({installedAt: Date.now() - 4 * 864e5, popupOpens: 1, rateDone: false})");
   opened = await ratingShown();
-  check("rating: hidden before the fifth popup open", !opened.shown);
+  check("rating: hidden before the third popup open", !opened.shown);
   await browser.send("Target.closeTarget", { targetId: opened.tab.targetId });
   opened = await ratingShown();
-  check("rating: offered after a week and five opens", opened.shown && /chromewebstore\.google\.com\/detail\/oled-night\/.*\/reviews$/.test(await opened.tab.eval("document.getElementById('rateLink').href")));
+  check("rating: offered after three days and three opens", opened.shown && /chromewebstore\.google\.com\/detail\/oled-night\/.*\/reviews$/.test(await opened.tab.eval("document.getElementById('rateLink').href")));
   await opened.tab.eval("document.getElementById('rateDismiss').click()"); await wait(200);
   check("rating: dismissing hides it", await opened.tab.eval("document.getElementById('ratePrompt').hidden"));
   await browser.send("Target.closeTarget", { targetId: opened.tab.targetId });
