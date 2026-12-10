@@ -157,10 +157,10 @@
     setTimeout(() => URL.revokeObjectURL(link.href), 5000);
   }
 
-  // One optional rating link: only after a week of use and a few popup opens,
+  // One optional rating link: only after a few days of use and a few popup opens,
   // never again once followed or dismissed. Nothing is offered in exchange.
-  const RATE_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
-  const RATE_AFTER_OPENS = 5;
+  const RATE_AFTER_MS = 3 * 24 * 60 * 60 * 1000;
+  const RATE_AFTER_OPENS = 3;
   const RATE_URL = isFirefox
     ? "https://addons.mozilla.org/firefox/addon/oled-night/reviews/"
     : "https://chromewebstore.google.com/detail/oled-night/afffgalhockmjmknnaljghdneaeichbl/reviews";
