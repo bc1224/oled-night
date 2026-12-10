@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.108
+
+- Pages no longer flash bright white while they load. The page stays black until OLED Night has darkened it.
+- Turning OLED Night on over a very large page (for example Slickdeals) no longer freezes it for seconds. The visible part darkens first and the rest follows in small steps.
+- Sections that switch between light and dark themes, such as a panel that changes when you open it, no longer flash white.
+- Short pay-later messages and other small text frames (for example Klarna on Depop) are readable, and see-through frames stay black instead of showing a gray box.
+
 ## Chrome theme 1.0.4
 
 - The toolbar and address bar are true black again, matching the tab strip.
