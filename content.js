@@ -252,7 +252,9 @@
   let interactionFrame = null;
   let nativeTextInputTurn = false;
   let nativeTextInputEpoch = 0;
-  const textFieldStates = new WeakMap();
+  const typedFields = new WeakSet();
+  const textFieldPaint = new WeakMap();
+  const pendingFieldChecks = new Map();
   const TEXT_FIELD_STATES = [":placeholder-shown", ":invalid", ":user-invalid", ":autofill", ":dir(rtl)", ":read-only"];
   const interactionSurfaces = new WeakSet();
   const SETTLE_MS = 400;
@@ -3452,7 +3454,10 @@
     for (const node of calm) node.removeAttribute(NOANIM);
     for (const node of calmSelf) node.removeAttribute(NOANIM_SELF);
     for (const [node] of motion) { node.removeAttribute(MOTION); node.style.removeProperty("--oln-motion"); }
-    for (const node of paintList) mediaCopyMeasurements.delete(node);
+    for (const node of paintList) {
+      mediaCopyMeasurements.delete(node);
+      if (typedFields.has(node)) textFieldPaint.set(node, textFieldSnapshot(node));
+    }
     lastPaintFrame = document.timeline?.currentTime ?? null;
   }
 
@@ -3500,10 +3505,11 @@
     flushScheduled = false;
     flushMicrotask = false;
     flushHandle = null;
-    if (!observer) { pendingTrees.clear(); pendingSelf.clear(); return; }
+    if (!observer) { pendingTrees.clear(); pendingSelf.clear(); pendingFieldChecks.clear(); return; }
     // Capture handlers queue us before the site's own event handler. Include
     // its DOM writes even when our microtask precedes observer delivery.
     onMutations(observer.takeRecords(), false);
+    if (pendingFieldChecks.size) checkTypedFields();
     if (polarityDirty) {
       polarityDirty = false;
       // Native light/dark() colors still need the full scheme switch. Ordinary
@@ -3636,7 +3642,12 @@
       }));
     }
     if (control) interactionSurfaces.add(control);
-    if (textField && unchangedTextFieldState(control) && textInput) return;
+    if (textField) typedFields.add(control);
+    if (textField && textInput) {
+      pendingFieldChecks.set(control, path.slice(path.indexOf(control) + 1));
+      schedule(false);
+      return;
+    }
     // Existing background AND ink overrides protect the current paint. Native
     // dark mode may own only a background; new native focus ink then needs the
     // immediate pass too. Fully protected leaf controls stay coalesced.
@@ -3995,14 +4006,25 @@
   // Moving between elements changes :hover/:focus-within only below the common
   // ancestor; typing changes state only up to the field's control. Everything
   // above is rechecked once interaction pauses (e.g. :has() rules).
-  function unchangedTextFieldState(control) {
+  function textFieldSnapshot(control) {
     let state = "";
     for (const selector of TEXT_FIELD_STATES) {
       try { state += control.matches(selector) ? "1" : "0"; } catch { state += "-"; }
     }
-    const unchanged = textFieldStates.get(control) === state;
-    textFieldStates.set(control, state);
-    return unchanged;
+    const computed = getComputedStyle(control), placeholder = getComputedStyle(control, "::placeholder");
+    return [state, computed.backgroundColor, computed.backgroundImage, computed.color, computed.borderTopColor, computed.borderRightColor,
+      computed.borderBottomColor, computed.borderLeftColor, computed.boxShadow, computed.caretColor, placeholder.color].join("|");
+  }
+
+  function checkTypedFields() {
+    for (const [control, ancestors] of pendingFieldChecks) {
+      if (!control.isConnected || textFieldPaint.get(control) === textFieldSnapshot(control)) continue;
+      queueInteraction(control, true);
+      for (const node of ancestors) if (node !== document.body && node !== document.documentElement) settleSelf.add(node);
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(settle, SETTLE_MS);
+    }
+    pendingFieldChecks.clear();
   }
 
   function firstUnchanged(event, path, control) {
