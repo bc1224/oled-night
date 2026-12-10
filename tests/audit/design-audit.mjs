@@ -2,6 +2,7 @@ import {createServer} from 'node:http';
 import {existsSync,mkdirSync,readFileSync,readdirSync,writeFileSync} from 'node:fs';
 import {extname,join,resolve} from 'node:path';
 import {launchChrome,wait} from '../lab/browser.mjs';
+import {interactPage} from './interact.mjs';
 import {parse,composite,inkContrast,pixelChange,textFindings,controlFindings,iconFindings,switchFindings,paintedTextFindings,freezeFindings,readPng,crop} from './checks.mjs';
 
 const root=resolve(import.meta.dirname,'../..');
@@ -41,11 +42,17 @@ try{
   const worker=(await browser.send('Target.getTargets')).targetInfos.find(t=>t.type==='service_worker'&&t.url.startsWith(`chrome-extension://${id}/`));
   const {sessionId:workerSession}=await browser.send('Target.attachToTarget',{targetId:worker.targetId,flatten:true});
   const settings=async patch=>{const r=await browser.send('Runtime.evaluate',{expression:`chrome.storage.sync.set(${JSON.stringify(patch)}).then(()=>true)`,awaitPromise:true,returnByValue:true},workerSession);if(r.exceptionDetails)throw Error('settings write failed')};
-  for(const url of urls)pages.push(await auditPage(url,settings));
+  const interact=flag('--interact')||flag('--interact-only');
+  for(const url of urls){
+    if(!flag('--interact-only'))pages.push(await auditPage(url,settings));
+    if(interact)pages.push(await interactPage({browser,settings,url,host:hostOf(url),width,height,collector,rounds:+value('--rounds',3),cpu:+value('--cpu',4),record}));
+  }
 }finally{await browser.close();server?.close()}
 
+function hostOf(url){return url.startsWith(fixtureBase||'\0')?'fixture/'+url.slice(fixtureBase.length):new URL(url).hostname+new URL(url).pathname.replace(/\/$/,'')}
+
 async function auditPage(url,settings){
-  const host=url.startsWith(fixtureBase||'\0')?'fixture/'+url.slice(fixtureBase.length):new URL(url).hostname+new URL(url).pathname.replace(/\/$/,'');
+  const host=hostOf(url);
   const page={url,host,status:'checked',findings:0,checked:{}};
   let tab;
   try{

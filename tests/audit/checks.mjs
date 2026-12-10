@@ -111,3 +111,10 @@ export function crop(png,rect,pad=12){
   const x=Math.max(0,Math.floor(rect.x-pad)),y=Math.max(0,Math.floor(rect.y-pad)),w=Math.max(1,Math.min(png.width-x,Math.ceil(rect.width+pad*2))),h=Math.max(1,Math.min(png.height-y,Math.ceil(rect.height+pad*2)));
   const out=new PNG({width:w,height:h});PNG.bitblt(png,out,x,y,w,h,0,0);return PNG.sync.write(out).toString('base64');
 }
+const median=list=>[...list].sort((a,b)=>a-b)[Math.floor((list.length-1)/2)];
+export const slowFindings=(scenario,on,off,{minAdded=600,ratio=2}={})=>{
+  if(on.length<2||off.length<2)return[];
+  const a=median(on),b=median(off);
+  if(Math.min(...on)<=Math.max(...off)||a<b*ratio||a-b<minAdded)return[];
+  return[{check:`slow ${scenario}`,detail:`${Math.round(a)} ms of main-thread work with OLED Night, ${Math.round(b)} ms without (median of ${on.length} runs)`}];
+};
