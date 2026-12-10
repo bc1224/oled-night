@@ -4643,6 +4643,7 @@
     `;
   }
 
+  const EARLY_HOLD_MS = 2000;
   // Painted before the page has any content, so a white page never flashes.
   function installEarly() {
     // A transparent embed must be allowed to show the host's backdrop.
@@ -4667,8 +4668,10 @@
     if (document.getElementById("oled-night-early")) return;
     const early = document.createElement("style");
     early.id = "oled-night-early";
-    early.textContent = "html, body { background: #000 !important; color-scheme: dark !important; }";
+    const ground = "html, body { background: #000 !important; color-scheme: dark !important; }";
+    early.textContent = `${ground} html body { opacity: 0 !important; }`;
     (document.head || document.documentElement).appendChild(early);
+    setTimeout(() => { if (early.isConnected) early.textContent = ground; }, EARLY_HOLD_MS);
   }
 
   function removeEarly() {

@@ -137,6 +137,20 @@ try {
     check("turning on over a large loaded page paints the screen at once and the rest before it scrolls into view", lum(first.page) < .01 && lum(first.card) < .05 && first.ms < 1500 && converged < 20000 && lum(scrolled) < .05 && lum(settled.last) < .05 && lum(settled.middle) < .05, JSON.stringify({first, scrolled, converged, settled}));
   };
   if (process.env.OLED_TEST_SCOPE === "toggle") { await toggleChecks(); break suite; }
+  const earlyWrapperChecks = async () => {
+    const frameLog = await send("Page.addScriptToEvaluateOnNewDocument", {source: `(()=>{const log=window.__earlyFrames=[];const step=()=>{const w=document.getElementById('wrapper');if(w){let o=1;for(let n=w;n;n=n.parentElement)o*=+getComputedStyle(n).opacity;log.push({bg:getComputedStyle(w).backgroundColor,o:+o.toFixed(2),root:document.documentElement.hasAttribute('data-oled-night-root')})}if(log.length<40)requestAnimationFrame(step)};requestAnimationFrame(step)})()`}, page.sessionId);
+    const earlyRuns = [];
+    for (let run = 0; run < 3; run++) {
+      await send("Emulation.setCPUThrottlingRate", {rate: 6}, page.sessionId);
+      await page.go(site("127.0.0.1", `pattern-early-wrapper.html?run=${run}`), 1500);
+      await send("Emulation.setCPUThrottlingRate", {rate: 1}, page.sessionId);
+      earlyRuns.push(await page.eval("window.__earlyFrames || []"));
+    }
+    await send("Page.removeScriptToEvaluateOnNewDocument", {identifier: frameLog.result.identifier}, page.sessionId);
+    const earlyLight = earlyRuns.flat().filter(f => f.o > .05 && lum(f.bg) > .5);
+    check("full-page light wrapper never paints before the theme applies", earlyRuns.every(frames => frames.length) && !earlyLight.length, JSON.stringify(earlyLight.slice(0, 3)));
+  };
+  if (process.env.OLED_TEST_SCOPE === "early") { await earlyWrapperChecks(); break suite; }
   if (process.env.OLED_TEST_SCOPE === "preview") { await setSettings({extensionEnabled:true,globalEnabled:true}); await page.go(site('127.0.0.1','rows.html'),2500); await previewTuningScenario({page,ext,url:site('127.0.0.1','rows.html'),check,sleep}); break suite; }
   const themeContrast = (a,b) => (Math.max(lum(a),lum(b))+.05)/(Math.min(lum(a),lum(b))+.05);
   const themeChecks = async () => {
@@ -885,6 +899,7 @@ try {
   await page.go(site("127.0.0.1", "slow.html"), 400);
   const loading = await page.eval("({ state: document.readyState, bg: getComputedStyle(document.documentElement).backgroundColor })");
   check("black before the page finishes loading", loading.state === "loading" && loading.bg === "rgb(0, 0, 0)", JSON.stringify(loading));
+  await earlyWrapperChecks();
 
   await page.go(site("127.0.0.1", "light.html"));
   await send("Target.activateTarget",{targetId:page.targetId});
