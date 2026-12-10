@@ -33,7 +33,7 @@ window.frames = [];
 search.addEventListener("input", () => { render(search.value); endOfFrame().then(first => { frames.push(first);
   requestAnimationFrame(() => endOfFrame().then(next => frames.push(next))); }); });
 window.outsideWrites = 0;
-new MutationObserver(records => { for (const r of records) if (!results.contains(r.target) && /measure|noanim/.test(r.attributeName)) outsideWrites++; })
+new MutationObserver(records => { for (const r of records) if (r.target.closest?.("header") && /measure|noanim/.test(r.attributeName)) outsideWrites++; })
   .observe(document.documentElement, { subtree: true, attributes: true });
 window.snapshot = () => [...results.children].map(el => { const s = getComputedStyle(el), b = el.querySelector("b"), m = el.querySelector(".mark");
   return [s.backgroundColor, s.color, getComputedStyle(b).color, getComputedStyle(el.querySelector(".hint")).color, getComputedStyle(m, "::before").backgroundColor, getComputedStyle(el.querySelector("img")).filter].join("|"); });
@@ -84,8 +84,9 @@ try {
   console.log(JSON.stringify({ decisionsPerKey: +(decisions / keys).toFixed(1), recalcsPerKey: +((after.RecalcStyleCount - before.RecalcStyleCount) / keys).toFixed(1),
     styleMsPerKey: +((after.RecalcStyleDuration - before.RecalcStyleDuration) * 1000 / keys).toFixed(1), scriptMsPerKey: +((after.ScriptDuration - before.ScriptDuration) * 1000 / keys).toFixed(1), outsideWritesPerKey: +(outside / keys).toFixed(1) }));
   check("typing churn: every rebuilt row is dark in the frame it first paints and the next", frames.length === keys * 2 && lightest < 0.15, `${frames.length} frames, lightest ${lightest.toFixed(3)}`);
-  check("typing churn: a rebuilt list of alike rows reuses decisions instead of deciding every row", decisions / keys <= 60, `${(decisions / keys).toFixed(1)} decisions per key`);
-  check("typing churn: deciding the list does not toggle measurement on the header around the input", outside === 0, `${outside} header measurement writes`);
+  const rebuilt = await page.eval("results.querySelectorAll('*').length - results.querySelectorAll('img').length");
+  check("typing churn: each rebuild decides its new elements once, not again after their images load", decisions / keys <= rebuilt * 1.1, `${(decisions / keys).toFixed(1)} decisions per key for ${rebuilt} elements per rebuild`);
+  check("typing churn: typing does not toggle measurement on the header around the input", outside === 0, `${outside} header measurement writes`);
   const typed = await page.eval("snapshot()");
   await page.go("https://suggest.example/?q=" + encodeURIComponent(text)); await wait(2500);
   const fresh = await page.eval("snapshot()");

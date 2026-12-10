@@ -3620,9 +3620,9 @@
     const editing = control?.isContentEditable &&
       (control.hasAttribute('contenteditable') || control.getAttribute('role') === 'textbox') &&
       /^(?:key|input$)/.test(event.type);
-    const textInput = event.isTrusted && /^(?:key|input$)/.test(event.type) && control &&
-      (editing || control.localName === 'textarea' || (control.localName === 'input' &&
-        ['text', 'search', 'email', 'url', 'tel', 'password'].includes(control.type)));
+    const textField = control && !control.isContentEditable && !control.childElementCount && (control.localName === 'textarea' ||
+      (control.localName === 'input' && ['text', 'search', 'email', 'url', 'tel', 'password'].includes(control.type)));
+    const textInput = event.isTrusted && /^(?:key|input$)/.test(event.type) && control && (editing || textField);
     if (textInput) {
       // Native text events run in an input task, before the next paint. Share
       // one frame with their synchronous DOM writes instead of measuring
@@ -3636,7 +3636,7 @@
       }));
     }
     if (control) interactionSurfaces.add(control);
-    if (textInput && !editing && !control.childElementCount && unchangedTextFieldState(control)) return;
+    if (textField && unchangedTextFieldState(control) && textInput) return;
     // Existing background AND ink overrides protect the current paint. Native
     // dark mode may own only a background; new native focus ink then needs the
     // immediate pass too. Fully protected leaf controls stay coalesced.
