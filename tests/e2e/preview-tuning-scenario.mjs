@@ -5,11 +5,13 @@ export async function previewTuningScenario({page, ext, url, check, sleep}) {
   const painted = async () => {
     await sleep(32);
     return page.eval(`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
-      const root=document.documentElement, style=getComputedStyle(document.querySelector('.c'));
-      resolve({active:root.hasAttribute('data-oled-night-root'),brightness:root.style.getPropertyValue('--oln-light'),strength:root.style.getPropertyValue('--oln-strength'),dim:root.hasAttribute('data-oled-night-dim'),color:style.color});
+      try{
+        const root=document.documentElement, cells=[...document.querySelectorAll('.c')], cell=cells.find(node=>{const rect=node.getBoundingClientRect();return rect.bottom>0&&rect.top<innerHeight;})||cells[0], style=getComputedStyle(cell);
+        resolve({active:root.hasAttribute('data-oled-night-root'),brightness:root.style.getPropertyValue('--oln-light'),strength:root.style.getPropertyValue('--oln-strength'),dim:root.hasAttribute('data-oled-night-dim'),color:style.color});
+      }catch(error){resolve({error:String(error)})}
     })))`);
   };
-  await preview({brightness:50}); await painted();
+  await page.eval('scrollTo(0,0)'); await preview({brightness:50}); await painted();
   await page.eval(`window.previewValues=[];window.previewWatch=new MutationObserver(()=>{
     const value=document.documentElement.style.getPropertyValue('--oln-light');
     if(window.previewValues.at(-1)!==value)window.previewValues.push(value);

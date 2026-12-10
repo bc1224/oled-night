@@ -225,7 +225,7 @@
   const refreshRoots = new Map();
   let refreshFrame = null;
   let refreshIdle = false;
-  let refreshBatchLimit = 32;
+  let refreshBatchLimit = 32, bulkBatchLimit = 256;
   let refreshEpoch = 0;
   const surfaceEpoch = new WeakMap();
   let lastPaintFrame = null;
@@ -271,6 +271,8 @@
   const MAX_DEFERRED_PAINT = 2048;
   const MAX_OBSERVED_PAINT = 4096;
   const MAX_PENDING_OBSERVED_PAINT = 64;
+  const LARGE_ENABLE_ELEMENTS = 6000;
+  let settingsChanging = false;
   let viewportObserver = null;
 
   function forgetDeferredPaint(node) {
@@ -2592,7 +2594,7 @@
     return false;
   }
 
-  function* refreshElements(root) {
+  function* refreshElements(root, skipDescendants = null) {
     if (root instanceof Element) {
       if (root.matches(PRESERVE) || root.matches(NON_RENDERED) || isExternalOverlay(root)) return;
       if ((deferredPaint.has(root) || largeScopes.has(root)) && getComputedStyle(root).display === 'none') {
@@ -2600,18 +2602,18 @@
         return;
       }
       yield root;
-      if (isMedia(root)) return;
+      if (isMedia(root) || skipDescendants?.(root)) return;
       const shadow = shadowOf(root);
       if (shadow) {
         unresolvedShadowHosts.delete(root);
         adoptShadowRoot(shadow);
-        yield* refreshElements(shadow);
+        yield* refreshElements(shadow, skipDescendants);
       } else if (root.localName.includes('-')) {
         unresolvedShadowHosts.add(root);
         scheduleShadowDiscovery();
       }
     }
-    for (let node = root.firstElementChild; node; node = node.nextElementSibling) yield* refreshElements(node);
+    for (let node = root.firstElementChild; node; node = node.nextElementSibling) yield* refreshElements(node, skipDescendants);
   }
 
   function appendRefresh(batch, node) {
@@ -2643,7 +2645,8 @@
       // large documents, so tiny batches multiplied the total work: Wikipedia
       // spent about 8 s in 565 batches of 8 to 17 nodes after load.
       const budget = deadline && !deadline.didTimeout ? Math.max(6, Math.min(16, deadline.timeRemaining() - 2)) : 6;
-      const limit = Math.max(24, Math.min(256, Math.round(refreshBatchLimit * budget / 6)));
+      const bulk = [...refreshRoots.values()].some(state => state.bulk);
+      const limit = bulk ? bulkBatchLimit : Math.max(24, Math.min(256, Math.round(refreshBatchLimit * budget / 6)));
       for (const [root, state] of refreshRoots) {
         if (!root.isConnected) { refreshRoots.delete(root); continue; }
         let last = null, finished = false;
@@ -2673,7 +2676,8 @@
         // Retained paint can wait for idle time. Adapt below the existing
         // 96-node cap so complex CSS does not consume an entire input frame.
         const elapsed = performance.now() - started;
-        refreshBatchLimit = Math.max(8, Math.min(96, Math.round(count * 6 / Math.max(1, elapsed))));
+        if (bulk) bulkBatchLimit = Math.max(64, Math.min(4096, Math.round(elapsed < 100 ? count * 2 : elapsed > 200 ? count / 2 : count)));
+        else refreshBatchLimit = Math.max(8, Math.min(96, Math.round(count * 6 / Math.max(1, elapsed))));
         observer.takeRecords();
         recentBackgroundWrites.clear(); recentSharedBackgrounds.clear();
       }
@@ -2687,14 +2691,21 @@
   let themeSweepListening = false;
   const sweepRange = () => [scrollY - innerHeight / 2, scrollY + innerHeight * 2];
 
-  function startThemeSweep(root, add) {
-    const [top, bottom] = sweepRange(), rest = [];
-    for (const node of refreshElements(root)) {
+  function sweepInto(root, add, rest) {
+    const [top, bottom] = sweepRange(), y = scrollY, margin = innerHeight, far = new Set();
+    for (const node of refreshElements(root, node => far.has(node))) {
       const rect = node.getBoundingClientRect();
       if (!rect.width && !rect.height) continue;
-      const entry = [rect.top + scrollY, rect.bottom + scrollY, node];
-      if (entry[1] >= top && entry[0] <= bottom) add(node); else rest.push(entry);
+      const entry = [rect.top + y, rect.bottom + y, node];
+      if (entry[1] >= top && entry[0] <= bottom) { add(node); continue; }
+      if (entry[1] < top - margin || entry[0] > bottom + margin) { far.add(node); entry.push(true); }
+      rest.push(entry);
     }
+  }
+
+  function startThemeSweep(root, add) {
+    const rest = [];
+    sweepInto(root, add, rest);
     if (rest.length) themeSweeps.set(root, rest); else themeSweeps.delete(root);
     if (themeSweeps.size && !themeSweepListening) { themeSweepListening = true; document.addEventListener("scroll", sweepTheme, { capture: true, passive: true }); }
   }
@@ -2713,6 +2724,7 @@
       const rest = [];
       for (const entry of entries) {
         if (entry[1] < top || entry[0] > bottom) rest.push(entry);
+        else if (entry[2].isConnected && entry[3]) sweepInto(entry[2], node => appendRefresh(batch, node), rest);
         else if (entry[2].isConnected) appendRefresh(batch, entry[2]);
       }
       if (rest.length) themeSweeps.set(root, rest); else endThemeSweep(root);
@@ -5180,7 +5192,7 @@
       if (refreshIdle) cancelIdleCallback(refreshFrame); else cancelAnimationFrame(refreshFrame);
     }
     refreshFrame = null;
-    refreshBatchLimit = 32;
+    refreshBatchLimit = 32; bulkBatchLimit = 256;
     refreshRoots.clear();
     for (const root of [...themeSweeps.keys()]) endThemeSweep(root);
     parsingSurfaces.clear();
@@ -5362,7 +5374,15 @@
     document.addEventListener("loadeddata", onSheetLoad, true);
     document.addEventListener("load", onImageLoad, true);
     for (const type of INTERACTION_EVENTS) document.addEventListener(type, onInteraction, true);
-    process([root], [], true);
+    if (settingsChanging && document.body && document.getElementsByTagName("*").length > LARGE_ENABLE_ELEMENTS) {
+      largeScopes.add(root);
+      classSnapshots.set(root, root.getAttribute("class"));
+      themeSwitched.add(root);
+      retainedHeadFrames.delete(root);
+      process([root], [], false);
+      const state = refreshRoots.get(root);
+      if (state) state.bulk = true;
+    } else process([root], [], true);
     observer.takeRecords();
   }
 
@@ -5541,10 +5561,14 @@
   }
   if (globalThis.browser) chrome.storage.sync.get(DEFAULTS).then(applySettings);
   else chrome.storage.sync.get(DEFAULTS, applySettings);
+  const applyChangedSettings = (config, preview = false) => {
+    settingsChanging = true;
+    try { applySettings(config, preview); } finally { settingsChanging = false; }
+  };
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "sync") return;
-    if (globalThis.browser) chrome.storage.sync.get(DEFAULTS).then(applySettings);
-    else chrome.storage.sync.get(DEFAULTS, applySettings);
+    if (globalThis.browser) chrome.storage.sync.get(DEFAULTS).then(config => applyChangedSettings(config));
+    else chrome.storage.sync.get(DEFAULTS, config => applyChangedSettings(config));
   });
   try {
     matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applySettings(settings));
@@ -5562,7 +5586,7 @@
       return;
     }
     if (message?.type !== "oled-night-preview") return;
-    applySettings({ ...settings, ...message.patch }, true);
+    applyChangedSettings({ ...settings, ...message.patch }, true);
     if (isTopFrame) sendResponse({ ok: true, revision });
   });
   }

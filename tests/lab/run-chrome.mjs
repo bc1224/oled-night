@@ -187,7 +187,9 @@ try {
   // the unchanged idle ownership budget still catches retained observations.
   await page.eval('new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(done,0))))');
   const largeCounts=()=>options.eval(`(async()=>{const [t]=await chrome.tabs.query({url:${JSON.stringify(server.origin+'/lab/fixtures/large-updates.html')}});return (await chrome.tabs.sendMessage(t.id,{type:'oled-night-report'})).counts})()`);
-  const settledOwnership=await largeCounts();
+  let settledOwnership=await largeCounts();
+  for(let i=0;i<100&&settledOwnership.refreshRoots;i++){await wait(200);settledOwnership=await largeCounts()}
+  await page.eval('new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(done,0))))');settledOwnership=await largeCounts();
   await page.eval(`(${emptyRowLifecycle.toString()})()`);const emptyOwnership=await largeCounts();
   add('emptying then removing a virtual row releases its retained shell',emptyOwnership.paintContainers===settledOwnership.paintContainers,JSON.stringify({before:settledOwnership,after:emptyOwnership}));
   add('idle inbox releases per-row geometry observation after initial sampling',settledOwnership.observedPaint<=64,JSON.stringify(settledOwnership));

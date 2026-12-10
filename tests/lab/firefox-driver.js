@@ -106,7 +106,9 @@
     out.push({name:'disable removes shared paint and restores native selected row',ok:await inspect(()=>!document.querySelector('[data-oled-night-bg]')&&getComputedStyle(document.querySelector('.row')).backgroundColor==='rgb(242, 246, 252)')});
     await browser.storage.sync.set({extensionEnabled:true});await sleep(500);
  await inspect(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(done,0)))));
- const settledOwnership=(await browser.tabs.sendMessage(tab.id,{type:'oled-night-report'})).counts;
+ let settledOwnership=(await browser.tabs.sendMessage(tab.id,{type:'oled-night-report'})).counts;
+ for(let i=0;i<100&&settledOwnership.refreshRoots;i++){await sleep(200);settledOwnership=(await browser.tabs.sendMessage(tab.id,{type:'oled-night-report'})).counts}
+ await inspect(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(done,0)))));settledOwnership=(await browser.tabs.sendMessage(tab.id,{type:'oled-night-report'})).counts;
     await inspect(emptyRowLifecycle);const emptyOwnership=(await browser.tabs.sendMessage(tab.id,{type:'oled-night-report'})).counts;
     out.push({name:'emptying then removing a virtual row releases its retained shell',ok:emptyOwnership.paintContainers===settledOwnership.paintContainers,detail:JSON.stringify({before:settledOwnership,after:emptyOwnership})});
     out.push({name:'idle inbox releases per-row geometry observation after initial sampling',ok:settledOwnership.observedPaint<=64,detail:JSON.stringify(settledOwnership)});
