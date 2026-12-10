@@ -73,6 +73,16 @@ try {
   const inRange = await bg("age");
   await type("0"); await wait(400);
   check("typing: a value that goes :out-of-range repaints the field", await bg("age") !== inRange, `${inRange} -> ${await bg("age")}`);
+  await page.eval("document.activeElement.blur(); plain.value = ''"); await wait(400);
+  await page.eval("plain.focus(); plain.blur()"); await wait(400);
+  const blank = await bg("plain");
+  await page.eval("plain.focus()"); await wait(300);
+  await page.eval("plain.value = 'set by script'");
+  await wait(300);
+  await browser.send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowLeft", code: "ArrowLeft", windowsVirtualKeyCode: 37 }, S);
+  await browser.send("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowLeft", code: "ArrowLeft", windowsVirtualKeyCode: 37 }, S);
+  await wait(400);
+  check("typing: a value set by script after focus repaints the field on the next key", await bg("plain") === typed && typed !== blank, `${blank} -> ${await bg("plain")}, typed ${typed}`);
   for (const id of ["plain", "code", "age"]) {
     const color = await bg(id), lum = color.match(/[0-9.]+/g).slice(0, 3).reduce((a, x) => a + +x, 0) / 3;
     check(`typing: #${id} stays dark after typing`, lum < 90, color);
