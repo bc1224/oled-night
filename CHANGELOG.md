@@ -7,6 +7,12 @@
 - Sections that switch between light and dark themes, such as a panel that changes when you open it, no longer flash white.
 - Short pay-later messages and other small text frames (for example Klarna on Depop) are readable, and see-through frames stay black instead of showing a gray box.
 
+## Chrome theme 1.0.5
+
+- Inactive tabs are true black again in horizontal and vertical tabs. The gray inactive tabs from 1.0.4 were confusing.
+- The active tab and toolbar return to subtle charcoal (#303036), which is how Chrome tells the active tab apart from black tabs.
+- Inactive tab titles keep the brighter 1.0.4 color.
+
 ## Chrome theme 1.0.4
 
 - The toolbar and address bar are true black again, matching the tab strip.
