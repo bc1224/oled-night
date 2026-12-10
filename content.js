@@ -230,13 +230,12 @@
   const surfaceEpoch = new WeakMap();
   let lastPaintFrame = null;
   let pageFrameMarker = null;
-  let pageFrameMarkerLive = false;
+  let pageFrameMarkerRan = -Infinity;
   let pageFrameMarkerSince = 0;
   let insidePageFrame = false;
   let taskMutationFlush = false;
   const leavePageFrame = () => { insidePageFrame = false; };
-  const pageFrameExit = typeof globalThis.scheduler?.postTask === "function" ? null : new MessageChannel();
-  if (pageFrameExit) pageFrameExit.port1.onmessage = leavePageFrame;
+  let pageFrameExit = null;
   const retainedHeadFrames = new WeakMap();
   let parsedShadowCursor = null;
   let flushScheduled = false;
@@ -3476,16 +3475,18 @@
 
   function markPageFrame() {
     pageFrameMarker = null;
-    pageFrameMarkerLive = true;
+    pageFrameMarkerRan = performance.now();
     insidePageFrame = true;
-    if (pageFrameExit) pageFrameExit.port2.postMessage(null);
-    else globalThis.scheduler.postTask(leavePageFrame, { priority: "user-blocking" });
+    if (typeof globalThis.scheduler?.postTask === "function") globalThis.scheduler.postTask(leavePageFrame, { priority: "user-blocking" });
+    else {
+      if (!pageFrameExit) { pageFrameExit = new MessageChannel(); pageFrameExit.port1.onmessage = leavePageFrame; }
+      pageFrameExit.port2.postMessage(null);
+    }
     if (taskMutationFlush && flushScheduled && !flushMicrotask && !flushTimer && flushHandle !== null) {
       cancelAnimationFrame(flushHandle);
       flush();
     }
     if (observer && !document.hidden && performance.now() - pageFrameMarkerSince < 1000) pageFrameMarker = requestAnimationFrame(markPageFrame);
-    else pageFrameMarkerLive = false;
   }
 
   function flush() {
@@ -4639,7 +4640,7 @@
     }
     for (const root of changedRoots) if (shadowRoots.has(root)) ensureShadowSheet(root);
     if (scheduleBatch && (pendingTrees.size || pendingSelf.size || polarityDirty)) {
-      const sharesNextFrame = domReady && pageFrameMarkerLive && pageFrameMarker !== null && !insidePageFrame;
+      const sharesNextFrame = domReady && pageFrameMarker !== null && !insidePageFrame && performance.now() - pageFrameMarkerRan < 500;
       if (sharesNextFrame) taskMutationFlush = true;
       schedule(!nativeTextInputTurn && !sharesNextFrame);
       markPageFrames();
@@ -5261,7 +5262,7 @@
     nativeTextInputEpoch++;
     if (pageFrameMarker !== null) cancelAnimationFrame(pageFrameMarker);
     pageFrameMarker = null;
-    pageFrameMarkerLive = false;
+    pageFrameMarkerRan = -Infinity;
     taskMutationFlush = false;
     interactionSelf.clear();
     interactionTrees.clear();
