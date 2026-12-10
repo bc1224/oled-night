@@ -232,6 +232,7 @@
   let pageFrameMarker = null;
   let pageFrameMarkerRan = -Infinity;
   let pageFrameMarkerSince = 0;
+  let refreshWaitSince = null;
   let insidePageFrame = false;
   let taskMutationFlush = false;
   const leavePageFrame = () => { insidePageFrame = false; };
@@ -2644,7 +2645,9 @@
       onMutations(observer.takeRecords());
       // A mutation flush can run in the same frame as this callback. Avoid a
       // second authored-style measurement before the browser has painted.
-      if (document.timeline && lastPaintFrame === timestamp) { scheduleRefresh(); return; }
+      const now = performance.now(), busy = (document.timeline && lastPaintFrame === timestamp) || now - pageFrameMarkerSince < 100;
+      if (busy && now - (refreshWaitSince ??= now) < 1000) { scheduleRefresh(); return; }
+      if (!busy) refreshWaitSince = null;
       const batch = []; batch.icons = new Set(); batch.images = new Set();
       let count = 0;
       const traversed = [], open = new Set();
@@ -2688,6 +2691,7 @@
         observer.takeRecords();
         recentBackgroundWrites.clear(); recentSharedBackgrounds.clear();
       }
+      if (!refreshRoots.size) refreshWaitSince = null;
       scheduleRefresh();
     };
     refreshIdle = typeof requestIdleCallback === 'function';
@@ -5264,6 +5268,7 @@
     pageFrameMarker = null;
     pageFrameMarkerRan = -Infinity;
     taskMutationFlush = false;
+    refreshWaitSince = null;
     interactionSelf.clear();
     interactionTrees.clear();
     parsedShadowCursor = null;

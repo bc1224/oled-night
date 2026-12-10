@@ -26,10 +26,22 @@ window.startLoop = () => { const loop = () => { if (armed) { const done = armed;
 window.beforeMarker = () => new Promise(done => { armed = done; });
 </script></body></html>`).toString("base64");
 
+const rows = Array.from({ length: 1000 }, (_, i) => `<div class="row"><span>Message ${i}</span><b>Subject</b><span>Preview</span></div>`).join("");
+const longHtml = Buffer.from(`<!doctype html><html><head><style>
+body{margin:0;font:14px system-ui;background:#fff;color:#222}.row{height:24px}#pulse{width:20px;height:4px;background:#fff}
+body.alt .row{background:#f4f4f4}body.state-1 .row b{color:#333}
+</style></head><body><input id="search" type="search"><div id="pulse"></div><div id="history">${rows}</div>
+<script>
+window.typeBurst = (keys, gap) => new Promise(done => { let left = keys; const id = setInterval(() => { document.body.classList.toggle("state-" + (left % 2)); if (!--left) { clearInterval(id); done(); } }, gap); });
+window.pulse = () => { const step = () => { document.getElementById("pulse").classList.toggle("on"); requestAnimationFrame(step); }; requestAnimationFrame(step); };
+const lum = v => { const c = v.match(/[0-9.]+/g).slice(0, 3).map(x => { x /= 255; return x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; }); return c[0] * .2126 + c[1] * .7152 + c[2] * .0722; };
+window.lastRowLum = () => lum(getComputedStyle(document.querySelector(".row:last-child")).backgroundColor);
+</script></body></html>`).toString("base64");
+
 const browser = await launchChrome({ onEvent(event) {
   if (event.method !== "Fetch.requestPaused") return;
   browser.send("Fetch.fulfillRequest", { requestId: event.params.requestId, responseCode: 200,
-    responseHeaders: [{ name: "Content-Type", value: "text/html" }], body: html }, event.sessionId);
+    responseHeaders: [{ name: "Content-Type", value: "text/html" }], body: event.params.request.url.endsWith("/long") ? longHtml : html }, event.sessionId);
 } });
 let failures = 0, passes = 0;
 const check = (name, ok, detail = "") => { ok ? passes++ : failures++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`); };
@@ -41,9 +53,10 @@ try {
   await browser.send("Target.activateTarget", { targetId: page.targetId });
   await browser.send("Profiler.enable", {}, S);
   await page.go("https://shop.example/"); await wait(2500);
-  const flushes = async () => { const { result } = await browser.send("Profiler.takePreciseCoverage", {}, S); let n = 0;
-    for (const script of result) if (script.url.endsWith("/content.js")) for (const fn of script.functions) if (fn.functionName === "flush") n += fn.ranges[0].count;
+  const calls = async name => { const { result } = await browser.send("Profiler.takePreciseCoverage", {}, S); let n = 0;
+    for (const script of result) if (script.url.endsWith("/content.js")) for (const fn of script.functions) if (fn.functionName === name) n += fn.ranges[0].count;
     return n; };
+  const flushes = () => calls("flush");
   await browser.send("Profiler.startPreciseCoverage", { callCount: true, detailed: false }, S);
 
   check("task batching: an update made in an idle page's frame callback is dark in that frame", await page.eval("inFrame()") < 0.05);
@@ -64,6 +77,17 @@ try {
   check("task batching: a frame callback that runs before the batching marker is dark in that frame", await page.eval("beforeMarker()") < 0.05);
   await page.eval("burst(3)"); await wait(300);
   check("task batching: a task update while a page animation runs is dark when it first paints", await page.eval("inTask()") < 0.05);
+
+  await page.go("https://shop.example/long"); await wait(2500);
+  const elements = await page.eval("document.querySelectorAll('#history *').length");
+  await calls("decide");
+  await page.eval("typeBurst(26, 30)"); await wait(150);
+  const typing = await calls("decide");
+  check("task batching: fast typing does not repeat background recoloring of a large section", typing <= elements, `${typing} decisions for ${elements} elements`);
+  await page.eval("pulse()"); await wait(300);
+  await page.eval("document.body.classList.add('alt')");
+  await wait(2500);
+  check("task batching: background recoloring finishes while the page updates every frame", await page.eval("lastRowLum()") < 0.05);
 } finally { await browser.close(); }
 console.log(`${passes} passed, ${failures} failed`);
 process.exit(failures ? 1 : 0);
