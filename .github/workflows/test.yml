@@ -44,6 +44,7 @@ jobs:
           node tests/e2e/nested-hover-work.mjs
           node tests/e2e/task-mutation-batching.mjs
           node tests/e2e/text-field-typing.mjs
+          node tests/e2e/typing-churn.mjs
           node tests/e2e/historical-fixes.mjs
         env:
           CHROME_PATH: /usr/bin/google-chrome

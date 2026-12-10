@@ -997,20 +997,19 @@
   }
 
   function isControlAsset(element, computed, source) {
-    if (isProductMedia(element)) return false;
     const named = /(?:icon|sprite|bell|hamburger|menu|search|cart|bag)(?:[\W_]|$)/i.test(`${element.className} ${source}`);
     const labelledImage = element.localName === "img" &&
       /\b(?:payment|card|crypto|currency|back|icon|menu|notification|search|cart|bag)\b/i.test(element.alt || "");
     return (named || labelledImage) &&
       parseFloat(computed.width) >= 8 && parseFloat(computed.width) <= 48 &&
       parseFloat(computed.height) >= 8 && parseFloat(computed.height) <= 48 &&
-      !!element.closest('a, button, [role="button"], [role="radio"], [aria-haspopup], [data-action]');
+      !isProductMedia(element) && !!element.closest('a, button, [role="button"], [role="radio"], [aria-haspopup], [data-action]');
   }
 
   function isLabelledRowIcon(element, computed, source) {
-    if (isProductMedia(element) || !/icon(?:[\W_]|$)/i.test(`${element.className} ${source}`)) return false;
+    if (!/icon(?:[\W_]|$)/i.test(`${element.className} ${source}`)) return false;
     const w = parseFloat(computed.width), h = parseFloat(computed.height);
-    if (!(w >= 12 && w <= 32 && h >= 12 && h <= 32)) return false;
+    if (!(w >= 12 && w <= 32 && h >= 12 && h <= 32) || isProductMedia(element)) return false;
     for (let node = element.parentElement, depth = 0; node && depth < 3; node = node.parentElement, depth++) {
       const text = node.textContent.trim();
       if (text) return text.length <= 40 && node.getElementsByTagName("img").length <= 2;
@@ -2232,11 +2231,12 @@
       /(?:^|[\s_./#-])(?:logo|wordmark)(?:[\s_./?#-]|$)/i.test(`${img.alt} ${img.className} ${img.id} ${img.currentSrc || img.src}`);
     // A wall logo needs readable pixels as proof; it never takes the
     // cross-origin fallback that named logos use.
-    const wallLogo = !namedLogo && !isProductMedia(img) && inLogoWall(img);
+    const productMedia = isProductMedia(img);
+    const wallLogo = !namedLogo && !productMedia && inLogoWall(img);
     // Pixel shape is supporting evidence, never permission to alter a photo.
     // Dark transparent product cutouts can look exactly like sparse black ink.
-    const rowIcon = !namedLogo && !wallLogo && !isProductMedia(img) && isLabelledRowIcon(img, ctx.style(img), img.currentSrc || img.src);
-    if (isProductMedia(img) || (!namedLogo && !wallLogo && !rowIcon && !isControlAsset(img, ctx.style(img), img.currentSrc || img.src))) {
+    const rowIcon = !namedLogo && !wallLogo && !productMedia && isLabelledRowIcon(img, ctx.style(img), img.currentSrc || img.src);
+    if (productMedia || (!namedLogo && !wallLogo && !rowIcon && !isControlAsset(img, ctx.style(img), img.currentSrc || img.src))) {
       img.removeAttribute(LOGO); img.removeAttribute(LOGO_INK); return;
     }
     const logoBackdrop = backdropOf(img, ctx);
