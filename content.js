@@ -4018,6 +4018,18 @@
     return node instanceof Element && node.matches('style, link[rel~="stylesheet"]') && !node.id.startsWith("oled-night-");
   }
 
+  function coverableCopies(media, copies) {
+    const underlay = media.getBoundingClientRect();
+    if (!underlay.width || !underlay.height) return copies;
+    const coverable = new Set();
+    for (const copy of copies) {
+      if (!copy.isConnected) { copies.delete(copy); continue; }
+      const frame = copy.parentElement?.getBoundingClientRect();
+      if (!frame || (underlay.width >= frame.width * 0.7 && underlay.height >= frame.height * 0.7)) coverable.add(copy);
+    }
+    return coverable;
+  }
+
   function queueMediaCopies(copies) {
     for (const copy of copies) {
       if (!copy.isConnected) { copies.delete(copy); continue; }
@@ -4041,7 +4053,7 @@
   function onSheetLoad(event) {
     if (!observer) return;
     const copies = mediaCopies.get(event.target);
-    if (copies) { queueMediaCopies(copies); schedule(); }
+    if (copies) { queueMediaCopies(event.target.matches("img, video") ? coverableCopies(event.target, copies) : copies); schedule(); }
     if (!isPageSheet(event.target)) return;
     queuePageSheet(event.target, true, event.isTrusted);
     schedule();
