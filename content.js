@@ -229,6 +229,14 @@
   let refreshEpoch = 0;
   const surfaceEpoch = new WeakMap();
   let lastPaintFrame = null;
+  let pageFrameMarker = null;
+  let pageFrameMarkerLive = false;
+  let pageFrameMarkerSince = 0;
+  let insidePageFrame = false;
+  let taskMutationFlush = false;
+  const leavePageFrame = () => { insidePageFrame = false; };
+  const pageFrameExit = typeof globalThis.scheduler?.postTask === "function" ? null : new MessageChannel();
+  if (pageFrameExit) pageFrameExit.port1.onmessage = leavePageFrame;
   const retainedHeadFrames = new WeakMap();
   let parsedShadowCursor = null;
   let flushScheduled = false;
@@ -3461,7 +3469,27 @@
     return dark;
   }
 
+  function markPageFrames() {
+    pageFrameMarkerSince = performance.now();
+    if (pageFrameMarker === null && !document.hidden) pageFrameMarker = requestAnimationFrame(markPageFrame);
+  }
+
+  function markPageFrame() {
+    pageFrameMarker = null;
+    pageFrameMarkerLive = true;
+    insidePageFrame = true;
+    if (pageFrameExit) pageFrameExit.port2.postMessage(null);
+    else globalThis.scheduler.postTask(leavePageFrame, { priority: "user-blocking" });
+    if (taskMutationFlush && flushScheduled && !flushMicrotask && !flushTimer && flushHandle !== null) {
+      cancelAnimationFrame(flushHandle);
+      flush();
+    }
+    if (observer && !document.hidden && performance.now() - pageFrameMarkerSince < 1000) pageFrameMarker = requestAnimationFrame(markPageFrame);
+    else pageFrameMarkerLive = false;
+  }
+
   function flush() {
+    taskMutationFlush = false;
     flushScheduled = false;
     flushMicrotask = false;
     flushHandle = null;
@@ -4610,7 +4638,12 @@
       }
     }
     for (const root of changedRoots) if (shadowRoots.has(root)) ensureShadowSheet(root);
-    if (scheduleBatch && (pendingTrees.size || pendingSelf.size || polarityDirty)) schedule(!nativeTextInputTurn);
+    if (scheduleBatch && (pendingTrees.size || pendingSelf.size || polarityDirty)) {
+      const sharesNextFrame = domReady && pageFrameMarkerLive && pageFrameMarker !== null && !insidePageFrame;
+      if (sharesNextFrame) taskMutationFlush = true;
+      schedule(!nativeTextInputTurn && !sharesNextFrame);
+      markPageFrames();
+    }
   }
 
   const ACCENT = `input[${MARK}~="bg"], textarea[${MARK}~="bg"], select[${MARK}~="bg"], button[${MARK}~="bg"] { accent-color: #66a3ff; }`;
@@ -5226,6 +5259,10 @@
     interactionFrame = null;
     nativeTextInputTurn = false;
     nativeTextInputEpoch++;
+    if (pageFrameMarker !== null) cancelAnimationFrame(pageFrameMarker);
+    pageFrameMarker = null;
+    pageFrameMarkerLive = false;
+    taskMutationFlush = false;
     interactionSelf.clear();
     interactionTrees.clear();
     parsedShadowCursor = null;
