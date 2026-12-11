@@ -1,0 +1,11 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Pale chart tint</title>
+<style>body{margin:0;padding:24px;background:#fff;color:#222;font:16px system-ui,sans-serif}.plot{background:#fff;width:600px}</style>
+</head><body><h1>Portfolio value</h1><p>Value over the trading day.</p>
+<div class="plot"><svg id="graph" aria-label="performance graph" width="600" height="220" viewBox="0 0 600 220">
+<defs><linearGradient id="fade" x1="0" x2="0" y1="0" y2="1"><stop offset="35%" stop-color="#fff"/><stop offset="52%" stop-color="#faf8f5"/></linearGradient></defs>
+<rect id="rest" x="400" y="0" width="200" height="220" fill="url(#fade)"/>
+<path id="tint" d="M0 220L0 150L80 120L160 140L240 80L320 60L400 100L400 220Z" fill="#faf8f5"/>
+<path id="line" d="M0 150L80 120L160 140L240 80L320 60L400 100" fill="none" stroke="#1bc245" stroke-width="2"/>
+<rect id="bar" x="420" y="180" width="20" height="40" fill="#111"/>
+<rect id="midBar" x="460" y="160" width="20" height="60" fill="#777"/>
+</svg></div></body></html>

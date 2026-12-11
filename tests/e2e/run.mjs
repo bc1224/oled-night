@@ -198,6 +198,28 @@ try {
   check("light surface guard: a frame over a dark-mapped page stays transparent with light ink", framed[4].themed && framed[4].transparentFrame && lum(framed[4].ink) > .5 && framed[4].ratio >= 4.5, JSON.stringify(framed[4]));
   if (process.env.OLED_TEST_SCOPE === "guard") break suite;
 
+  await page.go(site("127.0.0.1", "pattern-text-clipped-field.html"));
+  const pairRatio = (a, b) => (Math.max(lum(a), lum(b)) + .05) / (Math.min(lum(a), lum(b)) + .05);
+  for (const id of ["clipped", "clippedSearch"]) {
+    const shadow = await css(id, "boxShadow"), ink = await css(id, "color");
+    const fill = (shadow.match(/rgba?\([^)]*\)/) || [])[0];
+    check(`text-clipped field: ${id} paints its inset-shadow box dark under light ink`, !!fill && lum(fill) < .05 && pairRatio(ink, fill) >= 4.5, `${shadow} / ${ink}`);
+  }
+  check("text-clipped field: a plain light field still darkens", lum(await css("plain", "backgroundColor")) < .05);
+  await page.go(site("127.0.0.1", "pattern-pale-chart-tint.html"));
+  check("pale chart tint: a neutral area barely off the plot stays a faint tint", lum(await css("tint", "fill")) < .05, await css("tint", "fill"));
+  check("pale chart tint: dark and mid neutral series stay light", lum(await css("bar", "fill")) > .2 && lum(await css("midBar", "fill")) > .2, `${await css("bar", "fill")} / ${await css("midBar", "fill")}`);
+  check("pale chart tint: the colored line keeps its color", (await css("line", "stroke")) === "rgb(27, 194, 69)");
+  await page.go(site("127.0.0.1", "pattern-unnamed-control-glyph.html"), 1200);
+  const glyphMarks = id => page.eval(`(e => ({ invert: e.hasAttribute('data-oled-night-logo'), ink: e.hasAttribute('data-oled-night-logo-ink'), filter: getComputedStyle(e).filter }))(document.getElementById(${JSON.stringify(id)}))`);
+  const crossGlyph = await glyphMarks("crossGlyph"), localGlyph = await glyphMarks("localGlyph");
+  check("unnamed control glyph: a dark cross-origin line icon in a labelled link is lifted", crossGlyph.ink || crossGlyph.invert, JSON.stringify(crossGlyph));
+  check("unnamed control glyph: a dark same-origin line icon in a labelled link is lifted", localGlyph.invert || localGlyph.ink, JSON.stringify(localGlyph));
+  const emojiGlyph = await glyphMarks("emojiGlyph"), colorGlyph = await glyphMarks("colorGlyph"), rasterAvatar = await glyphMarks("rasterAvatar");
+  check("unnamed control glyph: emoji, raster avatars and colored glyphs are never inverted",
+    !emojiGlyph.invert && !emojiGlyph.ink && !rasterAvatar.invert && !rasterAvatar.ink && !colorGlyph.invert, JSON.stringify({ emojiGlyph, rasterAvatar, colorGlyph }));
+  if (process.env.OLED_TEST_SCOPE === "paint-patterns") break suite;
+
   await page.go(site("127.0.0.1", "indicators.html"));
   const contrast = (a,b) => (Math.max(lum(a),lum(b))+.05)/(Math.min(lum(a),lum(b))+.05);
   check("ratings: neutral fill contrasts with track", contrast(await css("fill","backgroundColor"),await css("track","backgroundColor")) >= 3);
