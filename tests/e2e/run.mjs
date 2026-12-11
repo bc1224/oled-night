@@ -151,7 +151,7 @@ try {
     check("full-page light wrapper never paints before the theme applies", earlyRuns.every(frames => frames.length) && !earlyLight.length, JSON.stringify(earlyLight.slice(0, 3)));
   };
   if (process.env.OLED_TEST_SCOPE === "early") { await earlyWrapperChecks(); break suite; }
-  if (process.env.OLED_TEST_SCOPE === "preview") { await setSettings({extensionEnabled:true,globalEnabled:true}); await page.go(site('127.0.0.1','rows.html'),2500); await previewTuningScenario({page,ext,url:site('127.0.0.1','rows.html'),check,sleep}); break suite; }
+  if (process.env.OLED_TEST_SCOPE === "preview") { await setSettings({extensionEnabled:true,globalEnabled:true}); await page.go(site('127.0.0.1','rows.html'),2500); await page.eval("(()=>{const list=document.getElementById('list');for(let i=0;i<121;i++){const token=document.createElement('p');token.textContent='token '+i;list.prepend(token)}})()"); await sleep(500); await previewTuningScenario({page,ext,url:site('127.0.0.1','rows.html'),check,sleep}); break suite; }
   const themeContrast = (a,b) => (Math.max(lum(a),lum(b))+.05)/(Math.min(lum(a),lum(b))+.05);
   const themeChecks = async () => {
     await page.go(site("127.0.0.1", "nested-theme-attribute.html"), 1200);
