@@ -379,6 +379,17 @@
     if (hiders.length) watchHiddenPaint(root, hiders);
   }
 
+  function settleShownHiddenPaint(decided, trees) {
+    if (!hiddenPaint.size) return;
+    const roots = new Set(trees);
+    for (const node of decided) {
+      if (!hiddenPaint.has(node)) continue;
+      let tree = node;
+      while (tree && !roots.has(tree)) tree = parentAcrossShadow(tree);
+      if (tree && node.checkVisibility()) { dropShownHiders(node); forgetHiddenPaint(node); }
+    }
+  }
+
   function deferNonRendered(root) {
     if (!(root instanceof Element) || !root.isConnected || !hiddenHiders.size) return false;
     const hiders = [];
@@ -3409,6 +3420,7 @@
       }
     }
     const decisions = paintList.map((element) => decide(element, ctx));
+    settleShownHiddenPaint(paintList, trees);
     for (const root of trees) rememberHiddenPaint(root);
     const iconDecisions = [];
     for (const icon of list.icons) if (icon.isConnected) decideSvg(icon, ctx, iconDecisions);
