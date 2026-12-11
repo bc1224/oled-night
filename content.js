@@ -2308,10 +2308,22 @@
 
   let attributeStyles = null;
   let pageBlocksStyles = false;
-  document.addEventListener("securitypolicyviolation", event => {
-    if (event.disposition === "enforce" && /^style-src/.test(event.effectiveDirective || event.violatedDirective || "")) pageBlocksStyles = true;
-  }, true);
+  let stylePolicyReports = null;
+  const notePolicyViolation = (violation) => {
+    if (violation && violation.disposition === "enforce" && /^style-src/.test(violation.effectiveDirective || violation.violatedDirective || "")) pageBlocksStyles = true;
+  };
+  const watchStylePolicy = () => {
+    if (stylePolicyReports) return;
+    if (typeof ReportingObserver === "function") {
+      stylePolicyReports = new ReportingObserver(reports => { for (const report of reports) notePolicyViolation(report.body); }, { types: ["csp-violation"], buffered: true });
+      stylePolicyReports.observe();
+    } else {
+      stylePolicyReports = true;
+      document.addEventListener("securitypolicyviolation", notePolicyViolation, true);
+    }
+  };
   const attributeStylesApply = () => {
+    if (stylePolicyReports?.takeRecords) for (const report of stylePolicyReports.takeRecords()) notePolicyViolation(report.body);
     if (pageBlocksStyles) return false;
     if (attributeStyles === null) {
       const probe = document.createElement("div");
@@ -5406,6 +5418,7 @@
     remeasurePolarity(false);
     schemeSensitive = ["r", "g", "b", "a"].some((channel) => pageColor[channel] !== original[channel]);
     pageColor = original;
+    watchStylePolicy();
     observer = new MutationObserver(onMutations);
     unavailableSheets.clear();
     for(const node of document.querySelectorAll('style, link[rel~="stylesheet"]')) if(isPageSheet(node)) {
