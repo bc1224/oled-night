@@ -1,11 +1,26 @@
 # Changelog
 
+## 0.6.110
+
+- Busy pages that change constantly, like inboxes and live feeds, scroll and update more smoothly with OLED Night on, especially on slower computers.
+- No new permissions; Chrome theme remains 1.0.5.
+
+## 0.6.109
+
+- The optional "Leave a rating" link in the popup now appears after three days and three popup opens, instead of a week and five. It still shows at most once and never returns after you click or dismiss it.
+- No new permissions; Chrome theme remains 1.0.5.
+
 ## 0.6.108
 
 - Pages no longer flash bright white while they load. The page stays black until OLED Night has darkened it.
 - Turning OLED Night on over a very large page (for example Slickdeals) no longer freezes it for seconds. The visible part darkens first and the rest follows in small steps.
 - Sections that switch between light and dark themes, such as a panel that changes when you open it, no longer flash white.
 - Short pay-later messages and other small text frames (for example Klarna on Depop) are readable, and see-through frames stay black instead of showing a gray box.
+
+## Chrome theme 1.0.5
+
+- Inactive tabs are true black again in horizontal and vertical tabs. The gray inactive tabs from 1.0.4 were confusing.
+- The toolbar and address bar stay black to the eye: they are now near-black (#101012), just enough for Chrome to draw the active tab and tab dividers.
 
 ## Chrome theme 1.0.4
 

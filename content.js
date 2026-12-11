@@ -2,7 +2,7 @@
   "use strict";
   const chrome = globalThis.browser || globalThis.chrome;
 
-  const VERSION = "0.6.108";
+  const VERSION = "0.6.110";
   const Settings = globalThis.OledNightSettings;
   const DEFAULTS = Settings.DEFAULTS;
   const MEDIA_SELECTOR = "img, picture, video, canvas, svg, iframe, object, embed, shreddit-player, shreddit-async-loader, shreddit-media-lightbox, zoomable-img";
@@ -75,7 +75,7 @@
   // foreign attributes or styles. Marking them causes both extensions to
   // repeatedly undo each other's mutations and can interrupt autofill.
   const isExternalOverlay = (element) => element.getAttribute("popover") === "manual" &&
-    element.style.position === "fixed" && element.style.zIndex === "2147483647";
+    ownStyle(element).position === "fixed" && ownStyle(element).zIndex === "2147483647";
   const STATE_ATTRIBUTES = ["aria-selected", "aria-checked", "aria-current", "aria-pressed", "aria-expanded", "aria-disabled", "data-state", "data-highlighted", "selected", "disabled", "open", "hidden"];
   const classSnapshots = new WeakMap();
   const sheetSnapshots = new WeakMap();
@@ -419,7 +419,7 @@
       const branch = list.filter(node => node === root || root.contains(node));
       if (!branch.length || branch.some(node => node.localName.includes("-") || node.shadowRoot ||
           !applied.has(node) || !overridesIntact(node) || inlineStyles.get(node) !== inlineSignature(node) ||
-          node.matches('input,textarea,select,button') || /position|transform|translate|rotate|scale|margin|float|animation|text-indent/i.test(node.style.cssText.replace(/--oln-[^;]+;?/g, '')))) continue;
+          node.matches('input,textarea,select,button') || /position|transform|translate|rotate|scale|margin|float|animation|text-indent/i.test(ownStyle(node).cssText.replace(/--oln-[^;]+;?/g, '')))) continue;
       if (!deferredPaint.has(root) && deferredPaint.size >= MAX_DEFERRED_PAINT) continue;
       if (!observePaint(root, true)) continue;
       deferredPaint.add(root);
@@ -1723,7 +1723,7 @@
     for (; node instanceof HTMLElement; node = node.parentElement) {
       if (memo.has(node)) { result = memo.get(node); break; }
       chain.push(node);
-      if (node.style.getPropertyPriority("color") === "important" && !node.style.getPropertyValue("-webkit-text-fill-color")) { result = true; break; }
+      if (ownStyle(node).getPropertyPriority("color") === "important" && !ownStyle(node).getPropertyValue("-webkit-text-fill-color")) { result = true; break; }
       if (node === document.body) break;
     }
     for (const visited of chain) memo.set(visited, result);
@@ -1819,10 +1819,10 @@
     const visit = (node, inherited, draw = true) => {
       if (!/^(svg|symbol|g|defs|path|rect|circle|ellipse|line|polyline|polygon|title|desc)$/.test(node.localName) || node.hasAttribute("class") ||
           ["filter", "mask", "clip-path"].some(key => node.hasAttribute(key)) ||
-          Array.from(node.style || []).some(key => !/^(display|visibility|color|fill|stroke|opacity|fill-opacity|stroke-opacity|fill-rule|clip-rule|stroke-width|stroke-linecap|stroke-linejoin|stroke-miterlimit|stroke-dasharray|stroke-dashoffset)$/.test(key))) { unknown = true; return; }
+          Array.from(ownStyle(node) || []).some(key => !/^(display|visibility|color|fill|stroke|opacity|fill-opacity|stroke-opacity|fill-rule|clip-rule|stroke-width|stroke-linecap|stroke-linejoin|stroke-miterlimit|stroke-dasharray|stroke-dashoffset)$/.test(key))) { unknown = true; return; }
       const state = { ...inherited };
       for (const key of ["color", "fill", "stroke"]) {
-        const value = (node.style?.getPropertyValue(key) || node.getAttribute(key) || "").trim();
+        const value = (ownStyle(node)?.getPropertyValue(key) || node.getAttribute(key) || "").trim();
         if (value && value !== "inherit") { state[key] = value; if (key !== "color") state[key + "Fixed"] = !/^currentcolor$/i.test(value); }
       }
       if (draw && /^(path|rect|circle|ellipse|line|polyline|polygon)$/.test(node.localName)) for (const key of ["fill", "stroke"]) {
@@ -2025,7 +2025,7 @@
             if (color && color.a >= .5) paints.push(color);
             let authored = '';
             for (let node = part, depth = 0; node && depth < 16; node = node.parentElement, depth++) {
-              authored = node.style?.[name] || node.getAttribute(name) || '';
+              authored = ownStyle(node)?.[name] || node.getAttribute(name) || '';
               if (authored || node === svg) break;
             }
             if (authored.toLowerCase() !== 'currentcolor' || paint !== s.color) currentColorOnly = false;
@@ -2308,7 +2308,7 @@
   function overridesIntact(element, signature = applied.get(element)) {
     if (signature === undefined) return true;
     const keys = (element.getAttribute(MARK) || "").split(" ").filter(Boolean);
-    return keys.map(key => `${key}=${element.style.getPropertyValue(`--oln-${key}`)}`).join(";") === signature;
+    return keys.map(key => `${key}=${ownStyle(element).getPropertyValue(`--oln-${key}`)}`).join(";") === signature;
   }
 
   const signatureOf = (found) => Object.keys(found).map((key) => `${key}=${found[key]}`).join(";");
@@ -2316,6 +2316,62 @@
   function unchanged(element, found) {
     const signature = signatureOf(found);
     return (applied.get(element) || "") === signature && overridesIntact(element, signature);
+  }
+
+  let attributeStyles = null;
+  let pageBlocksStyles = false;
+  let stylePolicyReports = null;
+  const notePolicyViolation = (violation) => {
+    if (violation && violation.disposition === "enforce" && /^style-src/.test(violation.effectiveDirective || violation.violatedDirective || "")) pageBlocksStyles = true;
+  };
+  const watchStylePolicy = () => {
+    if (stylePolicyReports) return;
+    if (typeof ReportingObserver === "function") {
+      stylePolicyReports = new ReportingObserver(reports => { for (const report of reports) notePolicyViolation(report.body); }, { types: ["csp-violation"], buffered: true });
+      stylePolicyReports.observe();
+    } else {
+      stylePolicyReports = true;
+      document.addEventListener("securitypolicyviolation", notePolicyViolation, true);
+    }
+  };
+  const attributeStylesApply = () => {
+    if (stylePolicyReports?.takeRecords) for (const report of stylePolicyReports.takeRecords()) notePolicyViolation(report.body);
+    if (pageBlocksStyles) return false;
+    if (attributeStyles === null) {
+      const probe = document.createElement("div");
+      probe.setAttribute("style", "--oln-probe: 1");
+      attributeStyles = probe.style.getPropertyValue("--oln-probe").trim() === "1";
+      if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => { attributeStyles = null; }, { once: true });
+    }
+    return attributeStyles;
+  };
+  const styleViews = new Map();
+  function ownStyle(element) {
+    if (pageBlocksStyles || attributeStyles === false) return element.style;
+    const text = element.getAttribute("style") || "";
+    let view = styleViews.get(text);
+    if (!view) {
+      if (styleViews.size > 4096) styleViews.clear();
+      view = document.createElement("div").style;
+      view.cssText = text;
+      styleViews.set(text, view);
+    }
+    return view;
+  }
+  let inlineDraft = null;
+  // RULE: page elements get inline values as style attribute text, never through element.style, which keeps each edited element slower to paint in every later frame.
+  function writeInline(element, changes) {
+    if (!changes.size) return;
+    if (!attributeStylesApply()) {
+      for (const [name, value] of changes) if (value === null) element.style.removeProperty(name); else element.style.setProperty(name, value);
+      return;
+    }
+    const draft = (inlineDraft ||= document.createElement("div")).style;
+    const before = element.getAttribute("style");
+    draft.cssText = before || "";
+    for (const [name, value] of changes) if (value === null) draft.removeProperty(name); else draft.setProperty(name, value);
+    const text = draft.cssText;
+    if (text !== (before || "")) element.setAttribute("style", text);
   }
 
   function write(element, found, same = unchanged(element, found)) {
@@ -2334,12 +2390,14 @@
       const end = part.indexOf("=");
       if (end > 0) previous.add(part.slice(0, end));
     }
-    for (const key of previous) if (PROPS.includes(key) && !(key in found)) element.style.removeProperty(`--oln-${key}`);
+    const changes = new Map();
+    for (const key of previous) if (PROPS.includes(key) && !(key in found)) changes.set(`--oln-${key}`, null);
     for (const key of keys) {
       const name = `--oln-${key}`;
-      if (element.style.getPropertyValue(name) !== String(found[key]) || element.style.getPropertyPriority(name))
-        element.style.setProperty(name, found[key]);
+      if (ownStyle(element).getPropertyValue(name) !== String(found[key]) || ownStyle(element).getPropertyPriority(name))
+        changes.set(name, String(found[key]));
     }
+    writeInline(element, changes);
     if (keys.length) {
       const mark = keys.join(" ");
       if (element.getAttribute(MARK) !== mark) element.setAttribute(MARK, mark);
@@ -3003,11 +3061,11 @@
   function hasNativeInkSource(node, ink, scope) {
     if (!scope || scope.mayAnimate || !ink) return false;
     for (; node; node = inheritanceParent(node)) {
-      if (node.style.getPropertyValue('all')) return false;
+      if (ownStyle(node).getPropertyValue('all')) return false;
       let color = null, priority = null, value = '';
-      if (node.style.color) {
-        value = node.style.color; color = colorsApi().parseColor(value);
-        priority = [node.style.getPropertyPriority('color') === 'important' ? 1 : 0,1,0,0];
+      if (ownStyle(node).color) {
+        value = ownStyle(node).color; color = colorsApi().parseColor(value);
+        priority = [ownStyle(node).getPropertyPriority('color') === 'important' ? 1 : 0,1,0,0];
       }
       for (const rule of scope.rules) {
         if ((!rule.ink && !rule.resetsInk) || !node.matches(rule.selector)) continue;
@@ -3025,7 +3083,7 @@
   }
 
   function inheritsPlainInk(node, scope, contexts) {
-    if (!scope || scope.mayAnimate || node.hasAttribute(MARK) || node.childElementCount || node.style.length ||
+    if (!scope || scope.mayAnimate || node.hasAttribute(MARK) || node.childElementCount || ownStyle(node).length ||
         !/^(p|span|b|strong|em|i|small)$/.test(node.localName) || !plainDocumentContext(node, contexts) ||
         !node.parentElement?.getAttribute(MARK)?.split(' ').includes('fg') || !overridesIntact(node.parentElement)) return false;
     if (scope.rules.some(rule => node.matches(rule.selector))) return false;
@@ -3226,7 +3284,7 @@
       const root = node.getRootNode();
       const uncertain = node.assignedSlot || node.hasAttribute("part") || node.localName.includes("-") ||
         /^(q|input|button|select|textarea|progress|meter)$/.test(node.localName) ||
-        node.style.transition || node.style.transitionDuration;
+        ownStyle(node).transition || ownStyle(node).transitionDuration;
       if (!uncertain) {
         if (!transitionScopes.has(root)) transitionScopes.set(root, hasAuthoredRules(root, "transition"));
         const rules = transitionScopes.get(root);
@@ -3275,7 +3333,7 @@
     // Finish every transition read before setting guards. Interleaving these
     // writes with computed-style reads repeatedly flushes unrelated page CSS.
     for (const [node, transition] of motion) {
-      node.style.setProperty("--oln-motion", transition);
+      writeInline(node, new Map([["--oln-motion", transition]]));
       node.setAttribute(MOTION, "");
     }
     // A page sheet missing at startup is now applied: read the page color it
@@ -3453,7 +3511,7 @@
     if (first) getComputedStyle(first).color;
     for (const node of calm) node.removeAttribute(NOANIM);
     for (const node of calmSelf) node.removeAttribute(NOANIM_SELF);
-    for (const [node] of motion) { node.removeAttribute(MOTION); node.style.removeProperty("--oln-motion"); }
+    for (const [node] of motion) { node.removeAttribute(MOTION); writeInline(node, new Map([["--oln-motion", null]])); }
     for (const node of paintList) {
       mediaCopyMeasurements.delete(node);
       if (typedFields.has(node)) textFieldPaint.set(node, textFieldSnapshot(node));
@@ -3585,7 +3643,7 @@
   // Ignore compositor-only animation churn, but retain all other declarations
   // and page custom properties: they can change inherited colors indirectly.
   function inlineSignature(element) {
-    const style = element.style;
+    const style = ownStyle(element);
     if (!style) return "";
     const parts = [];
     for (let i = 0; i < style.length; i++) {
@@ -4190,8 +4248,8 @@
     // The proof above already verified every override and native declaration.
     // Only this background can differ. Avoid rereading/rebuilding every other
     // inline property, and recognize this exact write on observer delivery.
-    if (found.bg !== next.bg || node.style.getPropertyPriority('--oln-bg')) {
-      node.style.setProperty('--oln-bg', next.bg);
+    if (found.bg !== next.bg || ownStyle(node).getPropertyPriority('--oln-bg')) {
+      writeInline(node, new Map([['--oln-bg', next.bg]]));
       applied.set(node, signatureOf(next));
       if (recentBackgroundWrites.size < 2048) recentBackgroundWrites.set(node, node.getAttribute('style'));
     }
@@ -4918,13 +4976,13 @@
       } else if (!darkCanvas && image.includes("gradient(")) {
         const stops = (image.match(/rgba?\([^)]*\)/g) || []).map(token => colors.parseColor(token));
         if (stops.length && stops.every(stop => stop && (stop.a === 0 || darkNeutral(stop))) && stops.some(stop => stop.a < 1)) {
-          element.style.setProperty("--oln-scrim-img", image.replace(/rgba?\([^)]*\)/g, token => `rgba(255, 255, 255, ${colors.parseColor(token).a})`));
+          writeInline(element, new Map([["--oln-scrim-img", image.replace(/rgba?\([^)]*\)/g, token => `rgba(255, 255, 255, ${colors.parseColor(token).a})`)]]));
           element.setAttribute(SCRIM, "img");
         }
       }
       const fill = colors.parseColor(style.backgroundColor);
       if (!darkCanvas && fill && fill.a >= .15 && fill.a < .95 && darkNeutral(fill)) {
-        element.style.setProperty("--oln-scrim", `rgba(255, 255, 255, ${fill.a})`);
+        writeInline(element, new Map([["--oln-scrim", `rgba(255, 255, 255, ${fill.a})`]]));
         element.setAttribute(SCRIM, element.hasAttribute(SCRIM) ? "img bg" : "bg");
       }
     };
@@ -4954,8 +5012,7 @@
       clearTimeout(frame);
       for (const element of document.querySelectorAll(`[${UNFLIP}], [${KEEP}], [${SCRIM}]`)) {
         for (const name of [UNFLIP, KEEP, SCRIM]) element.removeAttribute(name);
-        element.style.removeProperty("--oln-scrim");
-        element.style.removeProperty("--oln-scrim-img");
+        writeInline(element, new Map([["--oln-scrim", null], ["--oln-scrim-img", null]]));
       }
     };
   }
@@ -5397,7 +5454,7 @@
       }
       for (const element of scope.querySelectorAll(`[${MARK}]`)) {
         element.removeAttribute(MARK);
-        for (const key of PROPS) element.style.removeProperty(`--oln-${key}`);
+        writeInline(element, new Map(PROPS.map(key => [`--oln-${key}`, null])));
       }
       if (scope !== document && shadowSheet) {
         try { scope.adoptedStyleSheets = scope.adoptedStyleSheets.filter((sheet) => sheet !== shadowSheet); } catch {}
@@ -5500,6 +5557,7 @@
     remeasurePolarity(false);
     schemeSensitive = ["r", "g", "b", "a"].some((channel) => pageColor[channel] !== original[channel]);
     pageColor = original;
+    watchStylePolicy();
     observer = new MutationObserver(onMutations);
     unavailableSheets.clear();
     for(const node of document.querySelectorAll('style, link[rel~="stylesheet"]')) if(isPageSheet(node)) {
