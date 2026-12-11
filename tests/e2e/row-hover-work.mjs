@@ -1,5 +1,5 @@
 // Hovering or scrolling over Gmail-style rows must not recheck each row more
-// than once per crossing. The fixture's :has() hover rule leaves the extension
+// than once per crossing. The fixture's :scope hover rule leaves the extension
 // unable to prove what a row hover repaints, as on real Gmail, so this checks
 // the conservative path. decide() calls are counted exactly by V8 coverage.
 import { readFileSync } from "node:fs";
