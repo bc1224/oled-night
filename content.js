@@ -907,6 +907,10 @@
       if (mode !== "oled" && mode !== "soft") return;
       const ink = original && original.a >= 0.08 && colors.luminance(original) < 0.5 && colors.chroma(original) < 0.15 ? colors.mapForeground(original, 1) : null;
       if (ink) found[`${prefix}bg`] = ink;
+      if (/text/.test(computed.webkitBackgroundClip || computed.backgroundClip || "")) {
+        const boxShadow = colors.mapShadow(computed.boxShadow, mode);
+        if (boxShadow) found[`${prefix}shadow`] = boxShadow;
+      }
       return;
     }
     const alreadyBlack = original && mode !== "soft" && original.r <= 2 && original.g <= 2 && original.b <= 2;
@@ -1004,6 +1008,19 @@
     for (let node = element.parentElement, depth = 0; node && depth < 3; node = node.parentElement, depth++) {
       const text = node.textContent.trim();
       if (text) return text.length <= 40 && node.getElementsByTagName("img").length <= 2;
+    }
+    return false;
+  }
+
+  function isLabelledControlGlyph(element, computed) {
+    if (element.localName !== "img" || isProductMedia(element) || !/\p{L}/u.test(element.alt || "")) return false;
+    const w = parseFloat(computed.width), h = parseFloat(computed.height);
+    if (!(w >= 12 && w <= 48 && h >= 12 && h <= 48 && Math.max(w, h) <= 1.5 * Math.min(w, h))) return false;
+    const control = element.closest('a, button, [role="button"]');
+    if (!control) return false;
+    for (let node = element.parentElement, depth = 0; node && depth < 3; node = node.parentElement, depth++) {
+      const text = node.textContent.trim();
+      if (text) return control.contains(node) && text.length <= 40 && node.getElementsByTagName("img").length <= 2;
     }
     return false;
   }
@@ -2112,7 +2129,7 @@
       } else {
         const plotBackground = svgBackdropRect(part, svg, rect);
         const dataMark = dataChart && part !== svg && !plotBackground && /^(rect|path|line|polyline|circle|text)$/.test(part.localName);
-        const fill = dataMark ? colors.mapDataPaint(colors.parseColor(computed.fill)) :
+        const fill = dataMark ? colors.mapDataPaint(colors.parseColor(computed.fill), svgBackdrop.color) :
           keepArt && !plotBackground ? null : paleToDark(colors.parseColor(computed.fill));
         if (fill) found.fill = fill;
         if (dataMark) {
@@ -2225,7 +2242,8 @@
     const wallLogo = !namedLogo && !isProductMedia(img) && inLogoWall(img);
     // Pixel shape is supporting evidence, never permission to alter a photo.
     // Dark transparent product cutouts can look exactly like sparse black ink.
-    const rowIcon = !namedLogo && !wallLogo && !isProductMedia(img) && isLabelledRowIcon(img, ctx.style(img), img.currentSrc || img.src);
+    const controlGlyph = !namedLogo && !wallLogo && !isProductMedia(img) && isLabelledControlGlyph(img, ctx.style(img));
+    const rowIcon = controlGlyph || (!namedLogo && !wallLogo && !isProductMedia(img) && isLabelledRowIcon(img, ctx.style(img), img.currentSrc || img.src));
     if (isProductMedia(img) || (!namedLogo && !wallLogo && !rowIcon && !isControlAsset(img, ctx.style(img), img.currentSrc || img.src))) {
       img.removeAttribute(LOGO); img.removeAttribute(LOGO_INK); return;
     }
@@ -2287,7 +2305,7 @@
       } catch {
         // No extra request or canvas security bypass. Only assets explicitly
         // named as logos qualify; ordinary photos and mail attachments do not.
-        if (namedLogo) { ensureLogoFilter(img); img.setAttribute(LOGO_INK, ""); }
+        if (namedLogo || (controlGlyph && svgImage(img))) { ensureLogoFilter(img); img.setAttribute(LOGO_INK, ""); }
       }
     };
     if (img.complete) run(); else img.addEventListener("load", run, { once: true });

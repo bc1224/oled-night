@@ -1,0 +1,14 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Text-clipped field</title>
+<style>
+body{margin:0;padding:24px;background:#fff;color:#1a1919;font:16px system-ui,sans-serif}
+.card{background:#fff;padding:24px;width:360px;border:1px solid #ddd;border-radius:8px}
+.field{display:block;width:300px;height:44px;margin:12px 0;padding:0 12px;border:1px solid #767676;border-radius:22px;color:#1a1919;font:16px system-ui,sans-serif;
+  background-color:transparent;background-clip:text;-webkit-background-clip:text;box-shadow:#fff 0 0 0 1000px inset}
+.plain{display:block;width:300px;height:44px;padding:0 12px;border:1px solid #767676;background:#fff;color:#1a1919}
+</style></head><body>
+<h1>Sign in</h1>
+<section class="card">
+<label>Email<input id="clipped" class="field" type="email" value="person@example.test"></label>
+<label>Search<input id="clippedSearch" class="field" type="search" placeholder="Search everything"></label>
+<label>Plain<input id="plain" class="plain" type="text" value="Plain field"></label>
+</section></body></html>
