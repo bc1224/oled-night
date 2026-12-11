@@ -1,0 +1,12 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="style-src 'self' 'nonce-rows'">
+<title>Rows under a strict style policy</title>
+<style nonce="rows">body{background:#fff;color:#202124;font:14px sans-serif}.row{display:flex;background:#fff;border-bottom:1px solid #eee;padding:4px}.row span{color:#5f6368}</style>
+</head><body>
+<div id="list">
+<div class="row"><span>First message subject</span></div>
+<div class="row"><span>Second message subject</span></div>
+<div class="row"><span>Third message subject</span></div>
+<div class="row" style="padding:12px"><span>Blocked inline padding</span></div>
+</div>
+</body></html>

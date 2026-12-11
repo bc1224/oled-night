@@ -448,6 +448,11 @@
     check('master keyboard shortcut registered', (await browser.commands.getAll()).some(c => c.name === 'toggle-extension' && c.shortcut));
     check('alternate site keyboard shortcut registered', (await browser.commands.getAll()).some(c => c.name === 'toggle-site-backup' && c.shortcut));
     check('alternate master keyboard shortcut registered', (await browser.commands.getAll()).some(c => c.name === 'toggle-extension-backup' && c.shortcut));
+    await browser.storage.sync.clear(); await wait(400);
+    await open('pattern-strict-style-csp.html');
+    const cspRows=await inspect(()=>{const row=document.querySelector('.row'),lum=c=>{const v=(c.match(/[\d.]+/g)||[]).slice(0,3).map(n=>+n/255);return 0.2126*v[0]+0.7152*v[1]+0.0722*v[2]};
+      return {bg:getComputedStyle(row).backgroundColor,ink:getComputedStyle(row.firstElementChild).color,vars:/--oln-bg/.test(row.getAttribute('style')||''),blocked:getComputedStyle(document.querySelector('.row:last-child')).paddingTop,dark:lum(getComputedStyle(row).backgroundColor)<0.05,light:lum(getComputedStyle(row.firstElementChild).color)>0.5}});
+    check('rows under a strict style CSP are still recolored inline',cspRows.vars&&cspRows.dark&&cspRows.light&&cspRows.blocked==='4px',JSON.stringify(cspRows));
     for (const page of ['options.html', 'popup.html']) {
       let resolveUI;
       const uiResult = new Promise(r => { resolveUI = r; });

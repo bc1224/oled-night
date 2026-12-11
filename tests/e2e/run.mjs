@@ -1208,6 +1208,10 @@ try {
   check("slider step is cheap", slider < 120, `${slider} ms per step`);
   if (!churn.ok || slider >= 120 || process.env.OLED_PROFILE_ROWS) await rowPerformanceDiagnostic({send,page,extension:ext,url:site('127.0.0.1','rows.html'),workload:churnWorkload,root:EXT});
   await previewTuningScenario({page,ext,url:site('127.0.0.1','rows.html'),check,sleep});
+  await resetSettings(); await sleep(400);
+  await page.go(site("127.0.0.1", "pattern-strict-style-csp.html"), 1500);
+  const cspRows = await page.eval(`(()=>{const row=document.querySelector('.row');return {blocked:getComputedStyle(document.querySelector('.row:last-child')).paddingTop,bg:getComputedStyle(row).backgroundColor,ink:getComputedStyle(row.firstElementChild).color,vars:/--oln-bg/.test(row.getAttribute('style')||'')}})()`);
+  check("rows under a strict style CSP are still recolored inline", cspRows.vars && lum(cspRows.bg) < 0.02 && lum(cspRows.ink) > 0.3 && cspRows.blocked === "4px", JSON.stringify(cspRows));
 
   await resetSettings();
   await page.go(site("127.0.0.1", "light.html"));
