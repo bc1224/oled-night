@@ -229,6 +229,14 @@
   let refreshEpoch = 0;
   const surfaceEpoch = new WeakMap();
   let lastPaintFrame = null;
+  let pageFrameMarker = null;
+  let pageFrameMarkerRan = -Infinity;
+  let pageFrameMarkerSince = 0;
+  let refreshWaitSince = null;
+  let insidePageFrame = false;
+  let taskMutationFlush = false;
+  const leavePageFrame = () => { insidePageFrame = false; };
+  let pageFrameExit = null;
   const retainedHeadFrames = new WeakMap();
   let parsedShadowCursor = null;
   let flushScheduled = false;
@@ -244,6 +252,10 @@
   let interactionFrame = null;
   let nativeTextInputTurn = false;
   let nativeTextInputEpoch = 0;
+  const typedFields = new WeakSet();
+  const textFieldPaint = new WeakMap();
+  const pendingFieldChecks = new Map();
+  const TEXT_FIELD_STATES = [":placeholder-shown", ":invalid", ":user-invalid", ":autofill", ":dir(rtl)", ":read-only"];
   const interactionSurfaces = new WeakSet();
   const SETTLE_MS = 400;
   const INTERACTION_EVENTS = ["pointerover", "pointerout", "pointerdown", "pointerup", "pointercancel", "focusin", "focusout", "input", "change", "keydown", "keyup"];
@@ -987,20 +999,19 @@
   }
 
   function isControlAsset(element, computed, source) {
-    if (isProductMedia(element)) return false;
     const named = /(?:icon|sprite|bell|hamburger|menu|search|cart|bag)(?:[\W_]|$)/i.test(`${element.className} ${source}`);
     const labelledImage = element.localName === "img" &&
       /\b(?:payment|card|crypto|currency|back|icon|menu|notification|search|cart|bag)\b/i.test(element.alt || "");
     return (named || labelledImage) &&
       parseFloat(computed.width) >= 8 && parseFloat(computed.width) <= 48 &&
       parseFloat(computed.height) >= 8 && parseFloat(computed.height) <= 48 &&
-      !!element.closest('a, button, [role="button"], [role="radio"], [aria-haspopup], [data-action]');
+      !isProductMedia(element) && !!element.closest('a, button, [role="button"], [role="radio"], [aria-haspopup], [data-action]');
   }
 
   function isLabelledRowIcon(element, computed, source) {
-    if (isProductMedia(element) || !/icon(?:[\W_]|$)/i.test(`${element.className} ${source}`)) return false;
+    if (!/icon(?:[\W_]|$)/i.test(`${element.className} ${source}`)) return false;
     const w = parseFloat(computed.width), h = parseFloat(computed.height);
-    if (!(w >= 12 && w <= 32 && h >= 12 && h <= 32)) return false;
+    if (!(w >= 12 && w <= 32 && h >= 12 && h <= 32) || isProductMedia(element)) return false;
     for (let node = element.parentElement, depth = 0; node && depth < 3; node = node.parentElement, depth++) {
       const text = node.textContent.trim();
       if (text) return text.length <= 40 && node.getElementsByTagName("img").length <= 2;
@@ -2222,11 +2233,12 @@
       /(?:^|[\s_./#-])(?:logo|wordmark)(?:[\s_./?#-]|$)/i.test(`${img.alt} ${img.className} ${img.id} ${img.currentSrc || img.src}`);
     // A wall logo needs readable pixels as proof; it never takes the
     // cross-origin fallback that named logos use.
-    const wallLogo = !namedLogo && !isProductMedia(img) && inLogoWall(img);
+    const productMedia = isProductMedia(img);
+    const wallLogo = !namedLogo && !productMedia && inLogoWall(img);
     // Pixel shape is supporting evidence, never permission to alter a photo.
     // Dark transparent product cutouts can look exactly like sparse black ink.
-    const rowIcon = !namedLogo && !wallLogo && !isProductMedia(img) && isLabelledRowIcon(img, ctx.style(img), img.currentSrc || img.src);
-    if (isProductMedia(img) || (!namedLogo && !wallLogo && !rowIcon && !isControlAsset(img, ctx.style(img), img.currentSrc || img.src))) {
+    const rowIcon = !namedLogo && !wallLogo && !productMedia && isLabelledRowIcon(img, ctx.style(img), img.currentSrc || img.src);
+    if (productMedia || (!namedLogo && !wallLogo && !rowIcon && !isControlAsset(img, ctx.style(img), img.currentSrc || img.src))) {
       img.removeAttribute(LOGO); img.removeAttribute(LOGO_INK); return;
     }
     const logoBackdrop = backdropOf(img, ctx);
@@ -2695,7 +2707,9 @@
       onMutations(observer.takeRecords());
       // A mutation flush can run in the same frame as this callback. Avoid a
       // second authored-style measurement before the browser has painted.
-      if (document.timeline && lastPaintFrame === timestamp) { scheduleRefresh(); return; }
+      const now = performance.now(), busy = (document.timeline && lastPaintFrame === timestamp) || now - pageFrameMarkerSince < 100;
+      if (busy && now - (refreshWaitSince ??= now) < 1000) { scheduleRefresh(); return; }
+      if (!busy) refreshWaitSince = null;
       const batch = []; batch.icons = new Set(); batch.images = new Set();
       let count = 0;
       const traversed = [], open = new Set();
@@ -2739,6 +2753,7 @@
         observer.takeRecords();
         recentBackgroundWrites.clear(); recentSharedBackgrounds.clear();
       }
+      if (!refreshRoots.size) refreshWaitSince = null;
       scheduleRefresh();
     };
     refreshIdle = typeof requestIdleCallback === 'function';
@@ -3497,7 +3512,10 @@
     for (const node of calm) node.removeAttribute(NOANIM);
     for (const node of calmSelf) node.removeAttribute(NOANIM_SELF);
     for (const [node] of motion) { node.removeAttribute(MOTION); writeInline(node, new Map([["--oln-motion", null]])); }
-    for (const node of paintList) mediaCopyMeasurements.delete(node);
+    for (const node of paintList) {
+      mediaCopyMeasurements.delete(node);
+      if (typedFields.has(node)) textFieldPaint.set(node, textFieldSnapshot(node));
+    }
     lastPaintFrame = document.timeline?.currentTime ?? null;
   }
 
@@ -3519,14 +3537,37 @@
     return dark;
   }
 
+  function markPageFrames() {
+    pageFrameMarkerSince = performance.now();
+    if (pageFrameMarker === null && !document.hidden) pageFrameMarker = requestAnimationFrame(markPageFrame);
+  }
+
+  function markPageFrame() {
+    pageFrameMarker = null;
+    pageFrameMarkerRan = performance.now();
+    insidePageFrame = true;
+    if (typeof globalThis.scheduler?.postTask === "function") globalThis.scheduler.postTask(leavePageFrame, { priority: "user-blocking" });
+    else {
+      if (!pageFrameExit) { pageFrameExit = new MessageChannel(); pageFrameExit.port1.onmessage = leavePageFrame; }
+      pageFrameExit.port2.postMessage(null);
+    }
+    if (taskMutationFlush && flushScheduled && !flushMicrotask && !flushTimer && flushHandle !== null) {
+      cancelAnimationFrame(flushHandle);
+      flush();
+    }
+    if (observer && !document.hidden && performance.now() - pageFrameMarkerSince < 1000) pageFrameMarker = requestAnimationFrame(markPageFrame);
+  }
+
   function flush() {
+    taskMutationFlush = false;
     flushScheduled = false;
     flushMicrotask = false;
     flushHandle = null;
-    if (!observer) { pendingTrees.clear(); pendingSelf.clear(); return; }
+    if (!observer) { pendingTrees.clear(); pendingSelf.clear(); pendingFieldChecks.clear(); return; }
     // Capture handlers queue us before the site's own event handler. Include
     // its DOM writes even when our microtask precedes observer delivery.
     onMutations(observer.takeRecords(), false);
+    if (pendingFieldChecks.size) checkTypedFields();
     if (polarityDirty) {
       polarityDirty = false;
       // Native light/dark() colors still need the full scheme switch. Ordinary
@@ -3643,9 +3684,9 @@
     const editing = control?.isContentEditable &&
       (control.hasAttribute('contenteditable') || control.getAttribute('role') === 'textbox') &&
       /^(?:key|input$)/.test(event.type);
-    const textInput = event.isTrusted && /^(?:key|input$)/.test(event.type) && control &&
-      (editing || control.localName === 'textarea' || (control.localName === 'input' &&
-        ['text', 'search', 'email', 'url', 'tel', 'password'].includes(control.type)));
+    const textField = control && !control.isContentEditable && !control.childElementCount && (control.localName === 'textarea' ||
+      (control.localName === 'input' && ['text', 'search', 'email', 'url', 'tel', 'password'].includes(control.type)));
+    const textInput = event.isTrusted && /^(?:key|input$)/.test(event.type) && control && (editing || textField);
     if (textInput) {
       // Native text events run in an input task, before the next paint. Share
       // one frame with their synchronous DOM writes instead of measuring
@@ -3659,6 +3700,12 @@
       }));
     }
     if (control) interactionSurfaces.add(control);
+    if (textField) typedFields.add(control);
+    if (textField && textInput) {
+      pendingFieldChecks.set(control, path.slice(path.indexOf(control) + 1));
+      schedule(false);
+      return;
+    }
     // Existing background AND ink overrides protect the current paint. Native
     // dark mode may own only a background; new native focus ink then needs the
     // immediate pass too. Fully protected leaf controls stay coalesced.
@@ -3689,7 +3736,7 @@
       const state = statePaint(node, rules);
       if (state) {
         analyzed.add(node);
-        if (rest) continue;
+        if (rest && !state.has) continue;
         if (state.self || state.tree) queueInteraction(node, state.tree, currentPaint);
         for (const target of state.targets) queueInteraction(target, true, currentPaint);
         continue;
@@ -3857,39 +3904,87 @@
     const id = flat.match(/#([\w-]+)/), cls = flat.match(/\.([\w-]+)/), tag = flat.match(/^([a-zA-Z][\w-]*)/);
     return id ? `#${id[1]}` : cls ? `.${cls[1]}` : tag ? tag[1].toLowerCase() : '*';
   }
-  function compileStateRules(rules, entries) {
+  function closingParen(text, open) {
+    for (let depth = 0, i = open; i < text.length; i++) {
+      if (text[i] === '\\') { i++; continue; }
+      if (text[i] === '(') depth++;
+      else if (text[i] === ')' && !--depth) return i;
+    }
+    throw Error('Unbalanced state selector');
+  }
+  function nestedSelectors(selectorText, parents) {
+    const parts = selectorText.split(/,(?![^()]*\))/).map(part => part.trim()).filter(Boolean);
+    if (!parents) return parts;
+    const selectors = [];
+    for (const part of parts) for (const parent of parents) {
+      if (!part.includes('&')) selectors.push(`${parent} ${part}`);
+      else if (part.startsWith('&') && part.indexOf('&', 1) < 0) selectors.push(parent + part.slice(1));
+      else selectors.push(part.replaceAll('&', `:is(${parent})`));
+    }
+    if (selectors.length > 64) throw Error('Broad nested state rules');
+    return selectors;
+  }
+  const STATE_ANCESTOR = {hover: ':hover', active: ':active', focus: ':focus-within', 'focus-visible': ':focus-within', 'focus-within': ':focus-within'};
+  function hasStateVariants(selector) {
+    let variants = [{selector, has: false, sibling: false}];
+    for (let guard = 0; guard < 8; guard++) {
+      const next = [];
+      let changed = false;
+      for (const variant of variants) {
+        const text = variant.selector;
+        let at = -1;
+        for (let from = 0; (from = text.indexOf(':has(', from)) >= 0; from++) {
+          if (STATE_PSEUDO.test(text.slice(from + 5, closingParen(text, from + 4)))) { at = from; break; }
+        }
+        if (at < 0) { next.push(variant); continue; }
+        changed = true;
+        const end = closingParen(text, at + 4), argument = text.slice(at + 5, end);
+        const sibling = argument.split(/,(?![^()]*\))/).some(part => /^\s*[+~]/.test(part));
+        const states = new Set([...argument.matchAll(/(?<!\\):(hover|focus(?:-visible|-within)?|active)\b/g)].map(match => STATE_ANCESTOR[match[1]]));
+        for (const state of states) next.push({selector: text.slice(0, at) + state + text.slice(end + 1), has: true, sibling: variant.sibling || sibling});
+      }
+      variants = next;
+      if (!changed) return variants;
+      if (variants.length > 16) throw Error('Broad state selector');
+    }
+    throw Error('Deep state selector');
+  }
+  function compileStateRules(rules, entries, parents = null) {
     for (const rule of rules) {
       if (rule.type === 3) throw Error('Unknown imported state rules');
-      if (rule.selectorText && rule.cssRules?.length) throw Error('Nested state rules');
-      if (rule.selectorText && STATE_PSEUDO.test(rule.selectorText)) {
+      const selectors = rule.selectorText != null ? nestedSelectors(rule.selectorText, parents) :
+        parents && rule.style ? parents : null;
+      if (selectors && selectors.some(selector => STATE_PSEUDO.test(selector))) {
         const style = rule.style, names = style ? [...style] : [];
         const paint = !style || /\b(?:inherit|all)\b/.test(style.cssText) ||
           names.some(name => name.startsWith('--') || (!name.startsWith('text-decoration') && STATE_PAINT.test(name)));
         const ink = !style || /\b(?:inherit|all)\b/.test(style.cssText) ||
-          // Inherited ink, or a backdrop that descendants' ink is read against.
           names.some(name => name.startsWith('--') || STATE_INK.test(name) || /^(?:background|filter|backdrop-filter|opacity|mix-blend-mode)/.test(name));
-        for (const selector of rule.selectorText.split(/,(?![^()]*\))/)) {
-          if (!STATE_PSEUDO.test(selector)) continue;
-          if (/:has\(|::part|::slotted|&/.test(selector)) throw Error('Unknown state subject');
-          const {compounds, combinators} = splitCompounds(selector);
-          for (let i = 0; i < compounds.length; i++) {
-            if (!STATE_PSEUDO.test(compounds[i])) continue;
-            const prefix = compounds.slice(0, i + 1).map((part, index) => {
-              const bare = part.replace(/(?<!\\):not\(:(?:hover|focus(?:-visible|-within)?|active)\)/g, '')
-                .replace(/(?<!\\):(?:hover|focus(?:-visible|-within)?|active)\b/g, '').replace(/(?<!\\)::?(?:before|after|marker|placeholder)\b/g, '');
-              return `${index ? combinators[index] : ''} ${bare || '*'}`;
-            }).join('').trim();
-            const key = stateKey(compounds[i]);
-            if (i === compounds.length - 1) { if (paint) entries.push({prefix, key, ink}); continue; }
-            if (/[+~]/.test(combinators[i + 1])) { entries.push({prefix, key, sibling: true}); continue; }
-            const tail = compounds.slice(i + 1).map((part, index) => `${combinators[i + 1 + index]} ${part}`).join('')
-              .replace(/(?<!\\)::?(?:before|after|marker|placeholder)\b/g, '').trim();
-            if (/[+~]/.test(tail)) { entries.push({prefix, key, sibling: true}); continue; }
-            if (paint) entries.push({prefix, key, tail});
+        for (const written of selectors) {
+          if (!STATE_PSEUDO.test(written)) continue;
+          if (/::part|::slotted|:scope\b|&/.test(written)) throw Error('Unknown state subject');
+          for (const {selector, has, sibling: hasSibling} of hasStateVariants(written)) {
+            const {compounds, combinators} = splitCompounds(selector);
+            for (let i = 0; i < compounds.length; i++) {
+              if (!STATE_PSEUDO.test(compounds[i])) continue;
+              const prefix = compounds.slice(0, i + 1).map((part, index) => {
+                const bare = part.replace(/(?<!\\):not\(:(?:hover|focus(?:-visible|-within)?|active)\)/g, '')
+                  .replace(/(?<!\\):(?:hover|focus(?:-visible|-within)?|active)\b/g, '').replace(/(?<!\\)::?(?:before|after|marker|placeholder)\b/g, '');
+                return `${index ? combinators[index] : ''} ${bare || '*'}`;
+              }).join('').trim();
+              const key = stateKey(compounds[i]);
+              if (hasSibling) { entries.push({prefix, key, sibling: true}); continue; }
+              if (i === compounds.length - 1) { if (paint) entries.push({prefix, key, ink, has}); continue; }
+              if (/[+~]/.test(combinators[i + 1])) { entries.push({prefix, key, sibling: true}); continue; }
+              const tail = compounds.slice(i + 1).map((part, index) => `${combinators[i + 1 + index]} ${part}`).join('')
+                .replace(/(?<!\\)::?(?:before|after|marker|placeholder)\b/g, '').trim();
+              if (/[+~]/.test(tail)) { entries.push({prefix, key, sibling: true}); continue; }
+              if (paint) entries.push({prefix, key, tail, has});
+            }
           }
         }
       }
-      if (rule.cssRules) compileStateRules(rule.cssRules, entries);
+      if (rule.cssRules) compileStateRules(rule.cssRules, entries, rule.selectorText != null ? selectors : parents);
     }
   }
   let stateRuleSet = null;
@@ -3900,7 +3995,7 @@
     for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) {
       if (sheet === shadowSheet || sheet.ownerNode?.id?.startsWith('oled-night-')) continue;
       let rules = null;
-      try { rules = sheet.cssRules; } catch {}
+      try { rules = sheet.cssRules; } catch { rules = fetchedSheetRules(sheet); }
       sheets.push([sheet, rules, rules?.length]);
     }
     if (stateRuleSet && stateRuleSet.sheets.length === sheets.length &&
@@ -3936,7 +4031,7 @@
     if (!entries || node.getRootNode() !== document || node.shadowRoot || node.localName.includes('-') ||
         /^(?:button|input|textarea|select|option|summary|details)$/.test(node.localName) ||
         node.isContentEditable || hasDescendantShadow(node)) return null;
-    const found = {self: false, tree: false, targets: new Set()};
+    const found = {self: false, tree: false, has: false, targets: new Set()};
     const keys = ['*', node.localName.toLowerCase()];
     if (node.id) keys.push(`#${node.id}`);
     for (const name of node.classList) keys.push(`.${name}`);
@@ -3947,6 +4042,7 @@
       for (const entry of candidates) {
         if (!node.matches(entry.prefix)) continue;
         if (entry.sibling) return null;
+        if (entry.has) found.has = true;
         if (entry.tail) {
           for (const target of node.querySelectorAll(`:scope ${entry.tail}`)) {
             found.targets.add(target);
@@ -3968,6 +4064,27 @@
   // Moving between elements changes :hover/:focus-within only below the common
   // ancestor; typing changes state only up to the field's control. Everything
   // above is rechecked once interaction pauses (e.g. :has() rules).
+  function textFieldSnapshot(control) {
+    let state = "";
+    for (const selector of TEXT_FIELD_STATES) {
+      try { state += control.matches(selector) ? "1" : "0"; } catch { state += "-"; }
+    }
+    const computed = getComputedStyle(control), placeholder = getComputedStyle(control, "::placeholder");
+    return [state, computed.backgroundColor, computed.backgroundImage, computed.color, computed.borderTopColor, computed.borderRightColor,
+      computed.borderBottomColor, computed.borderLeftColor, computed.boxShadow, computed.caretColor, placeholder.color].join("|");
+  }
+
+  function checkTypedFields() {
+    for (const [control, ancestors] of pendingFieldChecks) {
+      if (!control.isConnected || textFieldPaint.get(control) === textFieldSnapshot(control)) continue;
+      queueInteraction(control, true);
+      for (const node of ancestors) if (node !== document.body && node !== document.documentElement) settleSelf.add(node);
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(settle, SETTLE_MS);
+    }
+    pendingFieldChecks.clear();
+  }
+
   function firstUnchanged(event, path, control) {
     if (/^key|^input$|^change$/.test(event.type)) {
       const top = control || path[0];
@@ -3994,6 +4111,18 @@
     return node instanceof Element && node.matches('style, link[rel~="stylesheet"]') && !node.id.startsWith("oled-night-");
   }
 
+  function coverableCopies(media, copies) {
+    const underlay = media.getBoundingClientRect();
+    if (!underlay.width || !underlay.height) return copies;
+    const coverable = new Set();
+    for (const copy of copies) {
+      if (!copy.isConnected) { copies.delete(copy); continue; }
+      const frame = copy.parentElement?.getBoundingClientRect();
+      if (!frame || (underlay.width >= frame.width * 0.7 && underlay.height >= frame.height * 0.7)) coverable.add(copy);
+    }
+    return coverable;
+  }
+
   function queueMediaCopies(copies) {
     for (const copy of copies) {
       if (!copy.isConnected) { copies.delete(copy); continue; }
@@ -4017,7 +4146,7 @@
   function onSheetLoad(event) {
     if (!observer) return;
     const copies = mediaCopies.get(event.target);
-    if (copies) { queueMediaCopies(copies); schedule(); }
+    if (copies) { queueMediaCopies(event.target.matches("img, video") ? coverableCopies(event.target, copies) : copies); schedule(); }
     if (!isPageSheet(event.target)) return;
     queuePageSheet(event.target, true, event.isTrusted);
     schedule();
@@ -4619,7 +4748,12 @@
       }
     }
     for (const root of changedRoots) if (shadowRoots.has(root)) ensureShadowSheet(root);
-    if (scheduleBatch && (pendingTrees.size || pendingSelf.size || polarityDirty)) schedule(!nativeTextInputTurn);
+    if (scheduleBatch && (pendingTrees.size || pendingSelf.size || polarityDirty)) {
+      const sharesNextFrame = domReady && pageFrameMarker !== null && !insidePageFrame && performance.now() - pageFrameMarkerRan < 500;
+      if (sharesNextFrame) taskMutationFlush = true;
+      schedule(!nativeTextInputTurn && !sharesNextFrame);
+      markPageFrames();
+    }
   }
 
   const ACCENT = `input[${MARK}~="bg"], textarea[${MARK}~="bg"], select[${MARK}~="bg"], button[${MARK}~="bg"] { accent-color: #66a3ff; }`;
@@ -5234,6 +5368,11 @@
     interactionFrame = null;
     nativeTextInputTurn = false;
     nativeTextInputEpoch++;
+    if (pageFrameMarker !== null) cancelAnimationFrame(pageFrameMarker);
+    pageFrameMarker = null;
+    pageFrameMarkerRan = -Infinity;
+    taskMutationFlush = false;
+    refreshWaitSince = null;
     interactionSelf.clear();
     interactionTrees.clear();
     parsedShadowCursor = null;

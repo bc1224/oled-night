@@ -1207,6 +1207,7 @@ try {
   check('slider changes do not rescan the document',await page.eval("window.tuningWatch.disconnect();window.tuningPasses===0"));
   check("slider step is cheap", slider < 120, `${slider} ms per step`);
   if (!churn.ok || slider >= 120 || process.env.OLED_PROFILE_ROWS) await rowPerformanceDiagnostic({send,page,extension:ext,url:site('127.0.0.1','rows.html'),workload:churnWorkload,root:EXT});
+  await page.go(site("127.0.0.1", "rows.html"), 2500);
   await previewTuningScenario({page,ext,url:site('127.0.0.1','rows.html'),check,sleep});
   await resetSettings(); await sleep(400);
   await page.go(site("127.0.0.1", "pattern-strict-style-csp.html"), 1500);
