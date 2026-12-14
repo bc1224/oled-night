@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.111
+
+- Search boxes and sign-in fields that sites paint white with a shadow now turn dark, so typed text is readable.
+- Pale shaded areas in light charts stay subtle instead of turning into bright grey blocks.
+- Small dark line icons on buttons and links, like account-type icons, are lightened so they show on black.
+- No new permissions; Chrome theme remains 1.0.5.
+
 ## 0.6.110
 
 - Busy pages that change constantly, like inboxes and live feeds, scroll and update more smoothly with OLED Night on, especially on slower computers.
