@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.112
+
+- Typing in search boxes on busy sites, like Amazon's search with its live suggestions, responds faster with OLED Night on.
+- Hovering over rows and menus on large pages does less work, so pages stay responsive while you move the mouse.
+- No new permissions; Chrome theme remains 1.0.5.
+
 ## 0.6.111
 
 - Search boxes and sign-in fields that sites paint white with a shadow now turn dark, so typed text is readable.
