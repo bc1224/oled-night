@@ -301,12 +301,22 @@
 
   // A data mark must contrast with its dark track, rather than become another
   // panel. Keep hue and alpha, with a lightness floor independent of text dimming.
-  function mapDataPaint(color) {
+  const TINT_CONTRAST = 1.5;
+  function mapDataPaint(color, plot = null) {
     if (!color || color.a < 0.08) return null;
     const hsl = rgbToHsl(color);
     if (chroma(color) > 0.15) {
       if (luminance(color) > 0.3) return withAlpha(`rgb(${color.r} ${color.g} ${color.b})`, color.a);
       return withAlpha(`hsl(${Math.round(hsl.h)} ${Math.round(hsl.s * 100)}% 72%)`, color.a);
+    }
+    if (plot && plot.a >= 0.5 && luminance(plot) > 0.5) {
+      const seen = { r: color.r * color.a + plot.r * (1 - color.a), g: color.g * color.a + plot.g * (1 - color.a), b: color.b * color.a + plot.b * (1 - color.a) };
+      const a = luminance(seen), b = luminance(plot);
+      const native = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      if (native < TINT_CONTRAST) {
+        const v = Math.round(255 * encode(0.05 * native - 0.05));
+        return `rgb(${v} ${v} ${v})`;
+      }
     }
     return withAlpha('rgb(190 190 190)', color.a);
   }
