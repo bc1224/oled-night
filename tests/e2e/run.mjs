@@ -21,6 +21,7 @@ import { classChurnScenario } from './class-churn-scenario.mjs';
 import { invertParityProbe, judgeInvertParity } from './invert-parity-scenario.mjs';
 import { invertSafetyProbe, judgeInvertSafety } from './invert-safety-scenario.mjs';
 import { surfaceDepthProbe, judgeSurfaceDepth } from './surface-depth-scenario.mjs';
+import { paintedSample } from '../lab/painted-contrast.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 // EXT_PATH lets the suite run against an unzipped release instead of the source tree.
@@ -218,6 +219,16 @@ try {
   const emojiGlyph = await glyphMarks("emojiGlyph"), colorGlyph = await glyphMarks("colorGlyph"), rasterAvatar = await glyphMarks("rasterAvatar");
   check("unnamed control glyph: emoji, raster avatars and colored glyphs are never inverted",
     !emojiGlyph.invert && !emojiGlyph.ink && !rasterAvatar.invert && !rasterAvatar.ink && !colorGlyph.invert, JSON.stringify({ emojiGlyph, rasterAvatar, colorGlyph }));
+  await page.go(site("127.0.0.1", "pattern-clipped-sprites.html"));
+  const centers = await page.eval("[...document.querySelectorAll('.tile')].map(e => { const r = e.getBoundingClientRect(); return [(r.left + 10) * devicePixelRatio, (r.top + 10) * devicePixelRatio] })");
+  const stripShot = await send("Page.captureScreenshot", {format:"png"}, page.sessionId);
+  const [addInk, accentInk, mutedInk] = centers.slice(0, 3).map(point => paintedSample(Buffer.from(stripShot.result.data, "base64"), ...point));
+  check("clipped sprites: dark glyphs paint near-white on a dark toolbar", addInk.every(c => c >= 220), JSON.stringify(addInk));
+  check("clipped sprites: the colored cell keeps its pixels", accentInk.join() === "245,38,73", JSON.stringify(accentInk));
+  check("clipped sprites: translucent strokes stay lighter than the bar and dimmer than solid strokes",
+    mutedInk.every(c => c >= 120 && c < 175), JSON.stringify(mutedInk));
+  check("clipped sprites: authored filters, opaque faces and large artwork are left alone",
+    (await css("authored", "filter")) === "grayscale(1)" && (await css("light", "filter")) === "none" && (await css("wide", "filter")) === "none");
   if (process.env.OLED_TEST_SCOPE === "paint-patterns") break suite;
 
   await page.go(site("127.0.0.1", "indicators.html"));
@@ -887,6 +898,9 @@ try {
   check("invert mode flips page, flips images back", /invert\(1\)/.test(await other.eval("getComputedStyle(document.documentElement).filter")) && /invert\(1\)/.test(await other.eval("getComputedStyle(document.getElementById('photo')).filter")));
   await other.go(site("localhost", "invert-safety.html"), 1800);
   for (const [name, ok, detail] of judgeInvertSafety(await other.eval(`(${invertSafetyProbe.toString()})()`))) check(name, ok, detail);
+  await other.go(site("localhost", "known-gaps.html"));
+  check("invert: dark raster wordmark in a home link stays readable",
+    await other.eval("(/oled-night-logo-ink.*invert/.test(getComputedStyle(document.getElementById('homeImg')).filter))"));
   await other.go(site("localhost", "invert-dark-page.html"), 1200);
   const darkInvert = await other.eval("({root:getComputedStyle(document.documentElement).filter,header:getComputedStyle(document.getElementById('header')).backgroundColor,fade:getComputedStyle(document.getElementById('mockFade')).backgroundImage,marked:document.querySelectorAll('[data-oled-night-scrim]').length})");
   check("invert on a dark page: its frosted header and fades invert with the page", /invert\(1\)/.test(darkInvert.root) && darkInvert.header === "rgba(8, 9, 10, 0.8)" && !/255, 255, 255/.test(darkInvert.fade) && darkInvert.marked === 0, JSON.stringify(darkInvert));
@@ -1059,8 +1073,13 @@ try {
   // Logo budget: an in-app navigation gets a fresh sampling budget.
   await page.go(site("127.0.0.1", "logo-budget.html"));
   check("logo budget: the first wall of logos is sampled", await hasLogoMark("logo-0"));
+  check("logo budget: repeated images stay readable beyond the sampling limit", await hasLogoMark("logo-84"));
   await page.eval("navigateApp()"); await sleep(900);
   check("logo budget: a logo after single-page navigation is still sampled", await hasLogoMark("afterNav"), await css("afterNav", "filter"));
+  await page.go(site("127.0.0.1", "known-gaps.html"));
+  check("home links: compact vector, raster and background wordmarks have visible ink",
+    lum(await page.eval("getComputedStyle(document.querySelector('#homeSvg path')).fill")) > .4 &&
+    await hasLogoMark("homeImg") && (await css("bgLogo", "filter")).includes("oled-night-logo-ink"));
   // Brand wall (contentrewards.com): dark SVG files named only by brand.
   await page.go(site("127.0.0.1", "brand-wall.html"), 1200);
   const wallInverted = async id => (await page.eval(`document.getElementById(${JSON.stringify(id)}).hasAttribute('data-oled-night-logo')`)) && /invert/.test(await css(id, "filter"));

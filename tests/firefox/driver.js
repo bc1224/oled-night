@@ -122,6 +122,12 @@
       const banner = css('cb-banner').backgroundColor;
       return ratio(css('cb-settings').color, banner) >= 4.5 && ratio(css('cb-text').color, banner) >= 4.5;
     }));
+    await open('pattern-clipped-sprites.html');
+    check('clipped sprites use a local ink filter only on transparent icon cells', await inspect(() => {
+      const filter = id => getComputedStyle(document.getElementById(id)).filter;
+      return filter('add').includes('oled-night-sprite-ink') && filter('authored') === 'grayscale(1)' &&
+        filter('wide') === 'none' && filter('light') === 'none';
+    }));
     await open('logo-tiles.html');
     check('compact background-image logo keeps its light plate', await inspect(() => {
       const lum = value => {const c=value.match(/[\d.]+/g).slice(0,3).map(x=>{const v=+x/255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4});return c[0]*.2126+c[1]*.7152+c[2]*.0722};
