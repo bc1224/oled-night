@@ -229,6 +229,82 @@ try {
     mutedInk.every(c => c >= 120 && c < 175), JSON.stringify(mutedInk));
   check("clipped sprites: authored filters, opaque faces and large artwork are left alone",
     (await css("authored", "filter")) === "grayscale(1)" && (await css("light", "filter")) === "none" && (await css("wide", "filter")) === "none");
+  await page.go(site("127.0.0.1", "pattern-blended-photo.html"));
+  const photoPoint = await page.eval("(() => { const r = document.images[0].getBoundingClientRect(); return [(r.x + r.width / 2) * devicePixelRatio, (r.y + r.height / 2) * devicePixelRatio] })()");
+  const photoShot = await send("Page.captureScreenshot", {format:"png"}, page.sessionId);
+  const photoInk = paintedSample(Buffer.from(photoShot.result.data, "base64"), ...photoPoint);
+  check("blended photo: a wrapper cannot multiply the subject into the black page",
+    photoInk.every((c, i) => Math.abs(c - [120, 80, 64][i]) <= 5), JSON.stringify(photoInk));
+  await page.go(site("127.0.0.1", "pattern-layered-actions.html"));
+  for (const [id, label, layer] of [["primary", "primary", "::before"], ["alternate", "caption", "::after"]]) {
+    const surface = await css(id, "backgroundColor", layer), ink = await css(label, "color");
+    check(`layered actions: ${id} text contrasts with its visible face`, pairRatio(surface, ink) >= 7, `${ink} on ${surface}`);
+  }
+  check("layered actions: small accents and colored actions retain their own paint",
+    lum(await css("small", "backgroundColor", "::before")) < .1 && (await css("accent", "backgroundColor", "::before")) === "rgb(18, 101, 80)");
+  await page.go(site("127.0.0.1", "pattern-floating-label.html"));
+  for (const id of ["street", "town"]) {
+    const fill = await css(id, "webkitTextFillColor", "::placeholder");
+    check(`floating label: ${id} keeps the duplicate placeholder hidden`, fill === "rgba(0, 0, 0, 0)", fill);
+  }
+  check("floating label: ordinary hint is readable", lum(await css("hint", "webkitTextFillColor", "::placeholder")) > .4);
+  await page.eval("document.getElementById('street').focus()");
+  await sleep(450);
+  check("floating label: focused hint appears once the label moves", lum(await css("street", "webkitTextFillColor", "::placeholder")) > .4);
+  await page.eval("document.getElementById('street').blur()");
+  await sleep(450);
+  check("floating label: leaving an empty field hides its hint again", (await css("street", "webkitTextFillColor", "::placeholder")) === "rgba(0, 0, 0, 0)");
+  await page.go(site("127.0.0.1", "pattern-inset-choices.html"));
+  const checkChoices = async (state, selected) => {
+    const marks = await page.eval(`Array.from(document.querySelectorAll('span'), node => {
+      const s = getComputedStyle(node, '::before');
+      return [s.backgroundColor, s.borderTopColor, s.outlineColor];
+    })`);
+    check(`inset choices: distinguish every selected and empty marker ${state}`, marks.length === selected.length &&
+      marks.every(([dot, gap, edge], i) => pairRatio(edge, gap) >= 3 && lum(gap) < .05 &&
+        (selected[i] ? pairRatio(dot, gap) >= 4.5 : lum(dot) < .05)), JSON.stringify(marks));
+  };
+  await checkChoices("initially", [true, true, false]);
+  await page.eval("document.querySelector('input').click(); document.querySelectorAll('input')[2].click()");
+  await sleep(450);
+  await checkChoices("after toggling", [false, false, true]);
+  await page.go(site("127.0.0.1", "pattern-control-ink.html"));
+  check("sponsor: a compact mark in a sponsor link is readable while the product image is unchanged",
+    /invert|oled-night-logo-ink/.test(await css("partner", "filter")) && (await css("catalog", "filter")) === "none");
+  for (const state of ["off", "on"]) {
+    const track = await css("track", "backgroundColor"), knob = await css("thumb", "backgroundColor");
+    check(`nested switch: ${state} track and knob stay distinct`, pairRatio(track, knob) >= 3 &&
+      (state === "on" || pairRatio(track, "rgb(0,0,0)") >= 3), JSON.stringify({ track, knob }));
+    await page.eval("document.getElementById('track').click()");
+    await sleep(250);
+  }
+  for (const [id, pseudo] of [["first", "::after"], ["second", "::before"]]) {
+    const edge = await css(id, "borderRightColor", pseudo);
+    check(`checkbox: ${id} painted tick contrasts with the face`, pairRatio(edge, await css(id, "backgroundColor")) >= 4.5, edge);
+  }
+  const tickPoint = await page.eval("(() => { const r = document.querySelector('#drawing').getBoundingClientRect(); return [(r.x+8)*devicePixelRatio,(r.y+13)*devicePixelRatio] })()");
+  const tickShot = await send("Page.captureScreenshot", {format:"png"}, page.sessionId);
+  const tickPaint = paintedSample(Buffer.from(tickShot.result.data, "base64"), ...tickPoint);
+  check("checkbox: embedded dark vector checkmark is legible", tickPaint.every(c => c >= 160), JSON.stringify(tickPaint));
+  await page.eval("document.querySelectorAll('label input').forEach(e => e.click())");
+  await sleep(250);
+  check("checkbox: empty controls stay empty", (await css("first", "content", "::after")) === "none" &&
+    (await css("second", "content", "::before")) === "none" && (await css("drawing", "backgroundImage")) === "none");
+  for (const id of ["copy", "note"]) {
+    await page.eval(id === "copy" ? "getSelection().selectAllChildren(document.getElementById('copy'))" : "document.getElementById('note').select()");
+    await sleep(150);
+    const highlight = await css(id, "backgroundColor", "::selection"), letters = await css(id, "color", "::selection");
+    check(`selection: ${id} is distinct on black with readable ink`, pairRatio(highlight, "rgb(0,0,0)") >= 3 &&
+      pairRatio(highlight, letters) >= 4.5 && pairRatio(highlight, await css(id, "webkitTextFillColor", "::selection")) >= 4.5, JSON.stringify({highlight, letters}));
+  }
+  await page.go(site("127.0.0.1", "pattern-svg-tooltip.html"));
+  await page.eval("document.querySelector('#chart').dispatchEvent(new MouseEvent('mousemove', {clientX:180,clientY:160}))");
+  await sleep(250);
+  const tooltipInk = await page.eval("getComputedStyle(document.querySelector('#tip text')).fill");
+  check("chart: dark text on a recolored tooltip stays legible", pairRatio(tooltipInk, "rgb(0,0,0)") >= 4.5, tooltipInk);
+  await page.go(site("127.0.0.1", "dark-checkboxes.html"));
+  check("grouped vector: an unpainted container cannot invert white ink to black", (await css("grouped", "filter")) === "none" &&
+    lum(await page.eval("getComputedStyle(document.querySelector('#grouped path')).fill")) > .6);
   if (process.env.OLED_TEST_SCOPE === "paint-patterns") break suite;
 
   await page.go(site("127.0.0.1", "indicators.html"));

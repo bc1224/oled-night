@@ -1,0 +1,15 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Inset selection marks</title>
+<style>
+body { background: white; color: #18191a; margin: 32px; font: 16px/24px system-ui }
+label { display: block; margin-bottom: 20px; position: relative }
+input { position: absolute; opacity: 0 }
+span { padding-left: 36px }
+span::before { content: ""; position: absolute; left: 0; top: 2px; box-sizing: border-box; width: 20px; height: 20px; border: 5px solid white; outline: 1px solid #838d91 }
+input[type=radio] + span::before { border-radius: 50% }
+input:checked + span::before { background-color: #191a1b; outline-color: #191a1b }
+</style>
+<label><input type="checkbox" checked><span>Use saved preference</span></label>
+<label><input type="radio" name="format" checked><span>Standard</span></label>
+<label><input type="radio" name="format"><span>Expanded</span></label>

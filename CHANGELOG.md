@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.114
+
+- Product photos stay visible when a gallery blends them into a light background that turns black.
+- Buttons with a second background layer keep their labels readable.
+- Floating field labels no longer overlap hidden placeholder text.
+- Checkboxes and radio buttons with inset marks show which option is selected.
+- Custom checkmarks, nested switch knobs and chart labels stay visible against dark surfaces.
+- White icons inside SVG groups keep their contrast. Dark sponsor logos are easier to see.
+- Selected text has a blue highlight and white lettering in passages and text fields.
+- Background refresh work yields while you type.
+- No new permissions. The Chrome theme stays at 1.0.5.
+
 ## 0.6.113
 
 - Google Docs toolbar icons are easier to see on black. Colored icons keep their colors.
