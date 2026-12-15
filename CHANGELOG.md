@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.115
+
+- Wide logos and stacked mobile wordmarks stay readable on black. Dark lettering gets lighter while bright brand colors stay intact.
+- OLED Night now recognizes logos identified by their surrounding element or an encoded image filename. Small icons in links and buttons are easier to see, too.
+- No new permissions. The Chrome theme stays at 1.0.5.
+
 ## 0.6.114
 
 - Product photos stay visible when a gallery blends them into a light background that turns black.
