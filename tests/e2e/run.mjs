@@ -268,6 +268,38 @@ try {
   await page.eval("document.querySelector('input').click(); document.querySelectorAll('input')[2].click()");
   await sleep(450);
   await checkChoices("after toggling", [false, false, true]);
+  await page.go(site("127.0.0.1", "pattern-control-ink.html"));
+  for (const state of ["off", "on"]) {
+    const track = await css("track", "backgroundColor"), knob = await css("thumb", "backgroundColor");
+    check(`nested switch: ${state} track and knob stay distinct`, pairRatio(track, knob) >= 3 &&
+      (state === "on" || pairRatio(track, "rgb(0,0,0)") >= 3), JSON.stringify({ track, knob }));
+    await page.eval("document.getElementById('track').click()");
+    await sleep(250);
+  }
+  for (const [id, pseudo] of [["first", "::after"], ["second", "::before"]]) {
+    const edge = await css(id, "borderRightColor", pseudo);
+    check(`checkbox: ${id} painted tick contrasts with the face`, pairRatio(edge, await css(id, "backgroundColor")) >= 4.5, edge);
+  }
+  const tickPoint = await page.eval("(() => { const r = document.querySelector('#drawing').getBoundingClientRect(); return [(r.x+8)*devicePixelRatio,(r.y+13)*devicePixelRatio] })()");
+  const tickShot = await send("Page.captureScreenshot", {format:"png"}, page.sessionId);
+  const tickPaint = paintedSample(Buffer.from(tickShot.result.data, "base64"), ...tickPoint);
+  check("checkbox: embedded dark vector checkmark is legible", tickPaint.every(c => c >= 160), JSON.stringify(tickPaint));
+  await page.eval("document.querySelectorAll('label input').forEach(e => e.click())");
+  await sleep(250);
+  check("checkbox: empty controls stay empty", (await css("first", "content", "::after")) === "none" &&
+    (await css("second", "content", "::before")) === "none" && (await css("drawing", "backgroundImage")) === "none");
+  for (const id of ["copy", "note"]) {
+    await page.eval(id === "copy" ? "getSelection().selectAllChildren(document.getElementById('copy'))" : "document.getElementById('note').select()");
+    await sleep(150);
+    const highlight = await css(id, "backgroundColor", "::selection"), letters = await css(id, "color", "::selection");
+    check(`selection: ${id} is distinct on black with readable ink`, pairRatio(highlight, "rgb(0,0,0)") >= 3 &&
+      pairRatio(highlight, letters) >= 4.5 && pairRatio(highlight, await css(id, "webkitTextFillColor", "::selection")) >= 4.5, JSON.stringify({highlight, letters}));
+  }
+  await page.go(site("127.0.0.1", "pattern-svg-tooltip.html"));
+  await page.eval("document.querySelector('#chart').dispatchEvent(new MouseEvent('mousemove', {clientX:180,clientY:160}))");
+  await sleep(250);
+  const tooltipInk = await page.eval("getComputedStyle(document.querySelector('#tip text')).fill");
+  check("chart: dark text on a recolored tooltip stays legible", pairRatio(tooltipInk, "rgb(0,0,0)") >= 4.5, tooltipInk);
   if (process.env.OLED_TEST_SCOPE === "paint-patterns") break suite;
 
   await page.go(site("127.0.0.1", "indicators.html"));

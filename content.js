@@ -10,7 +10,7 @@
   const COLOR_CONTROL = 'input[type="color"], [data-oled-night-preserve-colors], .react-colorful, .color-picker, .color-swatch, .goog-palette-colorswatch, .goog-palette-customcolor, .docs-material-colorpalette-colorswatch, .docs-material-colorpalette-colorswatch-color, [role="slider"][aria-label*="hue" i], [role="slider"][aria-label*="saturation" i], [role="slider"][aria-label*="color" i]';
 
   const ICON_PARTS = "path, circle, rect, ellipse, polygon, polyline, line, text, use, g";
-  const CHART_PARTS = `${ICON_PARTS}, stop`;
+  const CHART_PARTS = `${ICON_PARTS}, stop, tspan`;
   const MARK = "data-oled-night";
   // Every forced (!important) rule of the theme lives in this cascade layer.
   // A layered important declaration outranks every unlayered one, and among
@@ -51,7 +51,7 @@
   // over black they turn the whole photo black (Amazon product images).
   const DARKENING_BLENDS = /^(multiply|darken|color-burn|plus-darker)$/;
   const PROPS = ["bg", "img", "shadow", "fg", "ink", "caret", "placeholder", "field", "bt", "br", "bb", "bl", "fill", "stroke", "stop", "blend", "faded-icon", "asset-icon", "icon-invert", "data", "tshadow",
-    "before-bg", "before-img", "before-shadow", "before-fg", "before-choice", "after-bg", "after-img", "after-shadow", "after-fg", "after-choice", "sprite-ink"];
+    "before-bg", "before-img", "before-shadow", "before-fg", "before-choice", "before-tick", "after-bg", "after-img", "after-shadow", "after-fg", "after-choice", "after-tick", "sprite-ink"];
   const SIDES = [["Top", "bt"], ["Right", "br"], ["Bottom", "bb"], ["Left", "bl"]];
   // Frames that are players, maps, ads or challenges are left exactly as they are.
   const UNTOUCHED_FRAMES = /(youtube(-nocookie)?\.com|vimeo\.com|player\.|twitch\.tv|spotify\.com|soundcloud\.com|maps\.google|google\.[a-z.]+\/maps|doubleclick\.net|googlesyndication\.com)/i;
@@ -1139,6 +1139,37 @@
     if (selected && dot?.a >= .5) found[`${pseudo}-bg`] = colors.mapForeground(dot, 1);
   }
 
+  function checkedBox(element) {
+    return element.matches('input[type="checkbox"]:checked, [role="checkbox"][aria-checked="true"]') ||
+      hiddenChoiceBeside(element)?.matches('input[type="checkbox"]:checked');
+  }
+
+  function checkImage(element, image) {
+    if (image.length > 4096 || !image.startsWith('url("data:image/svg+xml') || !checkedBox(element)) return null;
+    const data = image.match(/^url\("data:image\/svg\+xml(?:;charset=utf-8)?(;base64)?,([^"]+)"\)$/i);
+    if (!data) return null;
+    try {
+      const svg = data[1] ? atob(data[2]) : decodeURIComponent(data[2]);
+      if (!/<(?:path|polyline)\b/i.test(svg) || /<(?:rect|circle|style|image|use|mask|defs)\b/i.test(svg)) return null;
+      const ink = svg.replace(/\b(fill|stroke)=(['"])(?:black|#000(?:000)?)\2/gi, "$1=$2#f5f5f5$2");
+      return ink === svg ? null : `url("data:image/svg+xml,${encodeURIComponent(ink)}")`;
+    } catch { return null; }
+  }
+
+  function mapCheckStroke(element, style, pseudo, found) {
+    if (style.transform === "none" && style.rotate === "none") return;
+    const w = parseFloat(style.width), h = parseFloat(style.height);
+    if (!(w >= 2 && h >= 2 && w <= 20 && h <= 20) || !checkedBox(element)) return;
+    const edges = SIDES.filter(([side]) => style[`border${side}Style`] === "solid" && parseFloat(style[`border${side}Width`]) > 0);
+    if (edges.length !== 2 || edges[0][0] === "Top" && edges[1][0] === "Bottom" ||
+        edges[0][0] === "Right" && edges[1][0] === "Left") return;
+    const colors = colorsApi();
+    if (edges.every(([side]) => {
+      const paint = colors.parseColor(style[`border${side}Color`]);
+      return paint?.a >= .5 && colors.chroma(paint) <= .15 && colors.luminance(paint) < .2;
+    })) found[`${pseudo}-tick`] = "#f5f5f5";
+  }
+
   function isStateMarker(element, computed) {
     const fill = colorsApi().parseColor(computed.backgroundColor);
     if (fill && fill.a >= 0.5 && colorsApi().luminance(fill) < 0.8) return false;
@@ -1211,12 +1242,15 @@
     return !!parent && Array.prototype.some.call(parent.children, child => child.matches('input[role="switch"]'));
   }
 
-  function isLightOffSwitchTrack(element, computed, ctx) {
-    if (element.childElementCount || element.textContent.trim() || computed.backgroundImage !== "none") return false;
+  function isOffSwitchTrack(element, computed, ctx) {
+    if (element.childElementCount > 1 || computed.backgroundImage !== "none") return false;
+    const h = parseFloat(computed.height), w = parseFloat(computed.width);
+    if (!(h >= 12 && h <= 40 && w >= 1.4 * h && w <= 96) || element.textContent.trim()) return false;
     if (element.getAttribute("role") !== "switch" && !checkboxSwitchTrack(element, ctx) &&
         !hasSwitchInput(element.previousElementSibling)) return false;
     const colors = colorsApi(), fill = colors.parseColor(computed.backgroundColor);
-    return !!fill && fill.a >= .5 && colors.chroma(fill) <= .15 && colors.luminance(fill) > .5;
+    return !!fill && fill.a >= .5 && colors.chroma(fill) <= .15 &&
+      (colors.luminance(fill) > .5 || element.matches('[role="switch"][aria-checked="false"]'));
   }
 
   function switchThumb(element, computed, ctx, pseudo = false) {
@@ -1227,7 +1261,9 @@
     const w = parseFloat(computed.width), h = parseFloat(computed.height);
     if (!(w >= 8 && w <= 32 && h >= 8 && h <= 32 && w / h >= .5 && w / h <= 2 &&
         (parseFloat(computed.borderTopLeftRadius) >= Math.min(w, h) / 4 || (pseudo && namedSwitchPart(element))))) return null;
-    const control = pseudo ? element : element.parentElement;
+    let control = pseudo ? element : element.parentElement;
+    if (!pseudo && control?.childElementCount === 1 && control.parentElement?.getAttribute("role") === "switch")
+      control = control.parentElement;
     const role = control?.getAttribute("role");
     if (role !== "switch" &&
         !(control?.localName === "button" && (!pseudo || !role) && control.hasAttribute("aria-checked")) &&
@@ -1241,7 +1277,7 @@
         colors.luminance(track) > .5 && control.closest(LIGHT_UI)) trackMode = "oled";
     // Native bright checked tracks already need a dark knob. Recolored
     // tracks are dark, so keep their knob light in either logical state.
-    return trackMode === "crush" && track && colors.luminance(track) > .18 ? "#000000" : "rgb(190 190 190)";
+    return trackMode === "crush" && track && colors.luminance(track) > .18 ? "#000000" : "rgb(238 238 242)";
   }
 
   // Instagram-style radios put the visible dot beside a transparent native
@@ -1418,8 +1454,13 @@
     }
     const thumb = switchThumb(element, computed, ctx);
     if (thumb) found.bg = thumb;
-    if ((mode === "oled" || mode === "soft") && found.bg && isLightOffSwitchTrack(element, computed, ctx))
-      found.bg = parseFloat(computed.opacity) < .6 ? computed.backgroundColor : "rgb(88 88 96)";
+    if ((mode === "oled" || mode === "soft" || ctx.recolorLightRegions) &&
+        (found.bg || element.getAttribute("role") === "switch") && isOffSwitchTrack(element, computed, ctx))
+      found.bg = parseFloat(computed.opacity) < .6 && !element.childElementCount ? computed.backgroundColor : "rgb(100 100 108)";
+    if (computed.backgroundImage !== "none" && (mode === "oled" || mode === "soft")) {
+      const image = checkImage(element, computed.backgroundImage);
+      if (image) found.img = image;
+    }
     const radioMarker = siblingRadioMarker(element, computed, ctx);
     if (radioMarker) found.bg = radioMarker;
     const stateRing = (mode === "oled" || mode === "soft") && selectedRingMarker(element, computed);
@@ -1682,6 +1723,9 @@
         generatedInk = true;
         mapSurface(pseudoStyle, `${pseudo}-`, mode, found);
         mapInsetChoice(element, pseudoStyle, pseudo, found);
+        mapCheckStroke(element, pseudoStyle, pseudo, found);
+        const image = checkImage(element, pseudoStyle.backgroundImage);
+        if (image) found[`${pseudo}-img`] = image;
         if (face && pseudoStyle.position === "absolute" && pseudoStyle.backgroundImage === "none" &&
             (pseudoStyle.content === '""' || pseudoStyle.content === "''") &&
             parseFloat(pseudoStyle.width) >= parseFloat(computed.width) * .9 &&
@@ -2201,6 +2245,9 @@
           if (computed.stroke === computed.color) { found.fg = stroke; found.stroke = "currentColor"; }
           else found.stroke = stroke;
         }
+      } else if (!dataChart && (part.localName === "text" || part.localName === "tspan") && !staysLight(svgBackdrop)) {
+        const fill = colors.mapIconPaint(colors.parseColor(computed.fill));
+        if (fill) found.fill = fill;
       } else if (keepArt && part === svg) {
         found.fg = computed.color;
       } else if (part.localName === "stop") {
@@ -2750,6 +2797,7 @@
     darkPage = nowDark;
     if (keepsNativePage(site)) document.documentElement.setAttribute("data-oled-night-page", "none");
     else document.documentElement.removeAttribute("data-oled-night-page");
+    syncSelection();
     return false;
   }
 
@@ -3376,7 +3424,9 @@
       return computed;
     };
     const timedTransition = style => {
-      const durations = style.transitionDuration.split(","), delays = style.transitionDelay.split(",");
+      const duration = style.transitionDuration, delay = style.transitionDelay;
+      if (duration === "0s" && delay === "0s") return false;
+      const durations = duration.split(","), delays = delay.split(",");
       return durations.some((duration, index) => Math.max(0, parseFloat(duration) || 0) + (parseFloat(delays[index % delays.length]) || 0) > 0);
     };
     const mayTransition = node => {
@@ -3726,6 +3776,7 @@
   // Ignore compositor-only animation churn, but retain all other declarations
   // and page custom properties: they can change inherited colors indirectly.
   function inlineSignature(element) {
+    if (!element.hasAttribute("style")) return "";
     const style = ownStyle(element);
     if (!style) return "";
     const parts = [];
@@ -3777,6 +3828,7 @@
       // Keep the flag through the site's mutation delivery, then clear it
       // before unrelated tasks or animation callbacks can change paint.
       nativeTextInputTurn = true;
+      pageUpdatedAt = performance.now();
       const epoch = ++nativeTextInputEpoch;
       queueMicrotask(() => queueMicrotask(() => {
         if (epoch === nativeTextInputEpoch) nativeTextInputTurn = false;
@@ -4912,11 +4964,14 @@
       [${MARK}~="after-img"]${onPseudo}::after { --oln-after-img: inherit !important; background-image: var(--oln-after-img) !important; }
       [${MARK}~="after-shadow"]${onPseudo}::after { --oln-after-shadow: inherit !important; box-shadow: var(--oln-after-shadow) !important; }
       [${MARK}~="after-fg"]${onPseudo}::after { --oln-after-fg: inherit !important; color: var(--oln-after-fg) !important; }
+      ${["before", "after"].map(pseudo => `[${MARK}~="${pseudo}-tick"]${onPseudo}::${pseudo} {
+        --oln-${pseudo}-tick: inherit !important; border-color: var(--oln-${pseudo}-tick) !important;
+      }`).join(" ")}
       ${["before", "after"].map(pseudo => `[${MARK}~="${pseudo}-choice"]${onPseudo}::${pseudo} {
         --oln-${pseudo}-choice: inherit !important; border-color: #000 !important; outline-color: var(--oln-${pseudo}-choice) !important;
       }`).join(" ")}
       input[${MARK}~="bg"], textarea[${MARK}~="bg"], select[${MARK}~="bg"], button[${MARK}~="bg"] { color-scheme: dark !important; }
-      ${layered ? "" : ACCENT}
+      ${layered ? "" : ACCENT + selectionRules("")}
     `;
   }
 
@@ -5226,6 +5281,41 @@
     };
   }
 
+  const SELECTION = "data-oled-night-selection";
+  let selectedScope = null;
+  function syncSelection() {
+    if (document.documentElement.getAttribute("data-oled-night-page") === "none") {
+      stopSelection();
+      return;
+    }
+    document.addEventListener("selectionchange", updateSelection);
+    updateSelection();
+  }
+
+  function stopSelection() {
+    document.removeEventListener("selectionchange", updateSelection);
+    selectedScope?.removeAttribute(SELECTION);
+    selectedScope = null;
+  }
+
+  function updateSelection() {
+    const selection = document.getSelection();
+    const range = selection?.rangeCount && !selection.isCollapsed && selection.getRangeAt(0);
+    const node = range && range.commonAncestorContainer;
+    const scope = node instanceof Element ? node : node?.parentElement || null;
+    if (scope === selectedScope) return;
+    selectedScope?.removeAttribute(SELECTION);
+    selectedScope = scope;
+    selectedScope?.setAttribute(SELECTION, "");
+  }
+
+  function selectionRules(root) {
+    const paint = "background-color: #1769c9 !important; color: white !important; -webkit-text-fill-color: white !important; text-shadow: none !important;";
+    const scope = root ? `${root}:not([data-oled-night-page="none"])` : ":host";
+    return `${scope}::selection, ${scope} :is(input, textarea, [${SELECTION}], [${SELECTION}] *)::selection { ${paint} }
+      ${scope} ::-moz-selection { ${paint} }`;
+  }
+
   function installSheet() {
     if (document.getElementById("oled-night-sheet")) return;
     const root = `html[data-oled-night-root]:is(*, #oled-night-profile-priority#oled-night-profile-priority#oled-night-profile-priority#oled-night-profile-priority):not([${MEASURE}])`;
@@ -5253,13 +5343,7 @@
       ${root}[data-oled-night-site="sofi-help"]:is([data-oled-night-mode="oled"], [data-oled-night-mode="soft"]) :has(> input[type="search"]:focus-visible) {
         outline: 2px solid #66a3ff !important; outline-offset: 2px !important;
       }
-      /* Both properties inherit. A descendant-wide highlight rule makes Blink
-         maintain highlight paint on every changing row, even with no range
-         selected. Set one document highlight and let nested text inherit it. */
-      ${root}:not([data-oled-night-page="none"])::selection { background: rgb(38 79 140) !important; color: #fff !important; }
-      /* Gecko still uses originating-element selection styles. Its prefixed
-         alias supplies that fallback without a descendant highlight in Blink. */
-      ${root}:not([data-oled-night-page="none"]) ::-moz-selection { background: rgb(38 79 140) !important; color: #fff !important; }
+      ${selectionRules(root)}
       html[data-oled-night-root][data-oled-night-dim]:not([data-oled-night-invert]) :is(img, video) { filter: brightness(0.78) !important; }
       html[data-oled-night-root]:not([data-oled-night-invert]) canvas[data-oled-night-veil] { filter: brightness(0.3) !important; }
       html[data-oled-night-invert] { filter: invert(1) hue-rotate(180deg) !important; background: #fff !important; }
@@ -5430,6 +5514,7 @@
 
   function disable() {
     cancelTuning();
+    stopSelection();
     if (frameHostWatch) {
       frameHostWatch.disconnect();
       frameHostWatch = null;
@@ -5644,6 +5729,7 @@
       stopYouTubeTheme = globalThis.OledNightYouTube.start();
       return;
     }
+    syncSelection();
     // Observer first so shadow roots found during the first pass get watched too.
     // A page background that follows color-scheme reads differently under our
     // forced dark scheme; such pages keep the full switch for polarity checks.

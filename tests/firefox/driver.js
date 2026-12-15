@@ -343,6 +343,21 @@
       return box.backgroundColor === radio.backgroundColor && parseInt(radio.backgroundColor.match(/\d+/)[0]) > 180 &&
         radio.borderTopColor === 'rgb(0, 0, 0)' && empty.backgroundColor === 'rgba(0, 0, 0, 0)';
     }));
+      await open('pattern-control-ink.html');
+      check('nested switch has a light knob and a visible track', await inspect(() => {
+        const red = id => parseInt(getComputedStyle(document.getElementById(id)).backgroundColor.match(/\d+/)[0]);
+        return red('track') >= 90 && red('thumb') > 220;
+      }));
+      check('custom checkbox ticks stay light', await inspect(() =>
+        [['first', '::after'], ['second', '::before']].every(([id, pseudo]) =>
+          getComputedStyle(document.getElementById(id), pseudo).borderRightColor === 'rgb(245, 245, 245)')));
+      await inspect(() => { getSelection().selectAllChildren(document.getElementById('copy')); return true; });
+      await wait(200);
+      check('selected passage and text field override an invisible highlight', await inspect(() =>
+        ['copy', 'note'].every(id => {
+          const style = getComputedStyle(document.getElementById(id), '::selection');
+          return style.backgroundColor === 'rgb(23, 105, 201)' && style.color === 'rgb(255, 255, 255)';
+        })));
     await open('shop.html');
     check('dark square app icon keeps its original colors', await inspect(() => {
       const icon = document.getElementById('darkAppIcon');
