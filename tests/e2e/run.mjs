@@ -146,6 +146,8 @@ try {
       }
     };
     await checkPaint("auto");
+    check("a small picture identified as the link icon has visible ink", await page.eval(
+      "getComputedStyle(document.getElementById('linked')).filter.includes('oled-night-logo-ink')"));
     check("wide illustrations and product photos stay unfiltered", await page.eval(
       "['banner','merchandise'].every(id => getComputedStyle(document.getElementById(id)).filter === 'none')"));
     await setSettings({siteRules:{"127.0.0.1":"invert"}});

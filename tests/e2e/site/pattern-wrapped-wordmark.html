@@ -12,7 +12,10 @@ img { display: block }
 <img id="encoded" alt="" src="ordinary-image.svg?asset=%2Fmarks%2Flogo%2Dprimary.svg">
 <img id="banner" alt="Northwind" width="720" height="144" src="ordinary-image.svg">
 <div class="gallery-logo"><img id="merchandise" alt="Product photo" src="ordinary-image.svg"></div>
+<a href="#profile"><span class="profile-icon"><picture><source media="(min-width: 5000px)" srcset="glyph-c0ffee.svg"><img id="linked" alt="" width="26" height="26"></picture></span>Profile</a>
 <script>
-document.getElementById('wide').src = location.origin.replace('127.0.0.1', 'localhost') + '/ordinary-image.svg';
+const assets = location.origin.replace('127.0.0.1', 'localhost');
+document.getElementById('wide').src = assets + '/ordinary-image.svg';
+document.getElementById('linked').src = assets + '/glyph-7f3a9c.svg';
 </script>
 </html>

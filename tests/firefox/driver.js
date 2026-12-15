@@ -137,7 +137,7 @@
     await open('pattern-wrapped-wordmark.html');
     check('wrapped wordmarks receive ink correction without filtering wide illustrations or products', await inspect(() => {
       const filter = id => getComputedStyle(document.getElementById(id)).filter;
-      return ['wide', 'compact', 'encoded'].every(id => filter(id).includes('oled-night-logo-ink')) &&
+      return ['wide', 'compact', 'encoded', 'linked'].every(id => filter(id).includes('oled-night-logo-ink')) &&
         ['banner', 'merchandise'].every(id => filter(id) === 'none');
     }));
     await open('brand-wall.html');

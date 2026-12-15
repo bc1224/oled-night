@@ -1023,13 +1023,22 @@
     try { return decodeURIComponent(src); } catch { return src; }
   }
 
+  function wrappedBrandImage(img) {
+    const picture = img.parentElement?.localName === "picture" ? img.parentElement : null;
+    const owner = (picture || img).parentElement;
+    if (picture && (picture.matches('[itemprop~="logo"]') || wordmarkToken.test(`${picture.id} ${picture.className}`))) return true;
+    if (owner?.childElementCount !== 1) return false;
+    const label = `${owner.id} ${owner.className} ${owner.getAttribute("aria-label") || ""}`;
+    if (owner.matches('[itemprop~="logo"]') || wordmarkToken.test(label)) return true;
+    return /(?:^|[\s_-])icon(?:[\s_-]|$)/i.test(label) && !img.alt &&
+      img.width >= 12 && img.width <= 32 && img.height >= 12 && img.height <= 32 &&
+      !!owner.closest('a[href], button, [role="button"]');
+  }
+
   function namedWordmark(img) {
     const src = imageSourceName(img.currentSrc || img.src);
-    const owner = img.parentElement;
     return img.matches('[itemprop~="logo"]') ||
-      wordmarkToken.test(`${img.alt} ${img.className} ${img.id} ${src}`) ||
-      (owner?.childElementCount === 1 && (owner.matches('[itemprop~="logo"]') ||
-        wordmarkToken.test(`${owner.id} ${owner.className} ${owner.getAttribute("aria-label") || ""}`))) ||
+      wordmarkToken.test(`${img.alt} ${img.className} ${img.id} ${src}`) || wrappedBrandImage(img) ||
       (img.width >= 64 && img.height >= 8 && img.height <= 64 && img.width >= 2 * img.height &&
         (/\/logos\//i.test(src.split(/[?#]/, 1)[0]) ||
          (/(?:^|[\s_-])sponsors?(?:[\s_-]|$)/i.test(img.parentElement?.className || "") && !!img.closest("a[href]"))));
