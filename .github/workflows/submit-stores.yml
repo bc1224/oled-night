@@ -1,117 +1,81 @@
-name: Submit browser stores
+name: Upload OLED Night 0.6.113 drafts
 on:
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to submit, for example v0.6.20
+        description: Approved main commit
         required: true
         type: string
       store:
-        description: Store to submit on a manual run
-        required: true
-        default: both
+        description: Store upload
         type: choice
-        options: [both, amo, amo-listing, chrome, chrome-theme]
-      diagnostic_public_key:
-        description: Optional base64 PEM public key for encrypted Chrome and Mozilla error reports
-        required: false
-        type: string
-      replace_pending_version:
-        description: Explicit older Chrome version to replace if still pending review; blank preserves pending reviews
-        required: false
-        type: string
-      amo_max_wait_minutes:
-        description: Minutes the Mozilla step may wait for its write limit to clear (at most 300)
-        required: false
-        default: '75'
-        type: string
-
+        options: [both, chrome, amo]
+        default: both
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: oled-night-06113-draft-uploads
+  cancel-in-progress: false
 jobs:
-  submit:
+  upload:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/upload/0.6.113-drafts-3b9446a' && github.repository == 'bc1224/oled-night' && inputs.tag == '339d4da3ad1b26958fda677d45b4180d0c3072cf' && github.run_attempt == 1
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.release.tag_name || inputs.tag }}
+          ref: 339d4da3ad1b26958fda677d45b4180d0c3072cf
+          persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: main
-          path: .store-uploader
+          ref: ${{ github.sha }}
+          path: .draft-uploader
+          persist-credentials: false
+          sparse-checkout: |
+            tools/upload-drafts.mjs
+          sparse-checkout-cone-mode: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Require passing tests for the exact tagged source
+      - name: Check main tests and lab evidence for the exact source
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node .store-uploader/tools/verify-release-gate.mjs
-      - name: Build exact tagged packages
+        run: |
+          test "$(git rev-parse HEAD)" = "339d4da3ad1b26958fda677d45b4180d0c3072cf"
+          node tools/verify-release-gate.mjs
+      - name: Build and verify both package digests
         run: |
           node tools/package.mjs
-          version=$(node -p "require('./manifest.json').version")
-          git archive --format=zip --output="dist/oled-night-source-${version}.zip" HEAD
-          cp .store-uploader/tools/submit-stores.mjs tools/submit-stores.mjs
-      - name: Verify public site navigation before extension submission
-        if: ${{ inputs.store != 'chrome-theme' && inputs.store != 'amo-listing' }}
-        run: node .store-uploader/tests/lab/live-smoke.mjs
+          echo '7bf4639c0235ba2471f5f5e76b4c395eb0c88e1a41860b5d3180f487414d8af9  dist/oled-night-0.6.113.zip' | sha256sum -c
+          echo '6300371b435a71b3b115f9ae8dd80e4681e6d0023c149a67dbfb764c7a3d1c2f  dist/oled-night-firefox-0.6.113.zip' | sha256sum -c
+          cp .draft-uploader/tools/upload-drafts.mjs tools/upload-drafts.mjs
+      - name: Verify live navigation on the release build
         env:
           CHROME_PATH: /usr/bin/google-chrome
           OLED_LAB_PACKAGE_ROOT: ${{ github.workspace }}
+        run: node tests/lab/live-smoke.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: live-site-smoke-evidence
-          path: .store-uploader/dist/lab-results/live-smoke.json
+          path: dist/lab-results/live-smoke.json
           if-no-files-found: ignore
-      - name: Submit to Chrome Web Store
-        if: ${{ github.event_name == 'release' || inputs.store == 'both' || inputs.store == 'chrome' || inputs.store == 'chrome-theme' }}
+      - name: Upload Chrome package without requesting review
         id: chrome
+        if: inputs.store == 'both' || inputs.store == 'chrome'
         continue-on-error: true
         env:
           CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
           CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
           CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
           CWS_PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
-          CWS_DIAGNOSTIC_PUBLIC_KEY: ${{ inputs.diagnostic_public_key }}
-          CWS_REPLACE_PENDING_VERSION: ${{ inputs.replace_pending_version }}
-          CWS_TARGET: ${{ inputs.store == 'chrome-theme' && '--chrome-theme' || '--chrome' }}
-        run: |
-          if [[ -n "$CWS_CLIENT_ID" && -n "$CWS_CLIENT_SECRET" && -n "$CWS_REFRESH_TOKEN" && -n "$CWS_PUBLISHER_ID" ]]; then
-            node tools/submit-stores.mjs "$CWS_TARGET"
-          else
-            echo 'Chrome Web Store submission skipped: OAuth credentials or publisher ID are not configured.' >> "$GITHUB_STEP_SUMMARY"
-          fi
-      - name: Submit to Mozilla Add-ons
-        if: ${{ github.event_name == 'release' || inputs.store == 'both' || inputs.store == 'amo' || inputs.store == 'amo-listing' }}
-        id: amo
-        continue-on-error: true
+        run: node tools/upload-drafts.mjs chrome
+      - name: Upload and validate Firefox package without creating a version
+        if: inputs.store == 'both' || inputs.store == 'amo'
         env:
           AMO_API_KEY: ${{ secrets.AMO_API_KEY }}
           AMO_API_SECRET: ${{ secrets.AMO_API_SECRET }}
-          CWS_DIAGNOSTIC_PUBLIC_KEY: ${{ inputs.diagnostic_public_key }}
-          AMO_TARGET: ${{ inputs.store == 'amo-listing' && '--amo-listing' || '--amo' }}
-          # Mozilla allows 3 writes a minute, 10 an hour and 24 a day. The uploader waits out a refusal
-          # within this allowance and otherwise stops with the time the limit clears. Do not rerun earlier.
-          AMO_MAX_WAIT_MINUTES: ${{ inputs.amo_max_wait_minutes || '75' }}
-          OLED_LISTING_ROOT: ${{ github.workspace }}/.store-uploader
-        run: |
-          if [[ -n "$AMO_API_KEY" && -n "$AMO_API_SECRET" ]]; then
-            node tools/submit-stores.mjs "$AMO_TARGET"
-          else
-            echo 'AMO submission skipped: API credentials are not configured.' >> "$GITHUB_STEP_SUMMARY"
-          fi
-      - name: Save encrypted store diagnostics
-        if: ${{ always() && inputs.diagnostic_public_key != '' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: store-diagnostic
-          path: dist/*-error.encrypted.json
-          if-no-files-found: ignore
-          retention-days: 1
-      - name: Report submission failures
-        if: ${{ steps.amo.outcome == 'failure' || steps.chrome.outcome == 'failure' }}
+        run: node tools/upload-drafts.mjs firefox
+      - name: Report Chrome upload failure
+        if: always() && steps.chrome.outcome == 'failure'
         run: exit 1
