@@ -51,7 +51,7 @@
   // over black they turn the whole photo black (Amazon product images).
   const DARKENING_BLENDS = /^(multiply|darken|color-burn|plus-darker)$/;
   const PROPS = ["bg", "img", "shadow", "fg", "ink", "caret", "placeholder", "field", "bt", "br", "bb", "bl", "fill", "stroke", "stop", "blend", "faded-icon", "asset-icon", "icon-invert", "data", "tshadow",
-    "before-bg", "before-img", "before-shadow", "before-fg", "after-bg", "after-img", "after-shadow", "after-fg", "sprite-ink"];
+    "before-bg", "before-img", "before-shadow", "before-fg", "before-choice", "after-bg", "after-img", "after-shadow", "after-fg", "after-choice", "sprite-ink"];
   const SIDES = [["Top", "bt"], ["Right", "br"], ["Bottom", "bb"], ["Left", "bl"]];
   // Frames that are players, maps, ads or challenges are left exactly as they are.
   const UNTOUCHED_FRAMES = /(youtube(-nocookie)?\.com|vimeo\.com|player\.|twitch\.tv|spotify\.com|soundcloud\.com|maps\.google|google\.[a-z.]+\/maps|doubleclick\.net|googlesyndication\.com)/i;
@@ -1121,6 +1121,24 @@
     return parseFloat(style.opacity) <= .05 || (parseFloat(style.width) <= 1 && parseFloat(style.height) <= 1) ? input : null;
   }
 
+  function mapInsetChoice(element, style, pseudo, found) {
+    if (style.outlineStyle !== "solid" || style.borderTopStyle !== "solid" || style.backgroundImage !== "none" ||
+        (style.content !== '""' && style.content !== "''")) return;
+    const size = parseFloat(style.width), inset = parseFloat(style.borderTopWidth);
+    if (!(size >= 10 && size <= 32 && Math.abs(size - parseFloat(style.height)) <= 1 &&
+        inset >= 2 && inset < size / 2 && SIDES.every(([side]) => style[`border${side}Width`] === style.borderTopWidth))) return;
+    const control = hiddenChoiceBeside(element) || element.closest("label")?.control || element;
+    if (!control.matches('input[type="checkbox"], input[type="radio"], [role="checkbox"], [role="radio"]') ||
+        control.matches(':disabled, [aria-disabled="true"]')) return;
+    const colors = colorsApi(), gap = colors.parseColor(style.borderTopColor), edge = colors.parseColor(style.outlineColor);
+    if (!gap || gap.a < .8 || colors.luminance(gap) < .7 || colors.chroma(gap) > .15 ||
+        !edge || edge.a < .5 || colors.chroma(edge) > .15) return;
+    const selected = control.matches(':checked, [aria-checked="true"]');
+    found[`${pseudo}-choice`] = selected ? "rgb(232 232 236)" : "rgb(160 160 168)";
+    const dot = colors.parseColor(style.backgroundColor);
+    if (selected && dot?.a >= .5) found[`${pseudo}-bg`] = colors.mapForeground(dot, 1);
+  }
+
   function isStateMarker(element, computed) {
     const fill = colorsApi().parseColor(computed.backgroundColor);
     if (fill && fill.a >= 0.5 && colorsApi().luminance(fill) < 0.8) return false;
@@ -1663,6 +1681,15 @@
       if (pseudoStyle.content && pseudoStyle.content !== "none" && pseudoStyle.content !== "normal") {
         generatedInk = true;
         mapSurface(pseudoStyle, `${pseudo}-`, mode, found);
+        mapInsetChoice(element, pseudoStyle, pseudo, found);
+        if (face && pseudoStyle.position === "absolute" && pseudoStyle.backgroundImage === "none" &&
+            (pseudoStyle.content === '""' || pseudoStyle.content === "''") &&
+            parseFloat(pseudoStyle.width) >= parseFloat(computed.width) * .9 &&
+            parseFloat(pseudoStyle.height) >= parseFloat(computed.height) * .9) {
+          const layer = colors.parseColor(pseudoStyle.backgroundColor);
+          if (layer?.a >= .5 && colors.luminance(layer) < .08 && colors.chroma(layer) <= .3)
+            found[`${pseudo}-bg`] = face;
+        }
         if (mode === "oled" && pseudoStyle.position === "absolute" && !paintsInk(pseudoStyle) &&
             !pseudoStyle.content.replace(/^["']|["']$/g, "").trim() &&
             parseFloat(pseudoStyle.width) >= parseFloat(computed.width) * .7) {
@@ -1745,8 +1772,12 @@
       if (ink && ink.a >= 0.08) found.ink = colors.mapForeground(ink, textTiers.get(element) ?? 1);
       const caret = colors.parseColor(computed.caretColor);
       if (caret && caret.a >= 0.08 && colors.luminance(caret) < 0.3 && colors.chroma(caret) < 0.15) found.caret = found.fg;
-      const placeholder = colors.parseColor(getComputedStyle(element, "::placeholder").color);
-      if (placeholder && placeholder.a >= 0.08) found.placeholder = colors.mapForeground(placeholder, 0.8);
+      if (element.matches("input, textarea")) {
+        const hint = getComputedStyle(element, "::placeholder");
+        const placeholder = colors.parseColor(hint.color), fill = colors.parseColor(hint.webkitTextFillColor);
+        if (placeholder?.a < .08 || fill?.a < .08) found.placeholder = "transparent";
+        else if (placeholder) found.placeholder = colors.mapForeground(placeholder, .8);
+      }
     }
     // An inline !important color outranks every stylesheet rule, ours too
     // (order emails force black button labels this way). Paint the text fill
@@ -2490,7 +2521,7 @@
     if (root) {
       unresolvedShadowHosts.delete(element);
       adoptShadowRoot(root);
-      walkChildren(root, list, seen, list.icons);
+      walkChildren(root, list, seen);
     } else if (element.localName.includes("-")) {
       unresolvedShadowHosts.add(element);
       scheduleShadowDiscovery();
@@ -2550,7 +2581,18 @@
     });
   }
 
-  function walkChildren(root, list, seen, icons) {
+  function collectMedia(node, list) {
+    if (node.localName === "svg") { list.icons.add(node); return; }
+    const picture = node.localName === "picture";
+    const image = picture ? node.querySelector("img") : node.localName === "img" ? node : null;
+    if (image) list.images.add(image);
+    const box = picture ? node : image?.parentElement?.localName === "picture" ? image.parentElement : image;
+    const wrapper = box ? box.parentElement : node;
+    if (wrapper?.localName.includes("-") && wrapper.childElementCount === 1 &&
+        wrapper.firstElementChild.matches("img, picture") && isMedia(wrapper)) list.images.add(wrapper);
+  }
+
+  function walkChildren(root, list, seen) {
     list.images ||= new Set();
     const guard = root.querySelector(BOT_CHECK) ? PRESERVE : COLOR_CONTROL;
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, {
@@ -2558,15 +2600,7 @@
         if (node.matches(guard) || node.matches(NON_RENDERED) || isExternalOverlay(node)) return NodeFilter.FILTER_REJECT;
         if (deferHiddenBranch(node, list)) return NodeFilter.FILTER_REJECT;
         if (!isMedia(node)) return NodeFilter.FILTER_ACCEPT;
-        if (node.localName === "svg") icons.add(node);
-        else if (node.localName === "img") list.images.add(node);
-        // <picture> is protected media, but its <img> can multiply with the
-        // newly darkened tile beneath it. A rejected picture hides that img
-        // from the walker, so collect it before pruning the subtree.
-        else if (node.localName === "picture") {
-          const image = node.querySelector("img");
-          if (image) list.images.add(image);
-        }
+        collectMedia(node, list);
         return NodeFilter.FILTER_REJECT;
       }
     });
@@ -2585,15 +2619,10 @@
       if (svg) list.icons.add(svg);
       return;
     }
-    if (root.localName === "img") { list.images.add(root); return; }
-    if (root.localName === "picture") {
-      const image = root.querySelector("img");
-      if (image) list.images.add(image);
-      return;
-    }
-    if (isMedia(root) || root.closest(MEDIA_SELECTOR)) return;
+    if (isMedia(root)) { collectMedia(root, list); return; }
+    if (root.closest(MEDIA_SELECTOR)) return;
     visit(root, list, seen);
-    walkChildren(root, list, seen, list.icons);
+    walkChildren(root, list, seen);
   }
 
   function deferHiddenBranch(root, list) {
@@ -2763,11 +2792,8 @@
   }
 
   function appendRefresh(batch, node) {
-    if (node.localName === 'svg') batch.icons.add(node);
-    else if (node.localName === 'img') batch.images.add(node);
-    else if (node.localName === 'picture') {
-      const image = node.querySelector('img'); if (image) batch.images.add(image);
-    } else if (!isMedia(node)) batch.push(node);
+    if (isMedia(node)) collectMedia(node, batch);
+    else batch.push(node);
   }
 
   function completeSubtrees(traversed, open) {
@@ -3515,6 +3541,7 @@
         // page. Their photos must stop multiplying against the darkened tile
         // too; document polarity does not determine image visibility.
         const found = DARKENING_BLENDS.test(computed.mixBlendMode) ? { blend: "normal" } : {};
+        if (img.localName !== "img") { imageDecisions.push([img, found]); continue; }
         const rect = img.getBoundingClientRect();
         const opacity = Number(computed.opacity);
         if (isControlAsset(img, computed, img.currentSrc || img.src)) found["asset-icon"] = "1";
@@ -4885,6 +4912,9 @@
       [${MARK}~="after-img"]${onPseudo}::after { --oln-after-img: inherit !important; background-image: var(--oln-after-img) !important; }
       [${MARK}~="after-shadow"]${onPseudo}::after { --oln-after-shadow: inherit !important; box-shadow: var(--oln-after-shadow) !important; }
       [${MARK}~="after-fg"]${onPseudo}::after { --oln-after-fg: inherit !important; color: var(--oln-after-fg) !important; }
+      ${["before", "after"].map(pseudo => `[${MARK}~="${pseudo}-choice"]${onPseudo}::${pseudo} {
+        --oln-${pseudo}-choice: inherit !important; border-color: #000 !important; outline-color: var(--oln-${pseudo}-choice) !important;
+      }`).join(" ")}
       input[${MARK}~="bg"], textarea[${MARK}~="bg"], select[${MARK}~="bg"], button[${MARK}~="bg"] { color-scheme: dark !important; }
       ${layered ? "" : ACCENT}
     `;

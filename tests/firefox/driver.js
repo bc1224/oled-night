@@ -324,6 +324,25 @@
     check('Gmail ellipsis visible', await inspect(() => getComputedStyle(document.getElementById('ellipsis')).filter.includes('invert(1)')));
     check('Gmail native-dark shell leaves logo uninverted', await inspect(() => !getComputedStyle(document.getElementById('mailLogo')).filter.includes('invert')));
     check('Gmail ordinary remote image unchanged', await inspect(() => getComputedStyle(document.getElementById('mailPhoto')).filter === 'none'));
+    await open('pattern-blended-photo.html');
+    check('photo stays visible through the custom image wrapper', await inspect(() =>
+      document.images[0].naturalWidth > 0 && getComputedStyle(document.querySelector('responsive-image')).mixBlendMode === 'normal'));
+    await open('pattern-layered-actions.html');
+    check('layered actions keep the light button face under dark labels', await inspect(() =>
+      ['primary', 'alternate'].every(id => {
+        const action = document.getElementById(id);
+        const layer = getComputedStyle(action, id === 'primary' ? '::before' : '::after');
+        return layer.backgroundColor === getComputedStyle(action).backgroundColor && parseInt(layer.backgroundColor.match(/\d+/)[0]) > 200;
+      })));
+    await open('pattern-floating-label.html');
+    check('hidden placeholders remain transparent under floating labels', await inspect(() =>
+      ['street', 'town'].every(id => getComputedStyle(document.getElementById(id), '::placeholder').webkitTextFillColor === 'rgba(0, 0, 0, 0)')));
+    await open('pattern-inset-choices.html');
+    check('inset checkbox and radio marks differ from the empty choice', await inspect(() => {
+      const [box, radio, empty] = Array.from(document.querySelectorAll('span'), node => getComputedStyle(node, '::before'));
+      return box.backgroundColor === radio.backgroundColor && parseInt(radio.backgroundColor.match(/\d+/)[0]) > 180 &&
+        radio.borderTopColor === 'rgb(0, 0, 0)' && empty.backgroundColor === 'rgba(0, 0, 0, 0)';
+    }));
     await open('shop.html');
     check('dark square app icon keeps its original colors', await inspect(() => {
       const icon = document.getElementById('darkAppIcon');

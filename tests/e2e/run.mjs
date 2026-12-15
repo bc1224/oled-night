@@ -229,6 +229,45 @@ try {
     mutedInk.every(c => c >= 120 && c < 175), JSON.stringify(mutedInk));
   check("clipped sprites: authored filters, opaque faces and large artwork are left alone",
     (await css("authored", "filter")) === "grayscale(1)" && (await css("light", "filter")) === "none" && (await css("wide", "filter")) === "none");
+  await page.go(site("127.0.0.1", "pattern-blended-photo.html"));
+  const photoPoint = await page.eval("(() => { const r = document.images[0].getBoundingClientRect(); return [(r.x + r.width / 2) * devicePixelRatio, (r.y + r.height / 2) * devicePixelRatio] })()");
+  const photoShot = await send("Page.captureScreenshot", {format:"png"}, page.sessionId);
+  const photoInk = paintedSample(Buffer.from(photoShot.result.data, "base64"), ...photoPoint);
+  check("blended photo: a wrapper cannot multiply the subject into the black page",
+    photoInk.every((c, i) => Math.abs(c - [120, 80, 64][i]) <= 5), JSON.stringify(photoInk));
+  await page.go(site("127.0.0.1", "pattern-layered-actions.html"));
+  for (const [id, label, layer] of [["primary", "primary", "::before"], ["alternate", "caption", "::after"]]) {
+    const surface = await css(id, "backgroundColor", layer), ink = await css(label, "color");
+    check(`layered actions: ${id} text contrasts with its visible face`, pairRatio(surface, ink) >= 7, `${ink} on ${surface}`);
+  }
+  check("layered actions: small accents and colored actions retain their own paint",
+    lum(await css("small", "backgroundColor", "::before")) < .1 && (await css("accent", "backgroundColor", "::before")) === "rgb(18, 101, 80)");
+  await page.go(site("127.0.0.1", "pattern-floating-label.html"));
+  for (const id of ["street", "town"]) {
+    const fill = await css(id, "webkitTextFillColor", "::placeholder");
+    check(`floating label: ${id} keeps the duplicate placeholder hidden`, fill === "rgba(0, 0, 0, 0)", fill);
+  }
+  check("floating label: ordinary hint is readable", lum(await css("hint", "webkitTextFillColor", "::placeholder")) > .4);
+  await page.eval("document.getElementById('street').focus()");
+  await sleep(450);
+  check("floating label: focused hint appears once the label moves", lum(await css("street", "webkitTextFillColor", "::placeholder")) > .4);
+  await page.eval("document.getElementById('street').blur()");
+  await sleep(450);
+  check("floating label: leaving an empty field hides its hint again", (await css("street", "webkitTextFillColor", "::placeholder")) === "rgba(0, 0, 0, 0)");
+  await page.go(site("127.0.0.1", "pattern-inset-choices.html"));
+  const checkChoices = async (state, selected) => {
+    const marks = await page.eval(`Array.from(document.querySelectorAll('span'), node => {
+      const s = getComputedStyle(node, '::before');
+      return [s.backgroundColor, s.borderTopColor, s.outlineColor];
+    })`);
+    check(`inset choices: distinguish every selected and empty marker ${state}`, marks.length === selected.length &&
+      marks.every(([dot, gap, edge], i) => pairRatio(edge, gap) >= 3 && lum(gap) < .05 &&
+        (selected[i] ? pairRatio(dot, gap) >= 4.5 : lum(dot) < .05)), JSON.stringify(marks));
+  };
+  await checkChoices("initially", [true, true, false]);
+  await page.eval("document.querySelector('input').click(); document.querySelectorAll('input')[2].click()");
+  await sleep(450);
+  await checkChoices("after toggling", [false, false, true]);
   if (process.env.OLED_TEST_SCOPE === "paint-patterns") break suite;
 
   await page.go(site("127.0.0.1", "indicators.html"));

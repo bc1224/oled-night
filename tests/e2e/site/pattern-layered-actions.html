@@ -1,0 +1,14 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Layered actions</title>
+<style>
+body { margin: 24px; background: white; color: #222 }
+button, a { display: block; position: relative; z-index: 0; width: 240px; height: 44px; line-height: 44px; text-align: center; font: bold 16px/44px sans-serif; margin: 12px; background: #191a1b; color: white; border: 2px solid #191a1b }
+button::before, a::after { content: ""; position: absolute; inset: -2px; background: inherit; z-index: -1 }
+#small::before { inset: 5px; width: 8px; height: 8px }
+#accent, #accent::before { background: #126550 }
+</style>
+<button id="primary">Continue</button>
+<a id="alternate" href="#details"><span id="caption">Details</span></a>
+<button id="small">More</button>
+<button id="accent">Save</button>
