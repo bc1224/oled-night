@@ -1015,10 +1015,21 @@
     return width > 64 && width <= 420 && height >= 8 && height <= 64 && width >= 2 * height;
   }
 
+  const MAX_WORDMARK_WIDTH = 1280;
+  const wordmarkToken = /(?:^|[\s_./#-])(?:logo|wordmark)(?:[\s_./?#-]|$)/i;
+
+  function imageSourceName(src) {
+    if (!/^https?:/i.test(src) || !src.includes("%")) return src;
+    try { return decodeURIComponent(src); } catch { return src; }
+  }
+
   function namedWordmark(img) {
-    const src = img.currentSrc || img.src;
+    const src = imageSourceName(img.currentSrc || img.src);
+    const owner = img.parentElement;
     return img.matches('[itemprop~="logo"]') ||
-      /(?:^|[\s_./#-])(?:logo|wordmark)(?:[\s_./?#-]|$)/i.test(`${img.alt} ${img.className} ${img.id} ${src}`) ||
+      wordmarkToken.test(`${img.alt} ${img.className} ${img.id} ${src}`) ||
+      (owner?.childElementCount === 1 && (owner.matches('[itemprop~="logo"]') ||
+        wordmarkToken.test(`${owner.id} ${owner.className} ${owner.getAttribute("aria-label") || ""}`))) ||
       (img.width >= 64 && img.height >= 8 && img.height <= 64 && img.width >= 2 * img.height &&
         (/\/logos\//i.test(src.split(/[?#]/, 1)[0]) ||
          (/(?:^|[\s_-])sponsors?(?:[\s_-]|$)/i.test(img.parentElement?.className || "") && !!img.closest("a[href]"))));
@@ -3608,7 +3619,8 @@
         imageDecisions.push([img, found]);
         const picture = img.parentElement?.localName === "picture" ? img.parentElement : null;
         if (picture && DARKENING_BLENDS.test(ctx.style(picture).mixBlendMode)) imageDecisions.push([picture, { blend: "normal" }]);
-        if (rect.width >= 12 && rect.height >= (rect.width >= 64 ? 8 : 12) && rect.width <= 420 && rect.height <= 160) logoCandidates.push(img);
+        if (rect.width >= 12 && rect.height >= (rect.width >= 64 ? 8 : 12) && rect.height <= 160 &&
+            (rect.width <= 420 || (rect.width <= MAX_WORDMARK_WIDTH && namedWordmark(img)))) logoCandidates.push(img);
         else logoSeen.set(img, img.complete ? img.currentSrc || img.src : "");
       }
     }
@@ -5115,11 +5127,12 @@
       if (element.localName === "img") {
         const src = element.currentSrc || element.src;
         const svg = vector(src);
-        element.toggleAttribute(KEEP, svg && logo(element));
-        const rasterInk = !svg && !darkCanvas && (homeArtwork(element) ||
-          (namedWordmark(element) && element.width <= 420 && element.height <= 160)) && !isProductMedia(element);
-        needsLogoFilter ||= rasterInk;
-        element.toggleAttribute(LIFT, rasterInk);
+        const keep = svg && logo(element);
+        element.toggleAttribute(KEEP, keep);
+        const liftInk = !keep && !darkCanvas && ((!svg && homeArtwork(element)) ||
+          (namedWordmark(element) && element.width <= MAX_WORDMARK_WIDTH && element.height <= 160)) && !isProductMedia(element);
+        needsLogoFilter ||= liftInk;
+        element.toggleAttribute(LIFT, liftInk);
         return;
       }
       if (element.hasAttribute(SCRIM) || /^(script|style|link|meta|head|svg|path)$/.test(element.localName)) return;

@@ -134,6 +134,12 @@
       const bg = id => getComputedStyle(document.getElementById(id)).backgroundColor;
       return lum(bg('logoTile')) > .6 && lum(bg('plainTile')) < .05;
     }));
+    await open('pattern-wrapped-wordmark.html');
+    check('wrapped wordmarks receive ink correction without filtering wide illustrations or products', await inspect(() => {
+      const filter = id => getComputedStyle(document.getElementById(id)).filter;
+      return ['wide', 'compact', 'encoded'].every(id => filter(id).includes('oled-night-logo-ink')) &&
+        ['banner', 'merchandise'].every(id => filter(id) === 'none');
+    }));
     await open('brand-wall.html');
     const wall = await inspect(() => {
       const lum = value => {const c=value.match(/[\d.]+/g).slice(0,3).map(x=>{const v=+x/255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4});return c[0]*.2126+c[1]*.7152+c[2]*.0722};

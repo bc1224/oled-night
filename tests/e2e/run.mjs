@@ -21,7 +21,7 @@ import { classChurnScenario } from './class-churn-scenario.mjs';
 import { invertParityProbe, judgeInvertParity } from './invert-parity-scenario.mjs';
 import { invertSafetyProbe, judgeInvertSafety } from './invert-safety-scenario.mjs';
 import { surfaceDepthProbe, judgeSurfaceDepth } from './surface-depth-scenario.mjs';
-import { paintedSample } from '../lab/painted-contrast.mjs';
+import { paintedInkContrast, paintedSample } from '../lab/painted-contrast.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 // EXT_PATH lets the suite run against an unzipped release instead of the source tree.
@@ -125,6 +125,36 @@ try {
   await resetSettings();
 
   const page = await openTab();
+  const wrappedWordmarks = async () => {
+    await page.go(site("127.0.0.1", "pattern-wrapped-wordmark.html"));
+    const bounds = await page.eval(`['wide','compact','encoded'].map(id => {
+      const img = document.getElementById(id);
+      const {x, y, width, height} = img.getBoundingClientRect();
+      return {id, x:x*devicePixelRatio, y:y*devicePixelRatio, width:width*devicePixelRatio, height:height*devicePixelRatio};
+    })`);
+    const checkPaint = async mode => {
+      const shot = await send("Page.captureScreenshot", {format:"png"}, page.sessionId);
+      const bytes = Buffer.from(shot.result.data, "base64");
+      for (const rect of bounds) {
+        const bg = paintedSample(bytes, rect.x + 2, rect.y + 2);
+        const ink = paintedInkContrast(bytes, {...rect, x:rect.x + rect.width * .2, width:rect.width * .7}, bg);
+        check(`${mode}: ${rect.id} wrapped wordmark has readable lettering on dark`, Math.max(...bg) < 60 && ink.ok, JSON.stringify(ink));
+        if (mode === "auto") {
+          const accent = paintedSample(bytes, rect.x + rect.width / 12, rect.y + rect.height / 2);
+          check(rect.id + " wrapped wordmark preserves its orange accent", accent.join() === "255,158,0", JSON.stringify(accent));
+        }
+      }
+    };
+    await checkPaint("auto");
+    check("wide illustrations and product photos stay unfiltered", await page.eval(
+      "['banner','merchandise'].every(id => getComputedStyle(document.getElementById(id)).filter === 'none')"));
+    await setSettings({siteRules:{"127.0.0.1":"invert"}});
+    await sleep(600);
+    check("wordmark page switched to Invert", await page.eval("getComputedStyle(document.documentElement).filter.includes('invert(1)')"));
+    await checkPaint("invert");
+    await setSettings({siteRules:{}});
+  };
+  if (process.env.OLED_TEST_SCOPE === "wordmarks") { await wrappedWordmarks(); break suite; }
   const toggleChecks = async () => {
     await setSettings({extensionEnabled:false,globalEnabled:true});
     await page.go(site("127.0.0.1", "toggle-large.html"), 2500);
@@ -1137,6 +1167,7 @@ try {
   const card = await frameRead("cardFrame"), clear = await frameRead("clearFrame");
   check("survey frame: text inside a white iframe card stays readable", /^rgb/.test(card.backdrop) && ratio(card.ink, card.backdrop) >= 4.5, JSON.stringify(card));
   check("survey frame: a frame with no background of its own stays transparent", clear.transparent && lum(clear.ink) > .5, JSON.stringify(clear));
+  await wrappedWordmarks();
   // Late logos: a placeholder swapped for a dark wordmark is sampled again.
   await page.go(site("127.0.0.1", "late-logos.html"));
   const hasLogoMark = id => page.eval(`(e => e.hasAttribute('data-oled-night-logo') || e.hasAttribute('data-oled-night-logo-ink'))(document.getElementById(${JSON.stringify(id)}))`);
