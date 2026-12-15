@@ -22,7 +22,8 @@ export async function googleAnalyticsScenario() {
   document.documentElement.removeAttribute('data-oled-night-site');
   await new Promise(r=>setTimeout(r,150));
   const unscoped={filter:getComputedStyle(document.getElementById('map')).filter,fill:getComputedStyle(document.getElementById('legend')).fill};
-  check('GA repair is inactive without the Analytics profile',unscoped.filter==='none'&&lum(unscoped.fill)<.2,unscoped);
+  check('GA map filtering stops outside the profile and shared chart ink remains readable',
+    unscoped.filter==='none'&&(lum(unscoped.fill)+.05)/(lum(bg)+.05)>=4.5,unscoped);
   document.documentElement.setAttribute('data-oled-night-site','google-analytics');
   return checks;
 }

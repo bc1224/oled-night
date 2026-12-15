@@ -1016,8 +1016,12 @@
   }
 
   function namedWordmark(img) {
+    const src = img.currentSrc || img.src;
     return img.matches('[itemprop~="logo"]') ||
-      /(?:^|[\s_./#-])(?:logo|wordmark)(?:[\s_./?#-]|$)/i.test(`${img.alt} ${img.className} ${img.id} ${img.currentSrc || img.src}`);
+      /(?:^|[\s_./#-])(?:logo|wordmark)(?:[\s_./?#-]|$)/i.test(`${img.alt} ${img.className} ${img.id} ${src}`) ||
+      (img.width >= 64 && img.height >= 8 && img.height <= 64 && img.width >= 2 * img.height &&
+        (/\/logos\//i.test(src.split(/[?#]/, 1)[0]) ||
+         (/(?:^|[\s_-])sponsors?(?:[\s_-]|$)/i.test(img.parentElement?.className || "") && !!img.closest("a[href]"))));
   }
 
   function cssArtwork(element, computed, ctx) {
@@ -2144,6 +2148,7 @@
         let neutral = true, currentColorOnly = true;
         const paints = [], currentParts = [];
         for (const part of svg.querySelectorAll(ICON_PARTS)) {
+          if (part.localName === "g" || part.closest("defs, mask, clipPath, symbol")) continue;
           const s = ctx.style(part);
           for (const name of ['fill', 'stroke']) {
             const paint = s[name];

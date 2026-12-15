@@ -269,6 +269,8 @@ try {
   await sleep(450);
   await checkChoices("after toggling", [false, false, true]);
   await page.go(site("127.0.0.1", "pattern-control-ink.html"));
+  check("sponsor: a compact mark in a sponsor link is readable while the product image is unchanged",
+    /invert|oled-night-logo-ink/.test(await css("partner", "filter")) && (await css("catalog", "filter")) === "none");
   for (const state of ["off", "on"]) {
     const track = await css("track", "backgroundColor"), knob = await css("thumb", "backgroundColor");
     check(`nested switch: ${state} track and knob stay distinct`, pairRatio(track, knob) >= 3 &&
@@ -300,6 +302,9 @@ try {
   await sleep(250);
   const tooltipInk = await page.eval("getComputedStyle(document.querySelector('#tip text')).fill");
   check("chart: dark text on a recolored tooltip stays legible", pairRatio(tooltipInk, "rgb(0,0,0)") >= 4.5, tooltipInk);
+  await page.go(site("127.0.0.1", "dark-checkboxes.html"));
+  check("grouped vector: an unpainted container cannot invert white ink to black", (await css("grouped", "filter")) === "none" &&
+    lum(await page.eval("getComputedStyle(document.querySelector('#grouped path')).fill")) > .6);
   if (process.env.OLED_TEST_SCOPE === "paint-patterns") break suite;
 
   await page.go(site("127.0.0.1", "indicators.html"));

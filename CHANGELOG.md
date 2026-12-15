@@ -7,6 +7,7 @@
 - Floating field labels no longer overlap hidden placeholder text.
 - Checkboxes and radio buttons with inset marks show which option is selected.
 - Custom checkmarks, nested switch knobs and chart labels stay visible against dark surfaces.
+- White icons inside SVG groups keep their contrast. Dark sponsor logos are easier to see.
 - Selected text has a blue highlight and white lettering in passages and text fields.
 - Background refresh work yields while you type.
 - No new permissions. The Chrome theme stays at 1.0.5.
