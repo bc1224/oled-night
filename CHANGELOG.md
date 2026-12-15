@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.113
+
+- Google Docs toolbar icons are easier to see on black. Colored icons keep their colors.
+- Dark logos are easier to read, including PNG logos in Invert.
+- Invert does less work when a page updates several things at once. Repeated logos load with fewer image checks.
+- No new permissions. The Chrome theme stays at 1.0.5.
+
 ## 0.6.112
 
 - Typing in search boxes on busy sites, like Amazon's search with its live suggestions, responds faster with OLED Night on.

@@ -64,7 +64,9 @@
       const svgText = node instanceof SVGElement && /^(text|tspan)$/.test(node.localName);
       if ((ownText(node) && !(node instanceof SVGElement)) || (svgText && ownText(node))) out.push(item(node, svgText ? 'svgtext' : 'text'));
       const graphic = r.width >= 8 && r.height >= 8 && r.width <= 320 && r.height <= 320;
-      if (graphic && !ownText(node) && !node.textContent.trim() && !node.closest('svg svg, svg :not(svg)') && (node.localName === 'svg' || node.localName === 'img' || node.localName === 'canvas' || (getComputedStyle(node).backgroundImage !== 'none' && !/gradient\(/.test(getComputedStyle(node).backgroundImage)))) out.push(item(node, 'icon'));
+      const clippedImage = graphic && node.childElementCount === 1 && /^(hidden|clip)$/.test(getComputedStyle(node).overflowX) &&
+        getComputedStyle(node.firstElementChild).content.startsWith('url(');
+      if (graphic && !ownText(node) && !node.textContent.trim() && !node.closest('svg svg, svg :not(svg)') && (clippedImage || node.localName === 'svg' || node.localName === 'img' || node.localName === 'canvas' || (getComputedStyle(node).backgroundImage !== 'none' && !/gradient\(/.test(getComputedStyle(node).backgroundImage)))) out.push(item(node, 'icon'));
       if (node.matches(CONTROL) && r.width >= 40 && r.height >= 24 && node.textContent.trim()) out.push(item(node, 'control'));
       const aspect = r.width / r.height;
       if ((node.getAttribute('role') === 'switch' || (node.matches('input[type="checkbox"]') && node.getAttribute('role') === 'switch') || (SWITCH.test(String(node.className?.baseVal ?? node.className ?? '')) && !node.textContent.trim())) && r.height >= 10 && r.height <= 40 && aspect >= 1.3 && aspect <= 3.2) out.push(item(node, 'switch'));

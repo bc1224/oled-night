@@ -2,7 +2,7 @@
   "use strict";
   const chrome = globalThis.browser || globalThis.chrome;
 
-  const VERSION = "0.6.112";
+  const VERSION = "0.6.113";
   const Settings = globalThis.OledNightSettings;
   const DEFAULTS = Settings.DEFAULTS;
   const MEDIA_SELECTOR = "img, picture, video, canvas, svg, iframe, object, embed, shreddit-player, shreddit-async-loader, shreddit-media-lightbox, zoomable-img";
@@ -51,7 +51,7 @@
   // over black they turn the whole photo black (Amazon product images).
   const DARKENING_BLENDS = /^(multiply|darken|color-burn|plus-darker)$/;
   const PROPS = ["bg", "img", "shadow", "fg", "ink", "caret", "placeholder", "field", "bt", "br", "bb", "bl", "fill", "stroke", "stop", "blend", "faded-icon", "asset-icon", "icon-invert", "data", "tshadow",
-    "before-bg", "before-img", "before-shadow", "before-fg", "after-bg", "after-img", "after-shadow", "after-fg"];
+    "before-bg", "before-img", "before-shadow", "before-fg", "after-bg", "after-img", "after-shadow", "after-fg", "sprite-ink"];
   const SIDES = [["Top", "bt"], ["Right", "br"], ["Bottom", "bb"], ["Left", "bl"]];
   // Frames that are players, maps, ads or challenges are left exactly as they are.
   const UNTOUCHED_FRAMES = /(youtube(-nocookie)?\.com|vimeo\.com|player\.|twitch\.tv|spotify\.com|soundcloud\.com|maps\.google|google\.[a-z.]+\/maps|doubleclick\.net|googlesyndication\.com)/i;
@@ -1006,6 +1006,43 @@
       !isProductMedia(element) && !!element.closest('a, button, [role="button"], [role="radio"], [aria-haspopup], [data-action]');
   }
 
+  function homeArtwork(element, width, height) {
+    const link = element.parentElement;
+    if (link?.localName !== "a" || link.childElementCount !== 1 ||
+        !(link.href === `${location.origin}/` || link.matches('[rel~="home"], [aria-label~="home" i], .home')) || link.textContent.trim()) return false;
+    width ??= element.width;
+    height ??= element.height;
+    return width > 64 && width <= 420 && height >= 8 && height <= 64 && width >= 2 * height;
+  }
+
+  function namedWordmark(img) {
+    return img.matches('[itemprop~="logo"]') ||
+      /(?:^|[\s_./#-])(?:logo|wordmark)(?:[\s_./?#-]|$)/i.test(`${img.alt} ${img.className} ${img.id} ${img.currentSrc || img.src}`);
+  }
+
+  function cssArtwork(element, computed, ctx) {
+    const background = computed.backgroundImage;
+    const clipped = element.childElementCount === 1 && background === "none" &&
+      /^(hidden|clip)$/.test(computed.overflowX) && /^(hidden|clip)$/.test(computed.overflowY);
+    if (!clipped && (element.childElementCount || !background.startsWith("url(") || computed.backgroundRepeat !== "no-repeat")) return false;
+    const w = parseFloat(computed.width), h = parseFloat(computed.height);
+    const wordmark = !clipped && homeArtwork(element, w, h);
+    if ((!wordmark && !(w >= 8 && w <= 48 && h >= 8 && h <= 48)) || computed.filter !== "none" ||
+        colorsApi().parseColor(computed.backgroundColor)?.a !== 0 || element.textContent.trim() || isProductMedia(element)) return false;
+    if (clipped) {
+      const sheet = ctx.style(element.firstElementChild);
+      if (sheet.position !== "absolute" || sheet.filter !== "none" || !sheet.content.startsWith("url(") ||
+          !(parseFloat(sheet.width) >= 2 * w || parseFloat(sheet.height) >= 2 * h)) return false;
+    } else if (!wordmark && !/(^|\s)-[\d.]+px/.test(computed.backgroundPosition)) {
+      if (computed.backgroundSize !== "auto" || !/^url\(["']?data:image\/svg\+xml/i.test(background)) return false;
+      const header = background.slice(0, 384).split(/%3e|>/i, 1)[0];
+      if (!(Number(header.match(/\bwidth=['"](\d+)/i)?.[1]) >= w * 2 || Number(header.match(/\bheight=['"](\d+)/i)?.[1]) >= h * 2)) return false;
+    }
+    const backdrop = backdropOf(element.parentElement, ctx);
+    if (backdrop.image || backdrop.dark === false || colorsApi().luminance(backdrop.color) <= .5) return false;
+    return wordmark ? "logo" : "sprite";
+  }
+
   function isLabelledRowIcon(element, computed, source) {
     if (!/icon(?:[\W_]|$)/i.test(`${element.className} ${source}`)) return false;
     const w = parseFloat(computed.width), h = parseFloat(computed.height);
@@ -1477,8 +1514,14 @@
         if (nav && element.getBoundingClientRect().width >= nav.getBoundingClientRect().width * 0.7) found.bg = "#000000";
       }
     }
-    if ((mode === "oled" || mode === "soft") && !element.childElementCount && !element.textContent.trim() &&
-        computed.backgroundImage.startsWith("url(") && isControlAsset(element, computed, computed.backgroundImage)) found["asset-icon"] = "1";
+    if (mode === "oled" || mode === "soft") {
+      const artwork = cssArtwork(element, computed, ctx);
+      if (artwork) {
+        found["sprite-ink"] = `url("#oled-night-${artwork}-ink")`;
+        ctx.inkScopes[artwork].add(element.getRootNode());
+      } else if (!element.childElementCount && computed.backgroundImage.startsWith("url(") &&
+          !element.textContent.trim() && isControlAsset(element, computed, computed.backgroundImage)) found["asset-icon"] = "1";
+    }
     if ((mode === "oled" || mode === "soft") && isDataFill(element, computed, ctx)) {
       found.bg = colors.mapDataPaint(colors.parseColor(computed.backgroundColor));
       found.data = "1";
@@ -1969,7 +2012,8 @@
     // named logos; unlabelled illustrations and larger artwork stay charts.
     let compactLogo = false, wallLogo = false;
     if (rect.width > 64 && rect.width <= 420 && rect.height <= 64) {
-      for (let owner = svg, depth = 0; owner && depth < 3; owner = owner.parentElement, depth++) {
+      compactLogo = homeArtwork(svg, rect.width, rect.height);
+      for (let owner = svg, depth = 0; !compactLogo && owner && depth < 3; owner = owner.parentElement, depth++) {
         // A home link holding nothing but the drawing is the site's wordmark.
         if (owner.matches('[itemprop~="logo"], [aria-label*="logo" i], [data-oled-night-logo]') ||
             /(?:^|[\s_-])logo(?:$|[\s_-])/i.test(`${owner.id} ${owner.getAttribute("class") || ""}`) ||
@@ -2166,21 +2210,31 @@
   // Rendering-only filters can lift neutral ink without reading remote pixels.
   // Thin transparent lettering qualifies; solid neutral plates veto the lift.
   // All output stays inside SourceGraphic's alpha, so there is no outside glow.
-  function ensureLogoFilter(img) {
-    const scope = img.getRootNode();
-    if (scope.querySelector('[data-oled-night-logo-filter]')) return;
+  function ensureInkFilter(scope, kind) {
+    if (scope.querySelector(`[data-oled-night-logo-filter="${kind}"]`)) return;
     const ns = 'http://www.w3.org/2000/svg';
     const node = (name, attrs) => {
       const element = document.createElementNS(ns, name);
       for (const [key, value] of Object.entries(attrs)) element.setAttribute(key, value);
       return element;
     };
-    const svg = node('svg', {'data-oled-night-logo-filter':'', 'aria-hidden':'true', width:'1', height:'1'});
+    const svg = node('svg', {'data-oled-night-logo-filter':kind, 'aria-hidden':'true', width:'1', height:'1'});
     svg.style.cssText = 'position:absolute;top:0;left:0;pointer-events:none;overflow:hidden';
-    const filter = node('filter', {id:'oled-night-logo-ink', x:'0', y:'0', width:'1', height:'1', primitiveUnits:'objectBoundingBox', 'color-interpolation-filters':'sRGB'});
+    const filter = node('filter', {id:`oled-night-${kind}-ink`, x:'0', y:'0', width:'1', height:'1', primitiveUnits:'objectBoundingBox', 'color-interpolation-filters':'sRGB'});
     const add = (name, attrs) => filter.append(node(name, attrs));
-    add('feColorMatrix', {in:'SourceGraphic', type:'saturate', values:'0', result:'gray'});
-    add('feBlend', {in:'SourceGraphic', in2:'gray', mode:'difference', result:'chroma'});
+    const source = kind === "sprite" ? "opaque" : "SourceGraphic";
+    if (kind === "sprite") add('feColorMatrix', {in:'SourceGraphic', type:'matrix', values:'1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 1', result:'opaque'});
+    add('feColorMatrix', {in:source, type:'saturate', values:'0', result:'gray'});
+    add('feBlend', {in:source, in2:'gray', mode:'difference', result:'chroma'});
+    if (kind === "sprite") {
+      add('feColorMatrix', {in:'chroma', type:'matrix', values:'0 0 0 0 .96 0 0 0 0 .96 0 0 0 0 .96 -5 -5 -5 0 1.12', result:'neutral'});
+      add('feColorMatrix', {in:'gray', type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -3 0 0 0 2', result:'dark'});
+      add('feComposite', {in:'neutral', in2:'dark', operator:'in', result:'lift'});
+      add('feComposite', {in:'lift', in2:'SourceGraphic', operator:'atop'});
+      svg.append(filter);
+      (scope === document ? document.body || document.documentElement : scope).append(svg);
+      return;
+    }
     add('feColorMatrix', {in:'chroma', type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -8 -8 -8 0 1', result:'neutral'});
     add('feComposite', {in:'neutral', in2:'SourceAlpha', operator:'in', result:'neutralPaint'});
     // A filled icon/photographic plate has a broad neutral interior. Thin ink
@@ -2234,14 +2288,49 @@
     return false;
   }
 
+  const inlineLogoSamples = new Map();
+
+  function logoSample(img, source) {
+    if (logoBudgetHref !== location.href) {
+      logoBudgetHref = location.href;
+      logoBudget = 80;
+      inlineLogoSamples.clear();
+    }
+    const reusable = source.length <= 16384 && /^data:image\/(png|jpeg|webp);base64,/i.test(source);
+    if (reusable && inlineLogoSamples.has(source)) return inlineLogoSamples.get(source);
+    if (logoBudget <= 0 || !img.naturalWidth || !img.naturalHeight) return;
+    logoBudget--;
+    // Keep the aspect ratio and enough resolution that thin lettering survives.
+    const scale = Math.min(1, 96 / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.max(1, Math.round(img.naturalWidth * scale)), h = Math.max(1, Math.round(img.naturalHeight * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = w; canvas.height = h;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    context.drawImage(img, 0, 0, w, h);
+    const data = context.getImageData(0, 0, w, h).data;
+    let clear = 0, solid = 0, light = 0, colorful = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const alpha = data[i + 3];
+      if (alpha < 16) { clear++; continue; }
+      if (alpha < 128) continue;
+      solid++;
+      const max = Math.max(data[i], data[i + 1], data[i + 2]), min = Math.min(data[i], data[i + 1], data[i + 2]);
+      if (max > 110) light++;
+      if (max - min > 60) colorful++;
+    }
+    const total = w * h;
+    const sample = { clear, solid, light, colorful, total };
+    if (reusable) inlineLogoSamples.set(source, sample);
+    return sample;
+  }
+
   // Sample at most 96 pixels per side when permitted. Cross-origin logos use
   // the same paint-only mask, without another request or a canvas read bypass.
   function checkLogo(img, ctx) {
     logoSeen.set(img, img.complete ? img.currentSrc || img.src : "");
     // Studio wordmarks may be named only by their site's semantic data label.
     const labelledLogo = img.matches('[data-tt$="logo" i], [data-tt$="wordmark" i]');
-    const namedLogo = labelledLogo || img.matches('[itemprop~="logo"]') ||
-      /(?:^|[\s_./#-])(?:logo|wordmark)(?:[\s_./?#-]|$)/i.test(`${img.alt} ${img.className} ${img.id} ${img.currentSrc || img.src}`);
+    const namedLogo = labelledLogo || namedWordmark(img) || homeArtwork(img);
     // A wall logo needs readable pixels as proof; it never takes the
     // cross-origin fallback that named logos use.
     const productMedia = isProductMedia(img);
@@ -2251,70 +2340,45 @@
     const controlGlyph = !namedLogo && !wallLogo && !productMedia && isLabelledControlGlyph(img, ctx.style(img));
     const rowIcon = controlGlyph || (!namedLogo && !wallLogo && !productMedia && isLabelledRowIcon(img, ctx.style(img), img.currentSrc || img.src));
     if (productMedia || (!namedLogo && !wallLogo && !rowIcon && !isControlAsset(img, ctx.style(img), img.currentSrc || img.src))) {
+      logoChecked.delete(img);
       img.removeAttribute(LOGO); img.removeAttribute(LOGO_INK); return;
     }
     const logoBackdrop = backdropOf(img, ctx);
     if (logoBackdrop.image || staysLight(logoBackdrop)) {
+      logoChecked.delete(img);
       img.removeAttribute(LOGO);
       img.removeAttribute(LOGO_INK);
       return;
     }
+    if (!img.complete) return;
     const source = img.currentSrc || img.src;
     if (logoChecked.get(img) === source) return;
-    if (logoBudgetHref !== location.href) { logoBudgetHref = location.href; logoBudget = 80; }
-    if (logoBudget <= 0) return;
     if (logoChecked.has(img)) { img.removeAttribute(LOGO); img.removeAttribute(LOGO_INK); }
     logoChecked.set(img, source);
-    logoBudget--;
-    const checked = logoChecked;
-    const run = () => {
-      if (!active || checked !== logoChecked || !img.isConnected) return;
-      // Samples whatever finished loading; srcset picks or a swap made before
-      // this load are recorded so the queued recheck does not sample twice.
-      logoChecked.set(img, img.currentSrc || img.src);
-      try {
-        // Keep the aspect ratio and enough resolution that thin lettering survives.
-        const scale = Math.min(1, 96 / Math.max(img.naturalWidth, img.naturalHeight));
-        const w = Math.max(1, Math.round(img.naturalWidth * scale)), h = Math.max(1, Math.round(img.naturalHeight * scale));
-        if (!img.naturalWidth || !img.naturalHeight) return;
-        const canvas = document.createElement("canvas");
-        canvas.width = w; canvas.height = h;
-        const context = canvas.getContext("2d", { willReadFrequently: true });
-        context.drawImage(img, 0, 0, w, h);
-        const data = context.getImageData(0, 0, w, h).data;
-        let clear = 0, solid = 0, light = 0, colorful = 0;
-        for (let i = 0; i < data.length; i += 4) {
-          const alpha = data[i + 3];
-          if (alpha < 16) { clear++; continue; }
-          if (alpha < 128) continue;
-          solid++;
-          const max = Math.max(data[i], data[i + 1], data[i + 2]), min = Math.min(data[i], data[i + 1], data[i + 2]);
-          if (max > 110) light++;
-          if (max - min > 60) colorful++;
-        }
-        const total = w * h;
-        // Wall logos are wholly dark, colorless marks on transparency. Dense
-        // marks (filled badges such as CapCut or M&M's) flip with the rest.
-        if (wallLogo) {
-          if (clear / total > 0.1 && solid / total > 0.02 && light / solid < 0.2 && colorful === 0) img.setAttribute(LOGO, "");
-          return;
-        }
-        if (clear / total > 0.3 && solid / total > 0.02) {
-          // A filled app icon can have transparent rounded corners and a dark
-          // face. Inverting its whole bitmap turns that face white. Reserve
-          // inversion for sparse ink, not filled badges of any aspect ratio.
-          const sparseInk = solid / total < (rowIcon ? 0.75 : 0.4);
-          // Explicitly labelled brand assets keep their original color pixels.
-          if (!labelledLogo && sparseInk && light / solid < 0.2 && colorful === 0) img.setAttribute(LOGO, "");
-          else if (namedLogo && light / solid < 0.7) { ensureLogoFilter(img); img.setAttribute(LOGO_INK, ""); }
-        }
-      } catch {
-        // No extra request or canvas security bypass. Only assets explicitly
-        // named as logos qualify; ordinary photos and mail attachments do not.
-        if (namedLogo || (controlGlyph && svgImage(img))) { ensureLogoFilter(img); img.setAttribute(LOGO_INK, ""); }
+    try {
+      const sample = logoSample(img, source);
+      if (!sample) return;
+      const { clear, solid, light, colorful, total } = sample;
+      // Wall logos are wholly dark, colorless marks on transparency. Dense
+      // marks (filled badges such as CapCut or M&M's) flip with the rest.
+      if (wallLogo) {
+        if (clear / total > 0.1 && solid / total > 0.02 && light / solid < 0.2 && colorful === 0) img.setAttribute(LOGO, "");
+        return;
       }
-    };
-    if (img.complete) run(); else img.addEventListener("load", run, { once: true });
+      if (clear / total > 0.3 && solid / total > 0.02) {
+        // A filled app icon can have transparent rounded corners and a dark
+        // face. Inverting its whole bitmap turns that face white. Reserve
+        // inversion for sparse ink, not filled badges of any aspect ratio.
+        const sparseInk = solid / total < (rowIcon ? 0.75 : 0.4);
+        // Explicitly labelled brand assets keep their original color pixels.
+        if (!labelledLogo && sparseInk && light / solid < 0.2 && colorful === 0) img.setAttribute(LOGO, "");
+        else if (namedLogo && light / solid < 0.7) { ensureInkFilter(img.getRootNode(), "logo"); img.setAttribute(LOGO_INK, ""); }
+      }
+    } catch {
+      // No extra request or canvas security bypass. Only assets explicitly
+      // named as logos qualify; ordinary photos and mail attachments do not.
+      if (namedLogo || (controlGlyph && svgImage(img))) { ensureInkFilter(img.getRootNode(), "logo"); img.setAttribute(LOGO_INK, ""); }
+    }
   }
 
   function overridesIntact(element, signature = applied.get(element)) {
@@ -3394,6 +3458,7 @@
       robinhood: document.documentElement.getAttribute("data-oled-night-site") === "robinhood",
       sofi: document.documentElement.getAttribute("data-oled-night-site") === "sofi",
       backdrop: new Map(),
+      inkScopes: { sprite: new Set(), logo: new Set() },
       retainedAncestors,
       media: new Map(),
       generated: element => {
@@ -3517,6 +3582,7 @@
       }
       else containerPaint.delete(node);
     }
+    for (const kind of ["sprite", "logo"]) for (const scope of ctx.inkScopes[kind]) ensureInkFilter(scope, kind);
     for (const img of logoCandidates) checkLogo(img, ctx);
     // Commit the new colors with transitions still off, then restore them.
     const first = calm[0] || calmSelf.values().next().value;
@@ -4806,6 +4872,7 @@
       img[${MARK}~="faded-icon"]${on} { opacity: 0.65 !important; filter: drop-shadow(0 0 1px #888) !important; }
       [${MARK}~="asset-icon"]${on} { filter: drop-shadow(0 0 0.75px #ddd) drop-shadow(0 0 0.75px #ddd) !important; }
       [${MARK}~="icon-invert"]${on} { filter: invert(1) !important; }
+      [${MARK}~="sprite-ink"]${on} { filter: var(--oln-sprite-ink) !important; }
       img[${LOGO_INK}]:is(*, #oled-night-logo-priority#oled-night-logo-priority#oled-night-logo-priority#oled-night-logo-priority):not([${MEASURE}], [${MEASURE}] *):not([${MEASURE_SELF}]) { filter: url("#oled-night-logo-ink") !important; }
       [${NOANIM}], [${NOANIM}] *, [${NOANIM}]::before, [${NOANIM}]::after, [${NOANIM}] *::before, [${NOANIM}] *::after { transition: none !important; }
       [${NOANIM_SELF}], [${NOANIM_SELF}]::before, [${NOANIM_SELF}]::after { transition: none !important; }
@@ -4940,7 +5007,7 @@
   }
 
   function startInvertAssist() {
-    const UNFLIP = "data-oled-night-unflip", KEEP = "data-oled-night-keep-flip", SCRIM = "data-oled-night-scrim";
+    const UNFLIP = "data-oled-night-unflip", KEEP = "data-oled-night-keep-flip", SCRIM = "data-oled-night-scrim", LIFT = "data-oled-night-invert-ink";
     const colors = colorsApi(), queue = new Set();
     const vector = (source) => /^data:image\/svg|\.svg(?:[?#"')]|$)|image\/svg/i.test(source || "");
     const logo = (img) => /logo|wordmark|brand/i.test(`${img.id} ${img.className} ${img.alt} ${img.currentSrc || img.src}`) ||
@@ -4953,9 +5020,18 @@
       }
       return false;
     };
-    let darkCanvas = false;
+    let darkCanvas = false, needsLogoFilter = false;
     const visit = (element) => {
-      if (element.localName === "img") { element.toggleAttribute(KEEP, vector(element.currentSrc || element.src) && logo(element)); return; }
+      if (element.localName === "img") {
+        const src = element.currentSrc || element.src;
+        const svg = vector(src);
+        element.toggleAttribute(KEEP, svg && logo(element));
+        const rasterInk = !svg && !darkCanvas && (homeArtwork(element) ||
+          (namedWordmark(element) && element.width <= 420 && element.height <= 160)) && !isProductMedia(element);
+        needsLogoFilter ||= rasterInk;
+        element.toggleAttribute(LIFT, rasterInk);
+        return;
+      }
       if (element.hasAttribute(SCRIM) || /^(script|style|link|meta|head|svg|path)$/.test(element.localName)) return;
       const style = getComputedStyle(element), image = style.backgroundImage;
       if (image.includes("url(")) {
@@ -4978,11 +5054,13 @@
     const flush = () => {
       frame = 0;
       darkCanvas = canvasDark();
+      needsLogoFilter = false;
       for (const node of queue) {
-        if (!node.isConnected) continue;
+        if (!node.isConnected || (queue.size > 1 && covered(node, queue))) continue;
         visit(node);
         for (const child of node.querySelectorAll("*")) visit(child);
       }
+      if (needsLogoFilter) ensureInkFilter(document, "logo");
       queue.clear();
     };
     const observer = new MutationObserver(records => {
@@ -4998,8 +5076,8 @@
     return () => {
       observer.disconnect();
       clearTimeout(frame);
-      for (const element of document.querySelectorAll(`[${UNFLIP}], [${KEEP}], [${SCRIM}]`)) {
-        for (const name of [UNFLIP, KEEP, SCRIM]) element.removeAttribute(name);
+      for (const element of document.querySelectorAll(`[${UNFLIP}], [${KEEP}], [${SCRIM}], [${LIFT}]`)) {
+        for (const name of [UNFLIP, KEEP, SCRIM, LIFT]) element.removeAttribute(name);
         writeInline(element, new Map([["--oln-scrim", null], ["--oln-scrim-img", null]]));
       }
     };
@@ -5248,6 +5326,7 @@
       html[data-oled-night-invert] :is(img, video, iframe, embed, object) { filter: invert(1) hue-rotate(180deg) !important; }
       html[data-oled-night-invert] [data-oled-night-unflip] { filter: invert(1) hue-rotate(180deg) !important; }
       html[data-oled-night-invert] img[data-oled-night-keep-flip] { filter: none !important; }
+      html[data-oled-night-invert] img[data-oled-night-invert-ink] { filter: url("#oled-night-logo-ink") invert(1) hue-rotate(180deg) !important; }
       html[data-oled-night-invert] [data-oled-night-scrim~="bg"] { background-color: var(--oln-scrim) !important; }
       html[data-oled-night-invert] [data-oled-night-scrim~="img"] { background-image: var(--oln-scrim-img) !important; }
       /* Amazon's dark line-art UI icons are drawn for its light bar. Flipping
@@ -5427,6 +5506,7 @@
     document.getElementById("oled-night-sheet")?.remove();
     layerOrder?.remove();
     layerOrder = null;
+    inlineLogoSamples.clear();
     logoChecked = new WeakMap();
     logoSeen = new WeakMap();
     logoBudget = 80;
