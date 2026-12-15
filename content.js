@@ -229,14 +229,8 @@
   let refreshEpoch = 0;
   const surfaceEpoch = new WeakMap();
   let lastPaintFrame = null;
-  let pageFrameMarker = null;
-  let pageFrameMarkerRan = -Infinity;
-  let pageFrameMarkerSince = 0;
+  let pageUpdatedAt = 0;
   let refreshWaitSince = null;
-  let insidePageFrame = false;
-  let taskMutationFlush = false;
-  const leavePageFrame = () => { insidePageFrame = false; };
-  let pageFrameExit = null;
   const retainedHeadFrames = new WeakMap();
   let parsedShadowCursor = null;
   let flushScheduled = false;
@@ -2789,7 +2783,7 @@
       onMutations(observer.takeRecords());
       // A mutation flush can run in the same frame as this callback. Avoid a
       // second authored-style measurement before the browser has painted.
-      const now = performance.now(), busy = (document.timeline && lastPaintFrame === timestamp) || now - pageFrameMarkerSince < 100;
+      const now = performance.now(), busy = (document.timeline && lastPaintFrame === timestamp) || now - pageUpdatedAt < 100;
       if (busy && now - (refreshWaitSince ??= now) < 1000) { scheduleRefresh(); return; }
       if (!busy) refreshWaitSince = null;
       const batch = []; batch.icons = new Set(); batch.images = new Set();
@@ -3621,29 +3615,7 @@
     return dark;
   }
 
-  function markPageFrames() {
-    pageFrameMarkerSince = performance.now();
-    if (pageFrameMarker === null && !document.hidden) pageFrameMarker = requestAnimationFrame(markPageFrame);
-  }
-
-  function markPageFrame() {
-    pageFrameMarker = null;
-    pageFrameMarkerRan = performance.now();
-    insidePageFrame = true;
-    if (typeof globalThis.scheduler?.postTask === "function") globalThis.scheduler.postTask(leavePageFrame, { priority: "user-blocking" });
-    else {
-      if (!pageFrameExit) { pageFrameExit = new MessageChannel(); pageFrameExit.port1.onmessage = leavePageFrame; }
-      pageFrameExit.port2.postMessage(null);
-    }
-    if (taskMutationFlush && flushScheduled && !flushMicrotask && !flushTimer && flushHandle !== null) {
-      cancelAnimationFrame(flushHandle);
-      flush();
-    }
-    if (observer && !document.hidden && performance.now() - pageFrameMarkerSince < 1000) pageFrameMarker = requestAnimationFrame(markPageFrame);
-  }
-
   function flush() {
-    taskMutationFlush = false;
     flushScheduled = false;
     flushMicrotask = false;
     flushHandle = null;
@@ -4833,10 +4805,8 @@
     }
     for (const root of changedRoots) if (shadowRoots.has(root)) ensureShadowSheet(root);
     if (scheduleBatch && (pendingTrees.size || pendingSelf.size || polarityDirty)) {
-      const sharesNextFrame = domReady && pageFrameMarker !== null && !insidePageFrame && performance.now() - pageFrameMarkerRan < 500;
-      if (sharesNextFrame) taskMutationFlush = true;
-      schedule(!nativeTextInputTurn && !sharesNextFrame);
-      markPageFrames();
+      schedule(!nativeTextInputTurn);
+      pageUpdatedAt = performance.now();
     }
   }
 
@@ -5465,10 +5435,6 @@
     interactionFrame = null;
     nativeTextInputTurn = false;
     nativeTextInputEpoch++;
-    if (pageFrameMarker !== null) cancelAnimationFrame(pageFrameMarker);
-    pageFrameMarker = null;
-    pageFrameMarkerRan = -Infinity;
-    taskMutationFlush = false;
     refreshWaitSince = null;
     interactionSelf.clear();
     interactionTrees.clear();

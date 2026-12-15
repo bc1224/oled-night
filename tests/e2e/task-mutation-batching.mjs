@@ -19,6 +19,7 @@ window.endOfFrame = el => new Promise(done => { probeWaiter = () => done(+lum(ge
   document.getElementById("probe").style.width = (probeWidth = probeWidth === 1 ? 2 : 1) + "px"; });
 window.burst = tasks => new Promise(done => { let left = tasks; for (let i = 0; i < tasks; i++) setTimeout(() => { card(); if (!--left) done(); }, 0); });
 window.inTask = () => new Promise(done => setTimeout(() => endOfFrame(card()).then(done), 0));
+window.nextTask = () => new Promise(done => setTimeout(() => { const el = card(); setTimeout(() => done(+lum(getComputedStyle(el).backgroundColor).toFixed(3)), 0); }, 0));
 window.inFrame = () => new Promise(done => requestAnimationFrame(() => endOfFrame(card()).then(done)));
 window.afterMarker = () => new Promise(done => setTimeout(() => requestAnimationFrame(() => endOfFrame(card()).then(done)), 0));
 let armed = null;
@@ -66,7 +67,11 @@ try {
   const rounds = 6, tasks = 10;
   for (let round = 0; round < rounds; round++) { await page.eval(`burst(${tasks})`); await wait(150); }
   const perRound = await flushes() / rounds;
-  check("task batching: updates from many tasks between two frames share one pre-paint pass", perRound <= 3, `${perRound.toFixed(1)} passes per ${tasks} task updates`);
+  check("task batching: updates from many tasks take at most one pass per task", perRound <= tasks + 2, `${perRound.toFixed(1)} passes per ${tasks} task updates`);
+  await page.eval("burst(3)"); await wait(40);
+  const between = [];
+  for (let i = 0; i < 6; i++) between.push(await page.eval("nextTask()"));
+  check("task batching: an update made in a task while the page keeps changing is dark before the next task runs", between.every(value => value < 0.05), JSON.stringify(between));
   const painted = await page.eval(`[...document.querySelectorAll(".card")].every(el => lum(getComputedStyle(el).backgroundColor) < 0.05)`);
   check("task batching: every batched card is dark", painted);
 
