@@ -2389,8 +2389,8 @@
     svg.style.cssText = 'position:absolute;top:0;left:0;pointer-events:none;overflow:hidden';
     const filter = node('filter', {id:`oled-night-${kind}-ink`, x:'0', y:'0', width:'1', height:'1', primitiveUnits:'objectBoundingBox', 'color-interpolation-filters':'sRGB'});
     const add = (name, attrs) => filter.append(node(name, attrs));
-    const source = kind === "sprite" ? "opaque" : "SourceGraphic";
-    if (kind === "sprite") add('feColorMatrix', {in:'SourceGraphic', type:'matrix', values:'1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 1', result:'opaque'});
+    const source = kind === "logo" ? "SourceGraphic" : "opaque";
+    if (source === "opaque") add('feColorMatrix', {in:'SourceGraphic', type:'matrix', values:'1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 1', result:'opaque'});
     add('feColorMatrix', {in:source, type:'saturate', values:'0', result:'gray'});
     add('feBlend', {in:source, in2:'gray', mode:'difference', result:'chroma'});
     if (kind === "sprite") {
@@ -2403,26 +2403,29 @@
       return;
     }
     add('feColorMatrix', {in:'chroma', type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -8 -8 -8 0 1', result:'neutral'});
-    add('feComposite', {in:'neutral', in2:'SourceAlpha', operator:'in', result:'neutralPaint'});
+    add('feComposite', {in:'neutral', in2:source, operator:'in', result:'neutralPaint'});
     // A filled icon/photographic plate has a broad neutral interior. Thin ink
     // has none. Expand any surviving interior to veto the entire image lift.
-    add('feMorphology', {in:'neutralPaint', operator:'erode', radius:'.04 .24', result:'plateCore'});
-    add('feMorphology', {in:'plateCore', operator:'dilate', radius:'1', result:'plate'});
-    add('feColorMatrix', {in:'plate', type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1 1', result:'noPlate'});
+    if (kind === "logo") {
+      add('feMorphology', {in:'neutralPaint', operator:'erode', radius:'.04 .24', result:'plateCore'});
+      add('feMorphology', {in:'plateCore', operator:'dilate', radius:'1', result:'plate'});
+      add('feColorMatrix', {in:'plate', type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1 1', result:'noPlate'});
+    }
     // An opaque illustration carries its own background, including when its
     // colors leave no broad neutral plate. Only lift ink on transparent art.
     add('feColorMatrix', {in:'SourceAlpha', type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1 1', result:'gaps'});
     add('feMorphology', {in:'gaps', operator:'dilate', radius:'1', result:'hasGaps'});
-    add('feComposite', {in:kind === "glyph" ? "SourceAlpha" : "noPlate", in2:'hasGaps', operator:'in', result:'sparse'});
-    add('feColorMatrix', {in:'SourceGraphic', type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1.2756 -4.2912 -.4332 0 2', result:'dark'});
+    add('feComposite', {in:kind === "glyph" ? source : "noPlate", in2:'hasGaps', operator:'in', result:'sparse'});
+    add('feColorMatrix', {in:source, type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1.2756 -4.2912 -.4332 0 2', result:'dark'});
     add('feComposite', {in:'dark', in2:'neutralPaint', operator:'in', result:'ink'});
     add('feComposite', {in:'ink', in2:'sparse', operator:'in', result:'eligible'});
-    add('feColorMatrix', {in:'eligible', type:'matrix', values:'0 0 0 0 .72157 0 0 0 0 .72157 0 0 0 0 .72157 0 0 0 1 0', result:'lift'});
+    const ink = kind === "glyph" ? .96 : .72157;
+    add('feColorMatrix', {in:'eligible', type:'matrix', values:`0 0 0 0 ${ink} 0 0 0 0 ${ink} 0 0 0 0 ${ink} 0 0 0 1 0`, result:'lift'});
     // Very dark blue/burgundy ink also needs light. Limit this curve by source
     // luminance, so bright brand accents retain their original painted pixels.
-    add('feColorMatrix', {in:'SourceGraphic', type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1.7008 -5.7216 -.5776 0 2.5', result:'darkColor'});
+    add('feColorMatrix', {in:source, type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1.7008 -5.7216 -.5776 0 2.5', result:'darkColor'});
     add('feComposite', {in:'darkColor', in2:'sparse', operator:'in', result:'colorMask'});
-    const brighter = node('feComponentTransfer', {in:'SourceGraphic', result:'brighter'});
+    const brighter = node('feComponentTransfer', {in:source, result:'brighter'});
     for (const channel of ['R','G','B']) brighter.append(node('feFunc'+channel, {type:'gamma', amplitude:'1', exponent:'.5', offset:'0'}));
     filter.append(brighter);
     add('feComposite', {in:'brighter', in2:'colorMask', operator:'in', result:'colorLift'});

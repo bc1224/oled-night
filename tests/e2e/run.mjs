@@ -22,6 +22,7 @@ import { invertParityProbe, judgeInvertParity } from './invert-parity-scenario.m
 import { invertSafetyProbe, judgeInvertSafety } from './invert-safety-scenario.mjs';
 import { surfaceDepthProbe, judgeSurfaceDepth } from './surface-depth-scenario.mjs';
 import { paintedInkContrast, paintedSample } from '../lab/painted-contrast.mjs';
+import { readPng, ringBackdrop, strongestInk } from '../audit/checks.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 // EXT_PATH lets the suite run against an unzipped release instead of the source tree.
@@ -128,13 +129,21 @@ try {
   const generatedBackdrop = async () => {
     await page.go(site("127.0.0.1", "pattern-generated-backdrop.html"));
     const panels = () => page.eval(`['::before','::after'].map(p => getComputedStyle(document.querySelector('article'), p).backgroundColor)`);
-    const sample = async () => {
+    const sample = async (checkGlyph = false) => {
       const [w,h] = await page.eval("[innerWidth * devicePixelRatio, innerHeight * devicePixelRatio]");
       const shot = await send("Page.captureScreenshot", {format:"png"}, page.sessionId);
       const bytes = Buffer.from(shot.result.data, "base64");
+      if (checkGlyph) {
+        const rect = await page.eval(`(() => {
+          const {x,y,width,height} = document.querySelector('.tool-icon').getBoundingClientRect();
+          return {x:x * devicePixelRatio, y:y * devicePixelRatio, width:width * devicePixelRatio, height:height * devicePixelRatio};
+        })()`);
+        const png = readPng(bytes), ink = strongestInk(png, rect, ringBackdrop(png, rect));
+        check("fine strokes of a remote glyph have visible painted contrast", ink?.ratio >= 3, JSON.stringify(ink));
+      }
       return [.12,.88].map(x => paintedSample(bytes, w * x, h * .75));
     };
-    const pixels = await sample();
+    const pixels = await sample(true);
     check("fixed and absolute generated panels on a dark page paint black", pixels.every(p => p && Math.max(...p) < 15), JSON.stringify(pixels));
     const row = await page.eval(`(() => {
       const style = tag => getComputedStyle(document.querySelector(tag));
