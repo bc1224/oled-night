@@ -41,6 +41,11 @@ export async function ringFieldsScenario(){
   check('focused field keeps its accent focus ring',document.activeElement===name&&accent&&tokens(focus).length===3,{focus});
   name.blur();await sleep(450);
   check('blurred field returns to its visible outline',ringRatio(name)>=2,{ratio:ringRatio(name),shadow:getComputedStyle(name).boxShadow});
+  const country=document.getElementById('country');country.focus();await sleep(450);
+  const selectFocus=getComputedStyle(country).boxShadow,selectAccent=tokens(selectFocus).map(token=>paint(token)).some(([r,g,b])=>b-r>=60&&b>=150);
+  check('focused select keeps its accent focus ring',document.activeElement===country&&selectAccent&&tokens(selectFocus).length===3,{focus:selectFocus});
+  country.blur();await sleep(450);
+  check('blurred select returns to its visible outline',ringRatio(country)>=2&&tokens(getComputedStyle(country).boxShadow).length===1,{ratio:ringRatio(country),shadow:getComputedStyle(country).boxShadow});
   const late=document.createElement('input');late.className='field';late.id='late-field';late.value='Late synthetic field';document.getElementById('work').after(late);await sleep(450);
   check('late-added field gets a visible outline',ringRatio(late)>=2,{ratio:ringRatio(late),shadow:getComputedStyle(late).boxShadow});
   late.remove();
