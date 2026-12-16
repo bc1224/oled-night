@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.116
+
+- Pages that repeatedly restore their own styles or rebuild list items can stay responsive while OLED Night applies dark colors.
+- OLED Night yields to the browser during rapid redraws and stops caching oversized inline styles, reducing memory use when switching views.
+- No new permissions. The Chrome theme stays at 1.0.5.
+
 ## 0.6.115
 
 - Wide logos and stacked mobile wordmarks stay readable on black. Dark lettering gets lighter while bright brand colors stay intact.

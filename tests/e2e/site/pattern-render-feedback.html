@@ -1,0 +1,70 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Application-owned rows</title>
+<style>
+  body { background: white; color: #111; }
+  main { margin: 24px; }
+  article { background: #fafafa; color: #222; padding: 12px; }
+  .alternate footer { color: rgb(180, 0, 0); }
+  .alternate article { background-color: #fff; }
+</style>
+<button type="button">Open list</button>
+<main></main>
+<footer>Saved items</footer>
+<script>
+  const list = document.querySelector("main");
+  let deliveries = 0, frames = 0;
+  const state = () => ({ deliveries, frames });
+  const showScreen = name => {
+    const fragment = document.createDocumentFragment();
+    for (let i = 0; i < 720; i++) {
+      const item = document.createElement("article");
+      item.textContent = name + " " + i;
+      fragment.appendChild(item);
+    }
+    list.replaceChildren(fragment);
+  };
+  const rebuild = (fragment = false) => new Promise(resolve => {
+    let renders = 0;
+    const render = () => {
+      const item = document.createElement("article");
+      item.textContent = "Rebuilt item";
+      if (fragment) list.replaceChildren(item, document.createElement("hr"));
+      else list.replaceChildren(item);
+    };
+    const observer = new MutationObserver(() => {
+      if (++renders >= 128) return observer.disconnect();
+      render();
+    });
+    observer.observe(list, { subtree: true, attributes: true, attributeFilter: ["style"] });
+    render();
+    requestAnimationFrame(() => {
+      const first = renders;
+      if (fragment) { observer.disconnect(); return resolve(first); }
+      let frames = 0;
+      const check = () => {
+        if (++frames < 5) return requestAnimationFrame(check);
+        observer.disconnect();
+        resolve({ first, renders });
+      };
+      requestAnimationFrame(check);
+    });
+  });
+  document.querySelector("button").onclick = () => {
+    const row = document.createElement("article");
+    const style = "background: white; color: black; transform: translateY(2px);";
+    row.textContent = "First item";
+    row.setAttribute("style", style);
+    const owner = new MutationObserver(() => {
+      if (row.getAttribute("style") === style) return;
+      row.dataset.conflicts = String(deliveries + 1);
+      if (++deliveries >= 128) return owner.disconnect();
+      row.setAttribute("style", style);
+    });
+    owner.observe(row, { attributes: true, attributeFilter: ["style"] });
+    list.replaceChildren(row, document.createElement("article"));
+    list.lastChild.textContent = "Second item";
+    const advance = () => { if (++frames < 5) requestAnimationFrame(advance); };
+    requestAnimationFrame(advance);
+  };
+</script>
