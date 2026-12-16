@@ -2958,7 +2958,11 @@
           // Keep traversal bounded even when the follow-up pass skips paint.
           count++;
           last = node;
-          if (state.fresh?.has(node) || surfaceEpoch.get(node) === refreshEpoch) continue;
+          if (state.fresh?.has(node)) continue;
+          if (surfaceEpoch.get(node) === refreshEpoch && !node.childElementCount) {
+            const surface = originalSurface.get(node);
+            if (surface?.color?.a === 1 && surface.mapped && surface.dark && !surface.retained && !node.matches(CONTROL)) continue;
+          }
           traversed.push(node);
           appendRefresh(batch, node);
           if (state.again) state.fresh.add(node);
@@ -3653,17 +3657,13 @@
     const decisions = paintList.map((element) => decide(element, ctx));
     for (const root of trees) rememberHiddenPaint(root);
     const iconDecisions = [];
-    for (const icon of list.icons) if (icon.isConnected) {
-      decideSvg(icon, ctx, iconDecisions);
-      if (refreshRoots.size) surfaceEpoch.set(icon, refreshEpoch);
-    }
+    for (const icon of list.icons) if (icon.isConnected) decideSvg(icon, ctx, iconDecisions);
     const recolor = ctx.mode === "oled" || ctx.mode === "soft";
     const imageDecisions = [];
     const logoCandidates = [];
     if (recolor || (ctx.mode === "crush" && ctx.recolorLightRegions)) {
       for (const img of list.images) {
         if (!img.isConnected) continue;
-        if (refreshRoots.size) surfaceEpoch.set(img, refreshEpoch);
         const computed = ctx.style(img);
         // Automatic mode recolors light product tiles even on a native dark
         // page. Their photos must stop multiplying against the darkened tile

@@ -181,10 +181,18 @@ try {
       watch.observe(list, {subtree:true, attributes:true, attributeFilter:["data-oled-night-measure", "data-oled-night-measure-self"]});
       document.documentElement.classList.add("alternate");
       showScreen("Next");
+      const caption = document.createElement("span");
+      caption.textContent = "Updated caption";
+      list.lastChild.appendChild(caption);
+      await new Promise(done => requestAnimationFrame(done));
+      document.querySelector("style:not([id])").sheet.insertRule("main article span { color: rgb(160, 0, 0) }");
       await new Promise(done => setTimeout(done, 1600));
       watch.disconnect();
-      return {repeated:repeated.size, old, current:getComputedStyle(tail).color, last:getComputedStyle(list.lastChild).backgroundColor};
+      return {repeated:repeated.size, old, current:getComputedStyle(tail).color, last:getComputedStyle(list.lastChild).backgroundColor,
+        caption:getComputedStyle(caption).color};
     })()`);
+    const [r, g] = switches.caption.match(/\d+/g).map(Number);
+    check("navigation still measures transparent labels after late style changes", r > 180 && r > g + 40, switches.caption);
     check("navigation rechecks old content without remeasuring the newly painted list",
       switches.repeated < 64 && switches.current !== switches.old && lum(switches.last) < .05, JSON.stringify(switches));
   };
