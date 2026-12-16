@@ -2,7 +2,7 @@ import {createServer} from 'node:http';
 import {existsSync,mkdirSync,readFileSync,readdirSync,writeFileSync} from 'node:fs';
 import {extname,join,resolve} from 'node:path';
 import {launchChrome,wait} from '../lab/browser.mjs';
-import {parse,composite,inkContrast,pixelChange,textFindings,controlFindings,iconFindings,switchFindings,paintedTextFindings,freezeFindings,readPng,crop} from './checks.mjs';
+import {parse,composite,inkContrast,pixelChange,textFindings,controlFindings,iconFindings,switchFindings,paintedTextFindings,freezeFindings,backdropFindings,readPng,crop} from './checks.mjs';
 
 const root=resolve(import.meta.dirname,'../..');
 const args=process.argv.slice(2);
@@ -54,15 +54,16 @@ async function auditPage(url,settings){
     const capture=async()=>readPng(Buffer.from((await browser.send('Page.captureScreenshot',{format:'png'},tab.sessionId)).data,'base64'));
     const shot=()=>capture();
     const pass=async ids=>{
-      const shots=[],items=new Map();let last=-1;
+      const shots=[],items=new Map(),backdrops=[];let last=-1;
       for(let i=0;i<screens;i++){
         const y=await ev(`(scrollTo(0,${i*height}),scrollY)`);if(y===last)break;last=y;await wait(450);
         const list=(ids?await ev(`__oledAudit.again(${JSON.stringify(ids)})`):await ev('__oledAudit.scan()')).filter(Boolean);
         const first=await capture();await wait(400);const second=await capture();shots.push(second);
+        if(!ids && !i)backdrops.push(...backdropFindings(first,second));
         for(const it of list){const top=it.rect.y-y,key=(it.kind||'')+'|'+it.id;if(top<0||top+it.rect.height>height||items.has(key))continue;const rect={...it.rect,y:top};items.set(key,{...it,screen:shots.length-1,rect,moving:pixelChange(first,rect,second,rect)>=4})}
       }
       await ev('scrollTo(0,0)');await wait(250);
-      return{shots,items};
+      return{shots,items,backdrops};
     };
     const ev=expr=>tab.eval(expr);
     const hover=(x,y)=>tab.hover(x,y);
@@ -104,6 +105,8 @@ async function auditPage(url,settings){
     }
     for(const f of [...freezeFindings('turning off',offGap),...freezeFindings('turning on',onGap)])if(record({page:host,url,...f,what:'page',text:'',key:`${host}|freeze|${f.detail.split(':')[0]}`}))page.findings++;
     page.gaps={on:onGap,off:offGap};page.flash=flash.summary;
+    const viewport={x:0,y:0,width,height};
+    for(const f of on.backdrops)if(record({page:host,url,...f,what:'page',text:'',key:`${host}|backdrop`,crops:{on:crop(on.shots[0],viewport,0),off:crop(off.shots[0],viewport,0)}}))page.findings++;
     for(const f of flash.findings)if(record({page:host,url,...f,what:'page',text:'',key:`${host}|flash`,crops:{on:f.png,off:null}}))page.findings++;
   }catch(error){page.status='error: '+error.message.slice(0,120)}
   finally{if(tab)await browser.send('Target.closeTarget',{targetId:tab.targetId}).catch(()=>{})}

@@ -107,6 +107,30 @@ export function composite(layers){let base={r:255,g:255,b:255,a:1};for(const lay
 
 export const freezeFindings=(label,longest,limit=600)=>longest>limit?[{check:'freeze',detail:`${label}: page blocked for ${Math.round(longest)} ms`}]:[];
 
+export function backdropFindings(first, second) {
+  const {width, height} = first;
+  if (width !== second.width || height !== second.height) return [];
+  const step = 4, cols = new Uint32Array(Math.ceil(width / step)), rows = new Uint32Array(Math.ceil(height / step));
+  const light = (data,i) => data[i] >= 235 && data[i+1] >= 235 && data[i+2] >= 235;
+  let dark = 0;
+  for (let y = 0; y < rows.length; y++) for (let x = 0; x < cols.length; x++) {
+    const i = (y * width + x) * step * 4;
+    if (light(first.data,i) && light(second.data,i)) { cols[x]++; rows[y]++; }
+    if (.2126 * second.data[i] + .7152 * second.data[i+1] + .0722 * second.data[i+2] < 45) dark++;
+  }
+  if (dark < rows.length * cols.length * .2) return [];
+  for (const [axis,lines,span] of [['width',cols,rows.length],['height',rows,cols.length]]) {
+    let run = 0, longest = 0;
+    for (const count of lines) {
+      run = count >= span * .95 ? run + 1 : 0;
+      longest = Math.max(longest, run);
+    }
+    if (longest >= lines.length * .06)
+      return [{check:'backdrop',detail:`Persistent white band across ${Math.round(longest / lines.length * 100)}% of viewport ${axis} after load`}];
+  }
+  return [];
+}
+
 export function crop(png,rect,pad=12){
   const x=Math.max(0,Math.floor(rect.x-pad)),y=Math.max(0,Math.floor(rect.y-pad)),w=Math.max(1,Math.min(png.width-x,Math.ceil(rect.width+pad*2))),h=Math.max(1,Math.min(png.height-y,Math.ceil(rect.height+pad*2)));
   const out=new PNG({width:w,height:h});PNG.bitblt(png,out,x,y,w,h,0,0);return PNG.sync.write(out).toString('base64');

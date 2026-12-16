@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.117
+
+- Fixed wide white panels around dark forms on split pages. Columns that repeat the page background now blend into the black canvas.
+- Made small choice rings and dark icons beside labels easier to see. Embedded graphic buttons keep their artwork and background together.
+- No new permissions. The Chrome theme stays at 1.0.5.
+
 ## 0.6.116
 
 - Pages that repeatedly restore their own styles or rebuild list items can stay responsive while OLED Night applies dark colors.
