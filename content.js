@@ -714,17 +714,25 @@
       // see-through particles over the page. Only its pixels can tell, and a
       // WebGL buffer is readable only during a frame, so the answer arrives
       // later and repairs the copies that depend on it.
-      for (let node = media; node && node !== sibling.parentElement; node = node.parentElement)
-        if (parseFloat(ctx.style(node).opacity) < 0.1) { awaitFadeIn(node); return false; }
+      for (let node = media; node && node !== sibling.parentElement; node = node.parentElement) {
+        const style = ctx.style(node), opacity = parseFloat(style.opacity);
+        if (opacity < 1 || (style.transitionDuration !== "0s" && /\b(?:opacity|all)\b/.test(style.transitionProperty)))
+          awaitMediaFade(node);
+        if (opacity < .1) return false;
+      }
       if (media.localName === "canvas" && !canvasOpaque(media)) { unread ||= media; return false; }
       return true;
     });
     return painted || unread;
   }
 
-  function awaitFadeIn(node) {
+  function awaitMediaFade(node) {
     if (fadingLayers.has(node)) return;
-    const running = node.getAnimations?.() || [];
+    const running = (node.getAnimations?.() || []).filter(animation =>
+      (animation.pending || animation.playState === "running") &&
+      (animation.transitionProperty === "opacity" || (!animation.transitionProperty &&
+        Number.isFinite(animation.effect?.getComputedTiming().endTime) &&
+        animation.effect.getKeyframes().some(frame => frame.opacity !== undefined))));
     if (!running.length) return;
     fadingLayers.add(node);
     Promise.allSettled(running.map(animation => animation.finished)).then(() => {
@@ -3931,6 +3939,10 @@
     const parts = [];
     for (let i = 0; i < style.length; i++) {
       const name = style[i];
+      if (name === "opacity" && mediaCopies.has(element)) {
+        const opacity = style.opacity;
+        if (parseFloat(opacity) < (opacity.endsWith("%") ? 10 : .1)) parts.push("opacity:hidden");
+      }
       if (name.startsWith("--oln-") || name.startsWith("--oled-night-") || ["transform", "translate", "rotate", "scale", "opacity", "will-change"].includes(name)) continue;
       parts.push(name + ":" + style.getPropertyValue(name) + "!" + style.getPropertyPriority(name));
     }

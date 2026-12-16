@@ -180,6 +180,21 @@ try {
     await sleep(400);
     check("disabling restores both original generated backgrounds", (await sample()).every(p => p && Math.min(...p) > 240));
     await resetSettings();
+    await page.go(site("127.0.0.1", "media-underlay-decor.html"));
+    const fade = opacity => page.eval(`(async () => {
+      const title = document.getElementById('photoTitle'), layer = title.parentElement.previousElementSibling;
+      layer.style.transition = 'opacity 450ms linear';
+      getComputedStyle(layer).opacity;
+      layer.style.opacity = ${opacity};
+      await new Promise(resolve => setTimeout(resolve, 100));
+      const during = Number(getComputedStyle(layer).opacity);
+      await new Promise(resolve => setTimeout(resolve, 700));
+      return {during, after:Number(getComputedStyle(layer).opacity), ink:getComputedStyle(title).color};
+    })()`);
+    const hidden = await fade(0);
+    check("text follows a backdrop that fades away after measurement", hidden.during > 0 && hidden.after === 0 && lum(hidden.ink) > .3, JSON.stringify(hidden));
+    const visible = await fade(1);
+    check("the same label gets its original ink back when the image returns", visible.after === 1 && lum(visible.ink) < .05, JSON.stringify(visible));
   };
   if (process.env.OLED_TEST_SCOPE === "backdrop") { await generatedBackdrop(); break suite; }
   const renderFeedback = async () => {

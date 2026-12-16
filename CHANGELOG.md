@@ -3,6 +3,7 @@
 ## 0.6.117
 
 - Fixed wide white panels around dark forms on split pages. Columns that repeat the page background now blend into the black canvas.
+- Text over an image now follows the background when the image fades away.
 - Made small choice rings and dark icons beside labels easier to see. Embedded graphic buttons keep their artwork and background together.
 - No new permissions. The Chrome theme stays at 1.0.5.
 
