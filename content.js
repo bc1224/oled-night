@@ -2,7 +2,7 @@
   "use strict";
   const chrome = globalThis.browser || globalThis.chrome;
 
-  const VERSION = "0.6.115";
+  const VERSION = "0.6.116";
   const Settings = globalThis.OledNightSettings;
   const DEFAULTS = Settings.DEFAULTS;
   const MEDIA_SELECTOR = "img, picture, video, canvas, svg, iframe, object, embed, shreddit-player, shreddit-async-loader, shreddit-media-lightbox, zoomable-img";
@@ -23,6 +23,7 @@
   // compare head tags by isEqualNode (Next.js re-inserts, so scripts run twice).
   const NON_RENDERED = "head, script, style, link, meta, noscript, template, title, base";
   const SHARED_BG = "data-oled-night-bg";
+  const RULE_PAINT = "data-oled-night-paint";
   const MEASURE = "data-oled-night-measure";
   // Set while we swap overrides in and out, so site CSS transitions on colors
   // never animate between our dark value and the original light one.
@@ -173,6 +174,9 @@
   let revision = 0;
   let tuningTimer = null;
   let applied = new WeakMap();
+  let missingPaint = new WeakMap();
+  let rulePaint = new WeakMap();
+  const paintRules = new WeakMap();
   // Only observed repeated containers retain paint snapshots. Ink objects are
   // shared immutable color conversions, and both maps release detached nodes.
   let containerPaint = new WeakMap();
@@ -238,6 +242,8 @@
   let flushTimer = false;
   let flushMicrotask = false;
   let flushEpoch = 0;
+  let repairFrame = null;
+  let frameRepairs = 0;
   const settleSelf = new Set();
   const settleTrees = new Set();
   let settleTimer = null;
@@ -2486,6 +2492,9 @@
 
   function overridesIntact(element, signature = applied.get(element)) {
     if (signature === undefined) return true;
+    const paint = rulePaint.get(element);
+    if (paint) return paint.signature === signature && element.getAttribute(MARK) === paint.mark &&
+      element.getAttribute(RULE_PAINT) === paint.token && paint.shadow === (element.getRootNode() !== document);
     const keys = (element.getAttribute(MARK) || "").split(" ").filter(Boolean);
     return keys.map(key => `${key}=${ownStyle(element).getPropertyValue(`--oln-${key}`)}`).join(";") === signature;
   }
@@ -2528,9 +2537,10 @@
   function ownStyle(element) {
     if (pageBlocksStyles || attributeStyles === false) return element.style;
     const text = element.getAttribute("style") || "";
+    if (text.length > 1024) return element.style;
     let view = styleViews.get(text);
     if (!view) {
-      if (styleViews.size > 4096) styleViews.clear();
+      if (styleViews.size >= 4096) styleViews.clear();
       view = document.createElement("div").style;
       view.cssText = text;
       styleViews.set(text, view);
@@ -2553,6 +2563,31 @@
     if (text !== (before || "")) element.setAttribute("style", text);
   }
 
+  function noteLostPaint(node, previous = node) {
+    const frame = document.timeline?.currentTime ?? null;
+    if (missingPaint.get(previous) === frame) rulePaint.set(node, null);
+    else missingPaint.set(node, frame);
+  }
+
+  function paintWithoutInlineStyle(element, found, signature, keys) {
+    const shadow = element.getRootNode() !== document;
+    const sheet = shadow ? shadowSheet : themeLayer();
+    if (!sheet || !keys.length || signature.length > 4096) return null;
+    let rules = paintRules.get(sheet);
+    if (!rules) paintRules.set(sheet, rules = new Map());
+    if (rules.has(signature)) return rules.get(signature);
+    if (rules.size >= 128) return null;
+    const token = String(rules.size);
+    try {
+      const index = sheet.insertRule(`[${RULE_PAINT}="${token}"] {}`, sheet.cssRules.length);
+      const style = sheet.cssRules[index].style;
+      for (const key of keys) style.setProperty(`--oln-${key}`, String(found[key]), "important");
+      const paint = { token, signature, mark: keys.join(" "), shadow };
+      rules.set(signature, paint);
+      return paint;
+    } catch { return null; }
+  }
+
   function write(element, found, same = unchanged(element, found)) {
     if (element.matches(NON_RENDERED)) return;
     classSnapshots.set(element, element.getAttribute('class'));
@@ -2561,6 +2596,19 @@
     if (same) return;
     const keys = Object.keys(found);
     const signature = signatureOf(found);
+    if (rulePaint.has(element)) {
+      const paint = paintWithoutInlineStyle(element, found, signature, keys);
+      rulePaint.set(element, paint);
+      if (paint) {
+        if (element.getAttribute(RULE_PAINT) !== paint.token) element.setAttribute(RULE_PAINT, paint.token);
+        if (element.getAttribute(MARK) !== paint.mark) element.setAttribute(MARK, paint.mark);
+      } else {
+        element.removeAttribute(RULE_PAINT);
+        element.removeAttribute(MARK);
+      }
+      applied.set(element, paint ? signature : "");
+      return;
+    }
     // Most updates change one paint value. Avoid dozens of native CSSOM calls
     // for absent properties and unchanged ink. Retain the previous applied
     // keys even when a framework removes our marker or replaces style entirely.
@@ -2909,8 +2957,9 @@
           if (!node.isConnected) continue;
           // Keep traversal bounded even when the follow-up pass skips paint.
           count++;
-          last = node; traversed.push(node);
-          if (state.fresh?.has(node)) continue;
+          last = node;
+          if (state.fresh?.has(node) || surfaceEpoch.get(node) === refreshEpoch) continue;
+          traversed.push(node);
           appendRefresh(batch, node);
           if (state.again) state.fresh.add(node);
         }
@@ -3034,9 +3083,9 @@
           if (!preservesColor(node)) add(node);
         if (themeSwitched.has(root)) { themeSwitched.delete(root); startThemeSweep(root, add); }
       }
+      for (const root of refresh) queueRefresh(root);
       process(trees.filter(node => !roots.has(node)), selves, eager);
       if (head.length || head.icons.size || head.images.size) processBatch(head, [], head, true);
-      for (const root of refresh) queueRefresh(root);
       return;
     }
     const roots = new Set(trees.filter(node => node.isConnected));
@@ -3503,7 +3552,7 @@
       else if (!PSEUDO_KEYS.test(node.getAttribute(MARK) || '')) calmSelf.delete(node);
       // A layout-only ancestor needs no color guard. Writing the inherited
       // motion variable there would invalidate its whole article subtree.
-      if (retained.length && (calmSelf.has(node) || underCalm(node))) {
+      if (retained.length && !rulePaint.has(node) && (calmSelf.has(node) || underCalm(node))) {
         motion.push([node, retained.join(", ")]);
       }
     }
@@ -3604,13 +3653,17 @@
     const decisions = paintList.map((element) => decide(element, ctx));
     for (const root of trees) rememberHiddenPaint(root);
     const iconDecisions = [];
-    for (const icon of list.icons) if (icon.isConnected) decideSvg(icon, ctx, iconDecisions);
+    for (const icon of list.icons) if (icon.isConnected) {
+      decideSvg(icon, ctx, iconDecisions);
+      if (refreshRoots.size) surfaceEpoch.set(icon, refreshEpoch);
+    }
     const recolor = ctx.mode === "oled" || ctx.mode === "soft";
     const imageDecisions = [];
     const logoCandidates = [];
     if (recolor || (ctx.mode === "crush" && ctx.recolorLightRegions)) {
       for (const img of list.images) {
         if (!img.isConnected) continue;
+        if (refreshRoots.size) surfaceEpoch.set(img, refreshEpoch);
         const computed = ctx.style(img);
         // Automatic mode recolors light product tiles even on a native dark
         // page. Their photos must stop multiplying against the darkened tile
@@ -3654,7 +3707,7 @@
     for (const [element, found] of writes) write(element, found, !changed.has(element));
     // Register only repeated, fully styled container rows, never every leaf.
     for (const [node, found] of writes) if (node.firstElementChild && hasMoreChildren(node.parentElement, 31) &&
-      node.hasAttribute(MARK) && node.getRootNode() === document && !node.localName.includes("-")) {
+      node.hasAttribute(MARK) && !rulePaint.has(node) && node.getRootNode() === document && !node.localName.includes("-")) {
       if (!paintContainers.has(node) && paintContainers.size < MAX_OBSERVED_PAINT) {
         paintContainers.add(node);
         observePaint(node);
@@ -3785,7 +3838,9 @@
         // Parser tasks between frames can share a pre-paint callback. Changes
         // within a loading page's animation frame still paint immediately.
         const loadingBetweenFrames = document.readyState === "loading" && !loadingPaintFrame;
-        if (loadingBetweenFrames) {
+        const frame = document.timeline?.currentTime;
+        if (frame !== repairFrame) { repairFrame = frame; frameRepairs = 0; }
+        if (loadingBetweenFrames || ++frameRepairs > 8) {
           flushScheduled = false;
           flushMicrotask = false;
           schedule();
@@ -4838,6 +4893,11 @@
         queuePageSheet(isPageSheet(target) ? target : target.parentElement);
       } else if (record.type === "childList") {
         removed.push(...record.removedNodes);
+        if (record.removedNodes.length === 1 && record.addedNodes.length === 1) {
+          const previous = record.removedNodes[0], next = record.addedNodes[0];
+          if (applied.get(previous) && !previous.isConnected && next instanceof Element &&
+              next.localName === previous.localName && !applied.has(next) && !next.hasAttribute(MARK)) noteLostPaint(next, previous);
+        }
         for(const node of [...record.addedNodes,...record.removedNodes]) {
           if(isPageSheet(node)) queuePageSheet(node);
           else if(node instanceof Element) for(const sheet of node.querySelectorAll('style, link[rel~="stylesheet"]')) if(isPageSheet(sheet)) queuePageSheet(sheet);
@@ -4881,6 +4941,8 @@
           else if (target.parentElement && target.parentElement !== document.body && target.parentElement !== document.documentElement && target.parentElement.children.length <= 20) pendingTrees.add(target.parentElement);
         }
       } else if (!overridesIntact(target)) {
+        if (record.attributeName === "style" && applied.get(target) && target.hasAttribute(MARK) &&
+            !rulePaint.has(target) && !target.getAttribute("style")?.includes("--oln-")) noteLostPaint(target);
         // Frameworks can replace style/attributes without changing any page
         // color property. The cached decision is not proof it is still applied.
         pendingTrees.add(target);
@@ -5569,6 +5631,8 @@
     flushScheduled = false;
     flushMicrotask = false;
     flushEpoch++;
+    repairFrame = null;
+    frameRepairs = 0;
     clearTimeout(settleTimer);
     settleTimer = null;
     settleSelf.clear();
@@ -5620,6 +5684,8 @@
     pendingTrees.clear();
     pendingSelf.clear();
     applied = new WeakMap();
+    missingPaint = new WeakMap();
+    rulePaint = new WeakMap();
     containerPaint = new WeakMap();
     nativeInk = new WeakMap();
     recentBackgroundWrites.clear();
@@ -5660,6 +5726,7 @@
       }
       for (const element of scope.querySelectorAll(`[${MARK}]`)) {
         element.removeAttribute(MARK);
+        if (element.hasAttribute(RULE_PAINT)) { element.removeAttribute(RULE_PAINT); continue; }
         writeInline(element, new Map(PROPS.map(key => [`--oln-${key}`, null])));
       }
       if (scope !== document && shadowSheet) {
@@ -5667,6 +5734,9 @@
       }
     }
     shadowRoots.clear();
+    shadowSheet = null;
+    styleViews.clear();
+    inlineDraft = null;
     handledInteractions = new WeakSet();
   }
 

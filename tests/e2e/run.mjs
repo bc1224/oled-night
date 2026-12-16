@@ -125,6 +125,70 @@ try {
   await resetSettings();
 
   const page = await openTab();
+  const renderFeedback = async () => {
+    await page.go(site("127.0.0.1", "pattern-render-feedback.html"));
+    await page.eval("document.querySelector('button').click()");
+    await sleep(350);
+    const first = await page.eval("state()");
+    await sleep(150);
+    const last = await page.eval("state()");
+    check("a style-owning component settles without starving frames", first.frames === 5 && first.deliveries > 0 &&
+      first.deliveries < 10 && first.deliveries === last.deliveries, JSON.stringify({first,last}));
+    const paint = await page.eval("[...document.querySelectorAll('article')].map(row => [getComputedStyle(row).backgroundColor, getComputedStyle(row).color])");
+    check("the list stays readable after a style conflict", paint.length === 2 &&
+      paint.every(([bg, ink]) => lum(bg) < .05 && lum(ink) > .5), JSON.stringify(paint));
+    await setSettings({extensionEnabled: false});
+    await sleep(250);
+    check("disabling removes fallback paint and preserves the component's own style", await page.eval(`(() => {
+      const row = document.querySelector("article");
+      return !row.hasAttribute("data-oled-night") && !row.hasAttribute("data-oled-night-paint") &&
+        getComputedStyle(row).backgroundColor === "rgb(255, 255, 255)" && row.style.transform === "translateY(2px)";
+    })()`));
+    await resetSettings();
+    await sleep(300);
+    const count = await page.eval("rebuild()");
+    check("replacing the entire row yields and settles", count.first > 0 && count.first < 32 && count.first === count.renders, JSON.stringify(count));
+    await sleep(100);
+    check("the final replacement is still themed", lum(await page.eval("getComputedStyle(document.querySelector('article')).backgroundColor")) < .05);
+    const retained = async () => {
+      await send("HeapProfiler.collectGarbage", {}, page.sessionId);
+      return (await send("Memory.getDOMCounters", {}, page.sessionId)).result.nodes;
+    };
+    const before = await retained();
+    await page.eval(`(async () => {
+      const item = document.querySelector("article"), payload = "x".repeat(32768);
+      for (let i = 0; i < 128; i++) {
+        item.style.setProperty("--thumbnail", '"' + i + payload + '"');
+        await Promise.resolve();
+        await Promise.resolve();
+      }
+      item.style.removeProperty("--thumbnail");
+    })()`);
+    await sleep(100);
+    const after = await retained();
+    check("old oversized style declarations release their parsing nodes", after - before < 32, JSON.stringify({before, after}));
+    const burst = await page.eval("rebuild(true)");
+    check("repeated subtree replacements yield to painting even without a stable row", burst > 0 && burst < 32, burst);
+    await page.eval("showScreen('First')");
+    await sleep(450);
+    const switches = await page.eval(`(async () => {
+      const list = document.querySelector("main"), tail = document.querySelector("footer");
+      const old = getComputedStyle(tail).color;
+      const repeated = new Set();
+      const watch = new MutationObserver(records => {
+        for (const {target} of records) if (target.localName === "article" && target.isConnected) repeated.add(target);
+      });
+      watch.observe(list, {subtree:true, attributes:true, attributeFilter:["data-oled-night-measure", "data-oled-night-measure-self"]});
+      document.documentElement.classList.add("alternate");
+      showScreen("Next");
+      await new Promise(done => setTimeout(done, 1600));
+      watch.disconnect();
+      return {repeated:repeated.size, old, current:getComputedStyle(tail).color, last:getComputedStyle(list.lastChild).backgroundColor};
+    })()`);
+    check("navigation rechecks old content without remeasuring the newly painted list",
+      switches.repeated < 64 && switches.current !== switches.old && lum(switches.last) < .05, JSON.stringify(switches));
+  };
+  if (process.env.OLED_TEST_SCOPE === "render-feedback") { await renderFeedback(); break suite; }
   const wrappedWordmarks = async () => {
     await page.go(site("127.0.0.1", "pattern-wrapped-wordmark.html"));
     const bounds = await page.eval(`['wide','compact','encoded'].map(id => {
@@ -230,6 +294,8 @@ try {
     check(`light surface guard: frame text on ${name} reaches 4.5:1`, result.themed && result.ratio >= 4.5, JSON.stringify(result));
   check("light surface guard: a frame over a dark-mapped page stays transparent with light ink", framed[4].themed && framed[4].transparentFrame && lum(framed[4].ink) > .5 && framed[4].ratio >= 4.5, JSON.stringify(framed[4]));
   if (process.env.OLED_TEST_SCOPE === "guard") break suite;
+
+  await renderFeedback();
 
   await page.go(site("127.0.0.1", "pattern-text-clipped-field.html"));
   const pairRatio = (a, b) => (Math.max(lum(a), lum(b)) + .05) / (Math.min(lum(a), lum(b)) + .05);

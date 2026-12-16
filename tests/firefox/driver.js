@@ -122,6 +122,16 @@
       const banner = css('cb-banner').backgroundColor;
       return ratio(css('cb-settings').color, banner) >= 4.5 && ratio(css('cb-text').color, banner) >= 4.5;
     }));
+    await open('pattern-render-feedback.html');
+    await inspect(() => document.querySelector('button').click());
+    await wait(450);
+    check('a style-owning component stays dark without endless repairs', await inspect(() => {
+      const row = document.querySelector('article');
+      const count = Number(row.dataset.conflicts);
+      return count > 0 && count < 10 && row.style.transform === 'translateY(2px)' &&
+        parseInt(getComputedStyle(row).backgroundColor.match(/\d+/)[0]) < 30 &&
+        parseInt(getComputedStyle(row).color.match(/\d+/)[0]) > 180;
+    }));
     await open('pattern-clipped-sprites.html');
     check('clipped sprites use a local ink filter only on transparent icon cells', await inspect(() => {
       const filter = id => getComputedStyle(document.getElementById(id)).filter;
