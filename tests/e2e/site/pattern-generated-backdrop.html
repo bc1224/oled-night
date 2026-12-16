@@ -1,0 +1,34 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Generated panels on a dark canvas</title>
+<style>
+  body { margin: 0; background: #0b1e30; color: white; }
+  article { min-height: 100vh; position: relative; isolation: isolate; }
+  article::before, article::after { content: ""; top: 0; bottom: 0; width: 35%; z-index: -1; background: #fff; }
+  article::before { content: " "; position: fixed; left: 0; }
+  article::after { position: absolute; right: 0; background: #f5f5f5; }
+  header { position: absolute; left: 35%; width: 30%; height: 60vh; background: #0b1e30; }
+  header::before { content: ""; display: inline-block; width: 14px; height: 14px; border-radius: 50%; background: white; }
+  h2 { background: #0b1e30; margin: 0; font-size: 1em; }
+  iframe { position: absolute; left: 38%; top: 25%; width: 120px; height: 48px; border: none; }
+  section { display: flex; align-items: center; gap: 4px; width: 32%; background: white; color: #222; }
+  i { width: 16px; height: 16px; background: white; border-radius: 50%; box-shadow: inset 0 0 0 1px #666; }
+  img { width: 18px; height: 18px; }
+  aside::after { content: ""; position: fixed; inset: 0; z-index: -2; background: #fff; mask-image: linear-gradient(transparent, transparent); }
+</style>
+<article>
+  <header><h2>Reading list</h2></header>
+  <section>
+    <i aria-hidden="true"></i>
+    <img alt="" class="tool-icon">
+    <span>Notes</span>
+    <span aria-hidden="true"><img alt="Red" src="glyph-c0ffee.svg"><img alt="Pink" src="glyph-c0ffee.svg"></span>
+  </section>
+  <iframe title="Listen" srcdoc="<body style='margin:0'><button style='background:black;color:white;width:120px;height:48px;border:0'><svg width='0' height='0'></svg><svg width='80' height='32'><title>Listen</title><path fill='white' d='M26 4L54 16 26 28Z'/></svg></button>"></iframe>
+  <iframe title="Profile" style="top:45%" srcdoc="<body style='margin:0'><div role='button'><div style='background:#ffd814;width:120px;height:48px'><picture><img alt=''></picture></div></div>"></iframe>
+  <nav aria-label="Tools"><span><img alt="" class="tool-icon"></span><span><img alt="" class="tool-icon"></span></nav>
+  <aside></aside>
+</article>
+<script>
+  for (const icon of document.querySelectorAll('.tool-icon')) icon.src = "http://localhost:" + location.port + "/glyph-7f3a9c.svg";
+</script>

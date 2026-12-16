@@ -122,6 +122,13 @@
       const banner = css('cb-banner').backgroundColor;
       return ratio(css('cb-settings').color, banner) >= 4.5 && ratio(css('cb-text').color, banner) >= 4.5;
     }));
+    await open('pattern-generated-backdrop.html');
+    check('large light generated panels darken without losing small markers', await inspect(() => {
+      const channel = (tag, pseudo) => parseInt(getComputedStyle(document.querySelector(tag), pseudo).backgroundColor.match(/\d+/)[0]);
+      return channel('article', '::before') < 15 && channel('article', '::after') < 15 &&
+        channel('header', '::before') === 255 && channel('aside', '::after') === 255 &&
+        channel('header') === 0 && channel('h2') === 0 && getComputedStyle(document.querySelector('i')).boxShadow.includes('160, 160, 168');
+    }));
     await open('pattern-render-feedback.html');
     await inspect(() => document.querySelector('button').click());
     await wait(450);
@@ -132,6 +139,16 @@
         parseInt(getComputedStyle(row).backgroundColor.match(/\d+/)[0]) < 30 &&
         parseInt(getComputedStyle(row).color.match(/\d+/)[0]) > 180;
     }));
+    await open('media-underlay-decor.html');
+    await inspect(() => {
+      const layer = document.getElementById('photoTitle').parentElement.previousElementSibling;
+      layer.style.transition = 'opacity 450ms linear';
+      getComputedStyle(layer).opacity;
+      layer.style.opacity = '0';
+    });
+    await wait(900);
+    check('text over a fading picture follows the final backdrop', await inspect(() =>
+      parseInt(getComputedStyle(document.getElementById('photoTitle')).color.match(/\d+/)[0]) > 100));
     await open('pattern-clipped-sprites.html');
     check('clipped sprites use a local ink filter only on transparent icon cells', await inspect(() => {
       const filter = id => getComputedStyle(document.getElementById(id)).filter;

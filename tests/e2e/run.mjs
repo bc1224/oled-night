@@ -22,6 +22,7 @@ import { invertParityProbe, judgeInvertParity } from './invert-parity-scenario.m
 import { invertSafetyProbe, judgeInvertSafety } from './invert-safety-scenario.mjs';
 import { surfaceDepthProbe, judgeSurfaceDepth } from './surface-depth-scenario.mjs';
 import { paintedInkContrast, paintedSample } from '../lab/painted-contrast.mjs';
+import { readPng, ringBackdrop, strongestInk } from '../audit/checks.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 // EXT_PATH lets the suite run against an unzipped release instead of the source tree.
@@ -125,6 +126,77 @@ try {
   await resetSettings();
 
   const page = await openTab();
+  const generatedBackdrop = async () => {
+    await page.go(site("127.0.0.1", "pattern-generated-backdrop.html"));
+    const panels = () => page.eval(`['::before','::after'].map(p => getComputedStyle(document.querySelector('article'), p).backgroundColor)`);
+    const sample = async (checkGlyph = false) => {
+      const [w,h] = await page.eval("[innerWidth * devicePixelRatio, innerHeight * devicePixelRatio]");
+      const shot = await send("Page.captureScreenshot", {format:"png"}, page.sessionId);
+      const bytes = Buffer.from(shot.result.data, "base64");
+      if (checkGlyph) {
+        const rect = await page.eval(`(() => {
+          const {x,y,width,height} = document.querySelector('.tool-icon').getBoundingClientRect();
+          return {x:x * devicePixelRatio, y:y * devicePixelRatio, width:width * devicePixelRatio, height:height * devicePixelRatio};
+        })()`);
+        const png = readPng(bytes), ink = strongestInk(png, rect, ringBackdrop(png, rect));
+        check("fine strokes of a remote glyph have visible painted contrast", ink?.ratio >= 3, JSON.stringify(ink));
+      }
+      return [.12,.88].map(x => paintedSample(bytes, w * x, h * .75));
+    };
+    const pixels = await sample(true);
+    check("fixed and absolute generated panels on a dark page paint black", pixels.every(p => p && Math.max(...p) < 15), JSON.stringify(pixels));
+    const row = await page.eval(`(() => {
+      const style = tag => getComputedStyle(document.querySelector(tag));
+      return {canvas:style('header').backgroundColor, ring:style('i').boxShadow, glyph:style('.tool-icon').filter, badge:style('span img').filter};
+    })()`);
+    check("a flat column matching the canvas stays black", lum(row.canvas) === 0, row.canvas);
+    check("the same canvas paint stays black in a nested heading", lum(await page.eval("getComputedStyle(document.querySelector('h2')).backgroundColor")) === 0);
+    const graphic = await page.eval(`(() => {
+      const doc = document.querySelector('iframe').contentDocument;
+      return [doc.documentElement.hasAttribute('data-oled-night-root'),getComputedStyle(doc.querySelector('button')).backgroundColor,getComputedStyle(doc.querySelector('path')).fill];
+    })()`);
+    check("the graphic and face of an embedded image button keep their contrast", graphic[0] && lum(graphic[1]) < .02 && lum(graphic[2]) > .8, JSON.stringify(graphic));
+    const lateFace = await page.eval(`(async () => {
+      const doc = document.querySelectorAll('iframe')[1].contentDocument;
+      const image = doc.querySelector('img');
+      image.src = 'glyph-7f3a9c.svg';
+      await image.decode();
+      await new Promise(resolve => setTimeout(resolve, 350));
+      return getComputedStyle(doc.querySelector('div > div')).backgroundColor;
+    })()`);
+    check("a late-loading graphic keeps its original button color", lateFace === "rgb(255, 216, 20)", lateFace);
+    check("small inset choice rings contrast with their darkened face", /rgb\(160, 160, 168\)/.test(row.ring), row.ring);
+    check("a labelled row glyph stays visible next to a group of untouched badges", row.glyph !== "none" && row.badge === "none", JSON.stringify(row));
+    check("groups of compact wrapped glyphs stay visible", await page.eval("[...document.querySelectorAll('nav img')].every(img => getComputedStyle(img).filter !== 'none')"));
+    const protectedLayers = await page.eval(`[getComputedStyle(document.querySelector('header'),'::before').backgroundColor, getComputedStyle(document.querySelector('aside'),'::after').backgroundColor]`);
+    check("small markers and masked artwork keep their ink", protectedLayers.every(c => lum(c) > .95), JSON.stringify(protectedLayers));
+    await setSettings({siteRules:{"127.0.0.1":"deepen"}});
+    await sleep(500);
+    check("deepen only preserves light generated surfaces", (await panels()).every(c => lum(c) > .85));
+    await resetSettings();
+    await sleep(650);
+    check("automatic mode restores black generated surfaces", (await panels()).every(c => lum(c) < .02));
+    await setSettings({extensionEnabled:false});
+    await sleep(400);
+    check("disabling restores both original generated backgrounds", (await sample()).every(p => p && Math.min(...p) > 240));
+    await resetSettings();
+    await page.go(site("127.0.0.1", "media-underlay-decor.html"));
+    const fade = opacity => page.eval(`(async () => {
+      const title = document.getElementById('photoTitle'), layer = title.parentElement.previousElementSibling;
+      layer.style.transition = 'opacity 450ms linear';
+      getComputedStyle(layer).opacity;
+      layer.style.opacity = ${opacity};
+      await new Promise(resolve => setTimeout(resolve, 100));
+      const during = Number(getComputedStyle(layer).opacity);
+      await new Promise(resolve => setTimeout(resolve, 700));
+      return {during, after:Number(getComputedStyle(layer).opacity), ink:getComputedStyle(title).color};
+    })()`);
+    const hidden = await fade(0);
+    check("text follows a backdrop that fades away after measurement", hidden.during > 0 && hidden.after === 0 && lum(hidden.ink) > .3, JSON.stringify(hidden));
+    const visible = await fade(1);
+    check("the same label gets its original ink back when the image returns", visible.after === 1 && lum(visible.ink) < .05, JSON.stringify(visible));
+  };
+  if (process.env.OLED_TEST_SCOPE === "backdrop") { await generatedBackdrop(); break suite; }
   const renderFeedback = async () => {
     await page.go(site("127.0.0.1", "pattern-render-feedback.html"));
     await page.eval("document.querySelector('button').click()");
@@ -303,6 +375,7 @@ try {
   check("light surface guard: a frame over a dark-mapped page stays transparent with light ink", framed[4].themed && framed[4].transparentFrame && lum(framed[4].ink) > .5 && framed[4].ratio >= 4.5, JSON.stringify(framed[4]));
   if (process.env.OLED_TEST_SCOPE === "guard") break suite;
 
+  await generatedBackdrop();
   await renderFeedback();
 
   await page.go(site("127.0.0.1", "pattern-text-clipped-field.html"));

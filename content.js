@@ -2,7 +2,7 @@
   "use strict";
   const chrome = globalThis.browser || globalThis.chrome;
 
-  const VERSION = "0.6.116";
+  const VERSION = "0.6.117";
   const Settings = globalThis.OledNightSettings;
   const DEFAULTS = Settings.DEFAULTS;
   const MEDIA_SELECTOR = "img, picture, video, canvas, svg, iframe, object, embed, shreddit-player, shreddit-async-loader, shreddit-media-lightbox, zoomable-img";
@@ -714,17 +714,25 @@
       // see-through particles over the page. Only its pixels can tell, and a
       // WebGL buffer is readable only during a frame, so the answer arrives
       // later and repairs the copies that depend on it.
-      for (let node = media; node && node !== sibling.parentElement; node = node.parentElement)
-        if (parseFloat(ctx.style(node).opacity) < 0.1) { awaitFadeIn(node); return false; }
+      for (let node = media; node && node !== sibling.parentElement; node = node.parentElement) {
+        const style = ctx.style(node), opacity = parseFloat(style.opacity);
+        if (opacity < 1 || (style.transitionDuration !== "0s" && /\b(?:opacity|all)\b/.test(style.transitionProperty)))
+          awaitMediaFade(node);
+        if (opacity < .1) return false;
+      }
       if (media.localName === "canvas" && !canvasOpaque(media)) { unread ||= media; return false; }
       return true;
     });
     return painted || unread;
   }
 
-  function awaitFadeIn(node) {
+  function awaitMediaFade(node) {
     if (fadingLayers.has(node)) return;
-    const running = node.getAnimations?.() || [];
+    const running = (node.getAnimations?.() || []).filter(animation =>
+      (animation.pending || animation.playState === "running") &&
+      (animation.transitionProperty === "opacity" || (!animation.transitionProperty &&
+        Number.isFinite(animation.effect?.getComputedTiming().endTime) &&
+        animation.effect.getKeyframes().some(frame => frame.opacity !== undefined))));
     if (!running.length) return;
     fadingLayers.add(node);
     Promise.allSettled(running.map(animation => animation.finished)).then(() => {
@@ -1084,6 +1092,25 @@
     return false;
   }
 
+  function decorativeGlyph(img) {
+    return svgImage(img) && !img.alt && /(?:^|[\s_-])icon(?:[\s_-]|$)/i.test(img.className);
+  }
+
+  function remoteRowGlyph(img, rect) {
+    if (rect.width < 12 || rect.height < 12 || rect.width > 32 || rect.height > 32 ||
+        !decorativeGlyph(img) || img.crossOrigin !== null || isProductMedia(img)) return false;
+    const src = img.currentSrc || img.src;
+    if (!/^https?:/i.test(src) || src.startsWith(location.origin + "/")) return false;
+    const owner = img.parentElement?.childElementCount === 1 ? img.parentElement : img;
+    const label = owner.nextElementSibling;
+    if (label && !label.childElementCount && !label.closest('[aria-hidden="true"]')) {
+      const length = label.textContent.trim().length;
+      if (length > 0 && length <= 40) return true;
+    }
+    return [owner.previousElementSibling, label].some(item =>
+      decorativeGlyph(item) || (item?.childElementCount === 1 && decorativeGlyph(item.firstElementChild)));
+  }
+
   function isLabelledControlGlyph(element, computed) {
     if (element.localName !== "img" || isProductMedia(element) || !/\p{L}/u.test(element.alt || "")) return false;
     const w = parseFloat(computed.width), h = parseFloat(computed.height);
@@ -1248,7 +1275,7 @@
     return h >= 12 && h <= 40 && w >= h * 1.4 && w <= 96 && (parseFloat(track.borderTopLeftRadius) >= h / 3 || namedSwitchPart(control));
   }
 
-  function selectedRingMarker(element, computed) {
+  function choiceRing(element, computed) {
     if (computed.boxShadow === "none" || element.childElementCount || element.textContent.trim() || computed.backgroundImage !== "none") return null;
     const w = parseFloat(computed.width), h = parseFloat(computed.height);
     if (!(w >= 10 && w <= 24 && Math.abs(w - h) <= 1 && parseFloat(computed.borderTopLeftRadius) >= w / 2 - 1)) return null;
@@ -1257,13 +1284,15 @@
     const layers = computed.boxShadow.split(/,(?![^(]*\))/).map(layer => {
       const token = /\binset\b/.test(layer) && (layer.match(/rgba?\([^)]*\)/) || [])[0];
       const color = token && colors.parseColor(token);
-      if (!color || color.a < .5 || colors.chroma(color) > .15 || colors.luminance(color) > .2) return layer;
+      if (!color || color.a < .3 || colors.chroma(color) > .15 || colors.luminance(color) > .2) return layer;
       const lengths = (layer.replace(token, "").match(/-?[\d.]+(?=px)/g) || []).map(Number);
       if (lengths.length !== 4) return layer;
       const [x, y, blur, spread] = lengths;
-      if (x || y || blur > 1 || spread < 3 || spread >= Math.min(w, h) / 2) return layer;
+      if (x || y || blur > 1 || spread >= Math.min(w, h) / 2) return layer;
+      const edge = spread >= 1 && spread <= 2 && !blur && element.matches('[aria-hidden="true"], [role="radio"], input[type="radio"]');
+      if (!edge && (spread < 3 || color.a < .5)) return layer;
       changed = true;
-      return layer.replace(token, "rgb(190 190 190)");
+      return layer.replace(token, edge ? "rgb(160 160 168)" : "rgb(190 190 190)");
     });
     return changed ? layers.join(",") : null;
   }
@@ -1390,6 +1419,22 @@
     return Math.min(parseFloat(computed.width), parseFloat(computed.height)) <= 12;
   }
 
+  function embeddedGraphicFace(element, computed) {
+    if (isTopFrame || !frameDocumentClear || innerHeight > 96 || !element.childElementCount ||
+        computed.backgroundImage !== "none" || parseFloat(computed.height) < innerHeight * .7 ||
+        (!element.closest('button, [role="button"]') && !element.getRootNode().host?.matches('[role="button"]'))) return false;
+    const colors = colorsApi(), bg = colors.parseColor(computed.backgroundColor);
+    if (!bg || bg.a < .95 || (colors.chroma(bg) < .1 && colors.luminance(bg) > .2)) return false;
+    if (element.innerText?.trim()) return false;
+    const graphics = element.querySelectorAll("svg, img");
+    for (let i = 0; i < Math.min(graphics.length, 8); i++) {
+      if (graphics.length === 1 && graphics[i].parentElement?.localName === "picture") return true;
+      const rect = graphics[i].getBoundingClientRect();
+      if (rect.width >= parseFloat(computed.width) * .4 && rect.height >= innerHeight * .25) return true;
+    }
+    return false;
+  }
+
   function decide(element, ctx) {
     const colors = colorsApi();
     const computed = ctx.style(element);
@@ -1399,6 +1444,10 @@
     originalSurface.set(element, surfaceInfo(computed));
     surfaceEpoch.set(element, refreshEpoch);
     if (ctx.mode === "none" || preservesRobinhoodControl(element, ctx)) return found;
+    if (embeddedGraphicFace(element, computed)) {
+      originalSurface.set(element, {image:true});
+      return {fg:computed.color};
+    }
     // Some stores paint a pale, darken-blended matte *above* a product photo.
     // Turning that matte black hides a fully loaded image (Amazon Grocery).
     // Keep the store's original matte and blend; the image remains untouched.
@@ -1427,8 +1476,9 @@
     const uiScope = nativeBackdrop && element.closest(ctx.recolorLightRegions ? LIGHT_UI : DROPDOWN);
     // A text field has no child text, yet its typed value is text. Without it
     // a white search box (Bing) turns dark while its input keeps black ink.
+    const stateRing = (localMode !== "crush" || ctx.recolorLightRegions) && choiceRing(element, computed);
     const lightIsland = nativeBackdrop && !nativeBackdrop.image && colors.luminance(nativeBackdrop.color) > 0.5 &&
-      ((colors.chroma(nativeBackdrop.color) < 0.1 && (element.childElementCount || element.textContent.trim() || element.shadowRoot?.childElementCount ||
+      ((colors.chroma(nativeBackdrop.color) < 0.1 && (stateRing || element.childElementCount || element.textContent.trim() || element.shadowRoot?.childElementCount ||
         element.matches(TEXT_FIELD))) ||
         (uiScope && !statusMark(element, computed, nativeBackdrop.color) && paintsSurfaceWithin(element, uiScope, ctx)));
     const mode = lightIsland ? "oled" : localMode;
@@ -1462,6 +1512,10 @@
     }
     if (mode === "crush" && !found.bg && computed.backgroundImage === "none" && !paintsInk(computed, element)) {
       const bg = originalSurface.get(element)?.color;
+      if (ctx.recolorLightRegions && bg?.a >= .95 && computed.boxShadow === "none" && !element.matches(CONTROL) &&
+          colors.luminance(bg) < .06 && ["r", "g", "b", "a"].every(key => bg[key] === ctx.pageColor[key]) &&
+          parseFloat(computed.width) >= 160 && parseFloat(computed.borderTopLeftRadius) === 0 &&
+          backdropOf(parentAcrossShadow(element), ctx).mapped === "#000000") found.bg = "#000000";
       if (bg?.a >= .95 && colors.chroma(bg) < .1 && colors.luminance(bg) >= .02 && colors.luminance(bg) < .06) {
         const key = `${bg.r},${bg.g},${bg.b}`;
         const page = ctx.pageColor;
@@ -1493,8 +1547,7 @@
     }
     const radioMarker = siblingRadioMarker(element, computed, ctx);
     if (radioMarker) found.bg = radioMarker;
-    const stateRing = (mode === "oled" || mode === "soft") && selectedRingMarker(element, computed);
-    if (stateRing) found.shadow = stateRing;
+    if (stateRing && (mode === "oled" || mode === "soft")) found.shadow = stateRing;
     if ((mode === "oled" || mode === "soft") && found.bg && checkedStateMarker(element, computed)) found.bg = computed.backgroundColor;
     // Its light inner dot is the same state ink, not a surface to darken.
     if ((mode === "oled" || mode === "soft") && found.bg && !element.childElementCount && computed.backgroundImage === "none" &&
@@ -1695,9 +1748,22 @@
       // Raised buttons can paint their entire face in a generated layer
       // (PostHog's LemonButton__chrome). Their element itself is transparent,
       // so the ordinary light-island check cannot see the bright surface.
-      if (ctx.recolorLightRegions && element.closest('button, [role="button"], [role="switch"]') && ctx.generated(element)) {
+      const control = ctx.recolorLightRegions && element.closest('button, [role="button"], [role="switch"]');
+      const panel = ctx.recolorLightRegions && !control &&
+        parseFloat(computed.width) >= innerWidth * .2 && parseFloat(computed.height) >= innerHeight * .35;
+      if ((control || panel) && ctx.generated(element)) {
         for (const pseudo of ["before", "after"]) {
           const style = getComputedStyle(element, `::${pseudo}`);
+          if (panel) {
+            if (!/^["']\s*["']$/.test(style.content) || !/^(absolute|fixed)$/.test(style.position) ||
+                style.backgroundImage !== "none" || style.mixBlendMode !== "normal" || style.clipPath !== "none" ||
+                parseFloat(style.opacity) < .95 || paintsInk(style) ||
+                !(parseFloat(style.width) >= innerWidth * .2 && parseFloat(style.height) >= innerHeight * .5)) continue;
+            const paint = colors.parseColor(style.backgroundColor);
+            if (paint?.a >= .95 && colors.chroma(paint) < .1 && colors.luminance(paint) > .5)
+              mapSurface(style, `${pseudo}-`, "oled", found);
+            continue;
+          }
           const paint = colors.parseColor(style.backgroundColor);
           // Cover a button face, not a small generated switch knob or badge.
           if ((style.content === '""' || style.content === "''") && style.position === "absolute" &&
@@ -2331,8 +2397,8 @@
     svg.style.cssText = 'position:absolute;top:0;left:0;pointer-events:none;overflow:hidden';
     const filter = node('filter', {id:`oled-night-${kind}-ink`, x:'0', y:'0', width:'1', height:'1', primitiveUnits:'objectBoundingBox', 'color-interpolation-filters':'sRGB'});
     const add = (name, attrs) => filter.append(node(name, attrs));
-    const source = kind === "sprite" ? "opaque" : "SourceGraphic";
-    if (kind === "sprite") add('feColorMatrix', {in:'SourceGraphic', type:'matrix', values:'1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 1', result:'opaque'});
+    const source = kind === "logo" ? "SourceGraphic" : "opaque";
+    if (source === "opaque") add('feColorMatrix', {in:'SourceGraphic', type:'matrix', values:'1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 1', result:'opaque'});
     add('feColorMatrix', {in:source, type:'saturate', values:'0', result:'gray'});
     add('feBlend', {in:source, in2:'gray', mode:'difference', result:'chroma'});
     if (kind === "sprite") {
@@ -2345,26 +2411,29 @@
       return;
     }
     add('feColorMatrix', {in:'chroma', type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -8 -8 -8 0 1', result:'neutral'});
-    add('feComposite', {in:'neutral', in2:'SourceAlpha', operator:'in', result:'neutralPaint'});
+    add('feComposite', {in:'neutral', in2:source, operator:'in', result:'neutralPaint'});
     // A filled icon/photographic plate has a broad neutral interior. Thin ink
     // has none. Expand any surviving interior to veto the entire image lift.
-    add('feMorphology', {in:'neutralPaint', operator:'erode', radius:'.04 .24', result:'plateCore'});
-    add('feMorphology', {in:'plateCore', operator:'dilate', radius:'1', result:'plate'});
-    add('feColorMatrix', {in:'plate', type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1 1', result:'noPlate'});
+    if (kind === "logo") {
+      add('feMorphology', {in:'neutralPaint', operator:'erode', radius:'.04 .24', result:'plateCore'});
+      add('feMorphology', {in:'plateCore', operator:'dilate', radius:'1', result:'plate'});
+      add('feColorMatrix', {in:'plate', type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1 1', result:'noPlate'});
+    }
     // An opaque illustration carries its own background, including when its
     // colors leave no broad neutral plate. Only lift ink on transparent art.
     add('feColorMatrix', {in:'SourceAlpha', type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1 1', result:'gaps'});
     add('feMorphology', {in:'gaps', operator:'dilate', radius:'1', result:'hasGaps'});
-    add('feComposite', {in:'noPlate', in2:'hasGaps', operator:'in', result:'sparse'});
-    add('feColorMatrix', {in:'SourceGraphic', type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1.2756 -4.2912 -.4332 0 2', result:'dark'});
+    add('feComposite', {in:kind === "glyph" ? source : "noPlate", in2:'hasGaps', operator:'in', result:'sparse'});
+    add('feColorMatrix', {in:source, type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1.2756 -4.2912 -.4332 0 2', result:'dark'});
     add('feComposite', {in:'dark', in2:'neutralPaint', operator:'in', result:'ink'});
     add('feComposite', {in:'ink', in2:'sparse', operator:'in', result:'eligible'});
-    add('feColorMatrix', {in:'eligible', type:'matrix', values:'0 0 0 0 .72157 0 0 0 0 .72157 0 0 0 0 .72157 0 0 0 1 0', result:'lift'});
+    const ink = kind === "glyph" ? .96 : .72157;
+    add('feColorMatrix', {in:'eligible', type:'matrix', values:`0 0 0 0 ${ink} 0 0 0 0 ${ink} 0 0 0 0 ${ink} 0 0 0 1 0`, result:'lift'});
     // Very dark blue/burgundy ink also needs light. Limit this curve by source
     // luminance, so bright brand accents retain their original painted pixels.
-    add('feColorMatrix', {in:'SourceGraphic', type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1.7008 -5.7216 -.5776 0 2.5', result:'darkColor'});
+    add('feColorMatrix', {in:source, type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1.7008 -5.7216 -.5776 0 2.5', result:'darkColor'});
     add('feComposite', {in:'darkColor', in2:'sparse', operator:'in', result:'colorMask'});
-    const brighter = node('feComponentTransfer', {in:'SourceGraphic', result:'brighter'});
+    const brighter = node('feComponentTransfer', {in:source, result:'brighter'});
     for (const channel of ['R','G','B']) brighter.append(node('feFunc'+channel, {type:'gamma', amplitude:'1', exponent:'.5', offset:'0'}));
     filter.append(brighter);
     add('feComposite', {in:'brighter', in2:'colorMask', operator:'in', result:'colorLift'});
@@ -3612,7 +3681,7 @@
       robinhood: document.documentElement.getAttribute("data-oled-night-site") === "robinhood",
       sofi: document.documentElement.getAttribute("data-oled-night-site") === "sofi",
       backdrop: new Map(),
-      inkScopes: { sprite: new Set(), logo: new Set() },
+      inkScopes: { sprite: new Set(), logo: new Set(), glyph: new Set() },
       retainedAncestors,
       media: new Map(),
       generated: element => {
@@ -3672,7 +3741,14 @@
         if (img.localName !== "img") { imageDecisions.push([img, found]); continue; }
         const rect = img.getBoundingClientRect();
         const opacity = Number(computed.opacity);
-        if (isControlAsset(img, computed, img.currentSrc || img.src)) found["asset-icon"] = "1";
+        if (remoteRowGlyph(img, rect) && computed.filter === "none") {
+          const backdrop = backdropOf(img, ctx);
+          const light = !backdrop.image && colorsApi().luminance(backdrop.color);
+          if (!backdrop.image && !staysLight(backdrop) && (light > .5 || light < .08)) {
+            found["sprite-ink"] = 'url("#oled-night-glyph-ink")';
+            ctx.inkScopes.glyph.add(img.getRootNode());
+          }
+        } else if (isControlAsset(img, computed, img.currentSrc || img.src)) found["asset-icon"] = "1";
         if (img.alt?.trim() && rect.width >= 12 && rect.height >= 12 && rect.width <= 48 && rect.height <= 48 &&
             opacity >= 0.12 && opacity <= 0.35) {
           const backdrop = backdropOf(img, ctx);
@@ -3738,7 +3814,7 @@
       }
       else containerPaint.delete(node);
     }
-    for (const kind of ["sprite", "logo"]) for (const scope of ctx.inkScopes[kind]) ensureInkFilter(scope, kind);
+    for (const [kind, scopes] of Object.entries(ctx.inkScopes)) for (const scope of scopes) ensureInkFilter(scope, kind);
     for (const img of logoCandidates) checkLogo(img, ctx);
     // Commit the new colors with transitions still off, then restore them.
     const first = calm[0] || calmSelf.values().next().value;
@@ -3863,6 +3939,10 @@
     const parts = [];
     for (let i = 0; i < style.length; i++) {
       const name = style[i];
+      if (name === "opacity" && mediaCopies.has(element)) {
+        const opacity = style.opacity;
+        if (parseFloat(opacity) < (opacity.endsWith("%") ? 10 : .1)) parts.push("opacity:hidden");
+      }
       if (name.startsWith("--oln-") || name.startsWith("--oled-night-") || ["transform", "translate", "rotate", "scale", "opacity", "will-change"].includes(name)) continue;
       parts.push(name + ":" + style.getPropertyValue(name) + "!" + style.getPropertyPriority(name));
     }
