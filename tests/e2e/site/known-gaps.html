@@ -2,9 +2,6 @@
 <html lang="en">
 <head><meta charset="utf-8"><title>Known gaps</title>
 <style>
-/* Open findings from the 2026-11-13 audit that no release fixes yet.
-   Gallery only: nothing asserts on this page, so it shows the current
-   behaviour instead of gating a release. */
 body{margin:0;padding:16px;background:#fff;color:#202124;font:16px system-ui,sans-serif}
 section{border-bottom:1px solid #ddd;padding:12px 0}
 h2{font-size:15px;margin:0 0 8px}
@@ -24,12 +21,12 @@ a.home{display:inline-block}
     <a class="home" id="homeSvgLink" href="#"><svg id="homeSvg" width="120" height="32" viewBox="0 0 120 32" aria-label="Acme"><path d="M2 28 12 4h4l10 24h-5l-2-6H9l-2 6zm9-10h6l-3-8zM30 16c0-7 5-12 12-12 4 0 7 1 9 4l-3 3c-2-2-4-3-6-3-4 0-7 4-7 8s3 8 7 8c2 0 4-1 6-3l3 3c-2 3-5 4-9 4-7 0-12-5-12-12zm25 12V4h5l7 13 7-13h5v24h-5V13l-6 11h-2l-6-11v15zm32 0V4h16v4H92v6h10v4H92v6h12v4z" fill="#111"/></svg></a>
     <a class="home" href="#"><img id="homeImg" alt="Acme" width="140" height="40"></a>
   </header>
-  <p class="note">A dark header wordmark that is not named "logo" stays dark on the black page today.</p>
+  <p class="note">Both home links should show clear lettering on black.</p>
 </section>
 <section>
   <h2>CSS background logo over 48px (audit B4)</h2>
   <a class="home" href="#" aria-label="Acme home"><span id="bgLogo"></span></a>
-  <p class="note">Only 8 to 48px named control assets are lifted; this 140x40 background wordmark is not.</p>
+  <p class="note">The wide background wordmark should remain legible.</p>
 </section>
 <section>
   <h2>Pure blue to violet borders (audit A2)</h2>

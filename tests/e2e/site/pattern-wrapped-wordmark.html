@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Responsive brand artwork</title>
+<style>
+body { background: #fafafa; margin: 16px }
+figure { margin: 0 }
+img { display: block }
+</style>
+<figure class="masthead__wordmark"><img id="wide" alt="Northwind" width="720" height="144"></figure>
+<aside itemprop="logo"><img id="compact" alt="Northwind" src="ordinary-image.svg"></aside>
+<img id="encoded" alt="" src="ordinary-image.svg?asset=%2Fmarks%2Flogo%2Dprimary.svg">
+<img id="banner" alt="Northwind" width="720" height="144" src="ordinary-image.svg">
+<div class="gallery-logo"><img id="merchandise" alt="Product photo" src="ordinary-image.svg"></div>
+<a href="#profile"><span class="profile-icon"><picture><source media="(min-width: 5000px)" srcset="pm-color.svg"><img id="linked" alt="" width="26" height="26"></picture></span>Profile</a>
+<script>
+const assets = location.origin.replace('127.0.0.1', 'localhost');
+document.getElementById('wide').src = assets + '/ordinary-image.svg';
+document.getElementById('linked').src = assets + '/pm-card.svg';
+</script>
+</html>

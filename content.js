@@ -2,7 +2,7 @@
   "use strict";
   const chrome = globalThis.browser || globalThis.chrome;
 
-  const VERSION = "0.6.108";
+  const VERSION = "0.6.117";
   const Settings = globalThis.OledNightSettings;
   const DEFAULTS = Settings.DEFAULTS;
   const MEDIA_SELECTOR = "img, picture, video, canvas, svg, iframe, object, embed, shreddit-player, shreddit-async-loader, shreddit-media-lightbox, zoomable-img";
@@ -10,7 +10,7 @@
   const COLOR_CONTROL = 'input[type="color"], [data-oled-night-preserve-colors], .react-colorful, .color-picker, .color-swatch, .goog-palette-colorswatch, .goog-palette-customcolor, .docs-material-colorpalette-colorswatch, .docs-material-colorpalette-colorswatch-color, [role="slider"][aria-label*="hue" i], [role="slider"][aria-label*="saturation" i], [role="slider"][aria-label*="color" i]';
 
   const ICON_PARTS = "path, circle, rect, ellipse, polygon, polyline, line, text, use, g";
-  const CHART_PARTS = `${ICON_PARTS}, stop`;
+  const CHART_PARTS = `${ICON_PARTS}, stop, tspan`;
   const MARK = "data-oled-night";
   // Every forced (!important) rule of the theme lives in this cascade layer.
   // A layered important declaration outranks every unlayered one, and among
@@ -23,6 +23,7 @@
   // compare head tags by isEqualNode (Next.js re-inserts, so scripts run twice).
   const NON_RENDERED = "head, script, style, link, meta, noscript, template, title, base";
   const SHARED_BG = "data-oled-night-bg";
+  const RULE_PAINT = "data-oled-night-paint";
   const MEASURE = "data-oled-night-measure";
   // Set while we swap overrides in and out, so site CSS transitions on colors
   // never animate between our dark value and the original light one.
@@ -51,7 +52,7 @@
   // over black they turn the whole photo black (Amazon product images).
   const DARKENING_BLENDS = /^(multiply|darken|color-burn|plus-darker)$/;
   const PROPS = ["bg", "img", "shadow", "fg", "ink", "caret", "placeholder", "field", "bt", "br", "bb", "bl", "fill", "stroke", "stop", "blend", "faded-icon", "asset-icon", "icon-invert", "data", "tshadow",
-    "before-bg", "before-img", "before-shadow", "before-fg", "after-bg", "after-img", "after-shadow", "after-fg"];
+    "before-bg", "before-img", "before-shadow", "before-fg", "before-choice", "before-tick", "after-bg", "after-img", "after-shadow", "after-fg", "after-choice", "after-tick", "sprite-ink"];
   const SIDES = [["Top", "bt"], ["Right", "br"], ["Bottom", "bb"], ["Left", "bl"]];
   // Frames that are players, maps, ads or challenges are left exactly as they are.
   const UNTOUCHED_FRAMES = /(youtube(-nocookie)?\.com|vimeo\.com|player\.|twitch\.tv|spotify\.com|soundcloud\.com|maps\.google|google\.[a-z.]+\/maps|doubleclick\.net|googlesyndication\.com)/i;
@@ -75,7 +76,7 @@
   // foreign attributes or styles. Marking them causes both extensions to
   // repeatedly undo each other's mutations and can interrupt autofill.
   const isExternalOverlay = (element) => element.getAttribute("popover") === "manual" &&
-    element.style.position === "fixed" && element.style.zIndex === "2147483647";
+    ownStyle(element).position === "fixed" && ownStyle(element).zIndex === "2147483647";
   const STATE_ATTRIBUTES = ["aria-selected", "aria-checked", "aria-current", "aria-pressed", "aria-expanded", "aria-disabled", "data-state", "data-highlighted", "selected", "disabled", "open", "hidden"];
   const classSnapshots = new WeakMap();
   const sheetSnapshots = new WeakMap();
@@ -173,6 +174,9 @@
   let revision = 0;
   let tuningTimer = null;
   let applied = new WeakMap();
+  let missingPaint = new WeakMap();
+  let rulePaint = new WeakMap();
+  const paintRules = new WeakMap();
   // Only observed repeated containers retain paint snapshots. Ink objects are
   // shared immutable color conversions, and both maps release detached nodes.
   let containerPaint = new WeakMap();
@@ -229,6 +233,8 @@
   let refreshEpoch = 0;
   const surfaceEpoch = new WeakMap();
   let lastPaintFrame = null;
+  let pageUpdatedAt = 0;
+  let refreshWaitSince = null;
   const retainedHeadFrames = new WeakMap();
   let parsedShadowCursor = null;
   let flushScheduled = false;
@@ -236,6 +242,8 @@
   let flushTimer = false;
   let flushMicrotask = false;
   let flushEpoch = 0;
+  let repairFrame = null;
+  let frameRepairs = 0;
   const settleSelf = new Set();
   const settleTrees = new Set();
   let settleTimer = null;
@@ -244,6 +252,10 @@
   let interactionFrame = null;
   let nativeTextInputTurn = false;
   let nativeTextInputEpoch = 0;
+  const typedFields = new WeakSet();
+  const textFieldPaint = new WeakMap();
+  const pendingFieldChecks = new Map();
+  const TEXT_FIELD_STATES = [":placeholder-shown", ":invalid", ":user-invalid", ":autofill", ":dir(rtl)", ":read-only"];
   const interactionSurfaces = new WeakSet();
   const SETTLE_MS = 400;
   const INTERACTION_EVENTS = ["pointerover", "pointerout", "pointerdown", "pointerup", "pointercancel", "focusin", "focusout", "input", "change", "keydown", "keyup"];
@@ -407,7 +419,7 @@
       const branch = list.filter(node => node === root || root.contains(node));
       if (!branch.length || branch.some(node => node.localName.includes("-") || node.shadowRoot ||
           !applied.has(node) || !overridesIntact(node) || inlineStyles.get(node) !== inlineSignature(node) ||
-          node.matches('input,textarea,select,button') || /position|transform|translate|rotate|scale|margin|float|animation|text-indent/i.test(node.style.cssText.replace(/--oln-[^;]+;?/g, '')))) continue;
+          node.matches('input,textarea,select,button') || /position|transform|translate|rotate|scale|margin|float|animation|text-indent/i.test(ownStyle(node).cssText.replace(/--oln-[^;]+;?/g, '')))) continue;
       if (!deferredPaint.has(root) && deferredPaint.size >= MAX_DEFERRED_PAINT) continue;
       if (!observePaint(root, true)) continue;
       deferredPaint.add(root);
@@ -702,17 +714,25 @@
       // see-through particles over the page. Only its pixels can tell, and a
       // WebGL buffer is readable only during a frame, so the answer arrives
       // later and repairs the copies that depend on it.
-      for (let node = media; node && node !== sibling.parentElement; node = node.parentElement)
-        if (parseFloat(ctx.style(node).opacity) < 0.1) { awaitFadeIn(node); return false; }
+      for (let node = media; node && node !== sibling.parentElement; node = node.parentElement) {
+        const style = ctx.style(node), opacity = parseFloat(style.opacity);
+        if (opacity < 1 || (style.transitionDuration !== "0s" && /\b(?:opacity|all)\b/.test(style.transitionProperty)))
+          awaitMediaFade(node);
+        if (opacity < .1) return false;
+      }
       if (media.localName === "canvas" && !canvasOpaque(media)) { unread ||= media; return false; }
       return true;
     });
     return painted || unread;
   }
 
-  function awaitFadeIn(node) {
+  function awaitMediaFade(node) {
     if (fadingLayers.has(node)) return;
-    const running = node.getAnimations?.() || [];
+    const running = (node.getAnimations?.() || []).filter(animation =>
+      (animation.pending || animation.playState === "running") &&
+      (animation.transitionProperty === "opacity" || (!animation.transitionProperty &&
+        Number.isFinite(animation.effect?.getComputedTiming().endTime) &&
+        animation.effect.getKeyframes().some(frame => frame.opacity !== undefined))));
     if (!running.length) return;
     fadingLayers.add(node);
     Promise.allSettled(running.map(animation => animation.finished)).then(() => {
@@ -907,6 +927,10 @@
       if (mode !== "oled" && mode !== "soft") return;
       const ink = original && original.a >= 0.08 && colors.luminance(original) < 0.5 && colors.chroma(original) < 0.15 ? colors.mapForeground(original, 1) : null;
       if (ink) found[`${prefix}bg`] = ink;
+      if (/text/.test(computed.webkitBackgroundClip || computed.backgroundClip || "")) {
+        const boxShadow = colors.mapShadow(computed.boxShadow, mode);
+        if (boxShadow) found[`${prefix}shadow`] = boxShadow;
+      }
       return;
     }
     const alreadyBlack = original && mode !== "soft" && original.r <= 2 && original.g <= 2 && original.b <= 2;
@@ -987,23 +1011,115 @@
   }
 
   function isControlAsset(element, computed, source) {
-    if (isProductMedia(element)) return false;
     const named = /(?:icon|sprite|bell|hamburger|menu|search|cart|bag)(?:[\W_]|$)/i.test(`${element.className} ${source}`);
     const labelledImage = element.localName === "img" &&
       /\b(?:payment|card|crypto|currency|back|icon|menu|notification|search|cart|bag)\b/i.test(element.alt || "");
     return (named || labelledImage) &&
       parseFloat(computed.width) >= 8 && parseFloat(computed.width) <= 48 &&
       parseFloat(computed.height) >= 8 && parseFloat(computed.height) <= 48 &&
-      !!element.closest('a, button, [role="button"], [role="radio"], [aria-haspopup], [data-action]');
+      !isProductMedia(element) && !!element.closest('a, button, [role="button"], [role="radio"], [aria-haspopup], [data-action]');
+  }
+
+  function homeArtwork(element, width, height) {
+    const link = element.parentElement;
+    if (link?.localName !== "a" || link.childElementCount !== 1 ||
+        !(link.href === `${location.origin}/` || link.matches('[rel~="home"], [aria-label~="home" i], .home')) || link.textContent.trim()) return false;
+    width ??= element.width;
+    height ??= element.height;
+    return width > 64 && width <= 420 && height >= 8 && height <= 64 && width >= 2 * height;
+  }
+
+  const MAX_WORDMARK_WIDTH = 1280;
+  const wordmarkToken = /(?:^|[\s_./#-])(?:logo|wordmark)(?:[\s_./?#-]|$)/i;
+
+  function imageSourceName(src) {
+    if (!/^https?:/i.test(src) || !src.includes("%")) return src;
+    try { return decodeURIComponent(src); } catch { return src; }
+  }
+
+  function wrappedBrandImage(img) {
+    const picture = img.parentElement?.localName === "picture" ? img.parentElement : null;
+    const owner = (picture || img).parentElement;
+    if (picture && (picture.matches('[itemprop~="logo"]') || wordmarkToken.test(`${picture.id} ${picture.className}`))) return true;
+    if (owner?.childElementCount !== 1) return false;
+    const label = `${owner.id} ${owner.className} ${owner.getAttribute("aria-label") || ""}`;
+    if (owner.matches('[itemprop~="logo"]') || wordmarkToken.test(label)) return true;
+    return /(?:^|[\s_-])icon(?:[\s_-]|$)/i.test(label) && !img.alt &&
+      img.width >= 12 && img.width <= 32 && img.height >= 12 && img.height <= 32 &&
+      !!owner.closest('a[href], button, [role="button"]');
+  }
+
+  function namedWordmark(img) {
+    const src = imageSourceName(img.currentSrc || img.src);
+    return img.matches('[itemprop~="logo"]') ||
+      wordmarkToken.test(`${img.alt} ${img.className} ${img.id} ${src}`) || wrappedBrandImage(img) ||
+      (img.width >= 64 && img.height >= 8 && img.height <= 64 && img.width >= 2 * img.height &&
+        (/\/logos\//i.test(src.split(/[?#]/, 1)[0]) ||
+         (/(?:^|[\s_-])sponsors?(?:[\s_-]|$)/i.test(img.parentElement?.className || "") && !!img.closest("a[href]"))));
+  }
+
+  function cssArtwork(element, computed, ctx) {
+    const background = computed.backgroundImage;
+    const clipped = element.childElementCount === 1 && background === "none" &&
+      /^(hidden|clip)$/.test(computed.overflowX) && /^(hidden|clip)$/.test(computed.overflowY);
+    if (!clipped && (element.childElementCount || !background.startsWith("url(") || computed.backgroundRepeat !== "no-repeat")) return false;
+    const w = parseFloat(computed.width), h = parseFloat(computed.height);
+    const wordmark = !clipped && homeArtwork(element, w, h);
+    if ((!wordmark && !(w >= 8 && w <= 48 && h >= 8 && h <= 48)) || computed.filter !== "none" ||
+        colorsApi().parseColor(computed.backgroundColor)?.a !== 0 || element.textContent.trim() || isProductMedia(element)) return false;
+    if (clipped) {
+      const sheet = ctx.style(element.firstElementChild);
+      if (sheet.position !== "absolute" || sheet.filter !== "none" || !sheet.content.startsWith("url(") ||
+          !(parseFloat(sheet.width) >= 2 * w || parseFloat(sheet.height) >= 2 * h)) return false;
+    } else if (!wordmark && !/(^|\s)-[\d.]+px/.test(computed.backgroundPosition)) {
+      if (computed.backgroundSize !== "auto" || !/^url\(["']?data:image\/svg\+xml/i.test(background)) return false;
+      const header = background.slice(0, 384).split(/%3e|>/i, 1)[0];
+      if (!(Number(header.match(/\bwidth=['"](\d+)/i)?.[1]) >= w * 2 || Number(header.match(/\bheight=['"](\d+)/i)?.[1]) >= h * 2)) return false;
+    }
+    const backdrop = backdropOf(element.parentElement, ctx);
+    if (backdrop.image || backdrop.dark === false || colorsApi().luminance(backdrop.color) <= .5) return false;
+    return wordmark ? "logo" : "sprite";
   }
 
   function isLabelledRowIcon(element, computed, source) {
-    if (isProductMedia(element) || !/icon(?:[\W_]|$)/i.test(`${element.className} ${source}`)) return false;
+    if (!/icon(?:[\W_]|$)/i.test(`${element.className} ${source}`)) return false;
     const w = parseFloat(computed.width), h = parseFloat(computed.height);
-    if (!(w >= 12 && w <= 32 && h >= 12 && h <= 32)) return false;
+    if (!(w >= 12 && w <= 32 && h >= 12 && h <= 32) || isProductMedia(element)) return false;
     for (let node = element.parentElement, depth = 0; node && depth < 3; node = node.parentElement, depth++) {
       const text = node.textContent.trim();
       if (text) return text.length <= 40 && node.getElementsByTagName("img").length <= 2;
+    }
+    return false;
+  }
+
+  function decorativeGlyph(img) {
+    return svgImage(img) && !img.alt && /(?:^|[\s_-])icon(?:[\s_-]|$)/i.test(img.className);
+  }
+
+  function remoteRowGlyph(img, rect) {
+    if (rect.width < 12 || rect.height < 12 || rect.width > 32 || rect.height > 32 ||
+        !decorativeGlyph(img) || img.crossOrigin !== null || isProductMedia(img)) return false;
+    const src = img.currentSrc || img.src;
+    if (!/^https?:/i.test(src) || src.startsWith(location.origin + "/")) return false;
+    const owner = img.parentElement?.childElementCount === 1 ? img.parentElement : img;
+    const label = owner.nextElementSibling;
+    if (label && !label.childElementCount && !label.closest('[aria-hidden="true"]')) {
+      const length = label.textContent.trim().length;
+      if (length > 0 && length <= 40) return true;
+    }
+    return [owner.previousElementSibling, label].some(item =>
+      decorativeGlyph(item) || (item?.childElementCount === 1 && decorativeGlyph(item.firstElementChild)));
+  }
+
+  function isLabelledControlGlyph(element, computed) {
+    if (element.localName !== "img" || isProductMedia(element) || !/\p{L}/u.test(element.alt || "")) return false;
+    const w = parseFloat(computed.width), h = parseFloat(computed.height);
+    if (!(w >= 12 && w <= 48 && h >= 12 && h <= 48 && Math.max(w, h) <= 1.5 * Math.min(w, h))) return false;
+    const control = element.closest('a, button, [role="button"]');
+    if (!control) return false;
+    for (let node = element.parentElement, depth = 0; node && depth < 3; node = node.parentElement, depth++) {
+      const text = node.textContent.trim();
+      if (text) return control.contains(node) && text.length <= 40 && node.getElementsByTagName("img").length <= 2;
     }
     return false;
   }
@@ -1062,6 +1178,55 @@
     return parseFloat(style.opacity) <= .05 || (parseFloat(style.width) <= 1 && parseFloat(style.height) <= 1) ? input : null;
   }
 
+  function mapInsetChoice(element, style, pseudo, found) {
+    if (style.outlineStyle !== "solid" || style.borderTopStyle !== "solid" || style.backgroundImage !== "none" ||
+        (style.content !== '""' && style.content !== "''")) return;
+    const size = parseFloat(style.width), inset = parseFloat(style.borderTopWidth);
+    if (!(size >= 10 && size <= 32 && Math.abs(size - parseFloat(style.height)) <= 1 &&
+        inset >= 2 && inset < size / 2 && SIDES.every(([side]) => style[`border${side}Width`] === style.borderTopWidth))) return;
+    const control = hiddenChoiceBeside(element) || element.closest("label")?.control || element;
+    if (!control.matches('input[type="checkbox"], input[type="radio"], [role="checkbox"], [role="radio"]') ||
+        control.matches(':disabled, [aria-disabled="true"]')) return;
+    const colors = colorsApi(), gap = colors.parseColor(style.borderTopColor), edge = colors.parseColor(style.outlineColor);
+    if (!gap || gap.a < .8 || colors.luminance(gap) < .7 || colors.chroma(gap) > .15 ||
+        !edge || edge.a < .5 || colors.chroma(edge) > .15) return;
+    const selected = control.matches(':checked, [aria-checked="true"]');
+    found[`${pseudo}-choice`] = selected ? "rgb(232 232 236)" : "rgb(160 160 168)";
+    const dot = colors.parseColor(style.backgroundColor);
+    if (selected && dot?.a >= .5) found[`${pseudo}-bg`] = colors.mapForeground(dot, 1);
+  }
+
+  function checkedBox(element) {
+    return element.matches('input[type="checkbox"]:checked, [role="checkbox"][aria-checked="true"]') ||
+      hiddenChoiceBeside(element)?.matches('input[type="checkbox"]:checked');
+  }
+
+  function checkImage(element, image) {
+    if (image.length > 4096 || !image.startsWith('url("data:image/svg+xml') || !checkedBox(element)) return null;
+    const data = image.match(/^url\("data:image\/svg\+xml(?:;charset=utf-8)?(;base64)?,([^"]+)"\)$/i);
+    if (!data) return null;
+    try {
+      const svg = data[1] ? atob(data[2]) : decodeURIComponent(data[2]);
+      if (!/<(?:path|polyline)\b/i.test(svg) || /<(?:rect|circle|style|image|use|mask|defs)\b/i.test(svg)) return null;
+      const ink = svg.replace(/\b(fill|stroke)=(['"])(?:black|#000(?:000)?)\2/gi, "$1=$2#f5f5f5$2");
+      return ink === svg ? null : `url("data:image/svg+xml,${encodeURIComponent(ink)}")`;
+    } catch { return null; }
+  }
+
+  function mapCheckStroke(element, style, pseudo, found) {
+    if (style.transform === "none" && style.rotate === "none") return;
+    const w = parseFloat(style.width), h = parseFloat(style.height);
+    if (!(w >= 2 && h >= 2 && w <= 20 && h <= 20) || !checkedBox(element)) return;
+    const edges = SIDES.filter(([side]) => style[`border${side}Style`] === "solid" && parseFloat(style[`border${side}Width`]) > 0);
+    if (edges.length !== 2 || edges[0][0] === "Top" && edges[1][0] === "Bottom" ||
+        edges[0][0] === "Right" && edges[1][0] === "Left") return;
+    const colors = colorsApi();
+    if (edges.every(([side]) => {
+      const paint = colors.parseColor(style[`border${side}Color`]);
+      return paint?.a >= .5 && colors.chroma(paint) <= .15 && colors.luminance(paint) < .2;
+    })) found[`${pseudo}-tick`] = "#f5f5f5";
+  }
+
   function isStateMarker(element, computed) {
     const fill = colorsApi().parseColor(computed.backgroundColor);
     if (fill && fill.a >= 0.5 && colorsApi().luminance(fill) < 0.8) return false;
@@ -1110,7 +1275,7 @@
     return h >= 12 && h <= 40 && w >= h * 1.4 && w <= 96 && (parseFloat(track.borderTopLeftRadius) >= h / 3 || namedSwitchPart(control));
   }
 
-  function selectedRingMarker(element, computed) {
+  function choiceRing(element, computed) {
     if (computed.boxShadow === "none" || element.childElementCount || element.textContent.trim() || computed.backgroundImage !== "none") return null;
     const w = parseFloat(computed.width), h = parseFloat(computed.height);
     if (!(w >= 10 && w <= 24 && Math.abs(w - h) <= 1 && parseFloat(computed.borderTopLeftRadius) >= w / 2 - 1)) return null;
@@ -1119,13 +1284,15 @@
     const layers = computed.boxShadow.split(/,(?![^(]*\))/).map(layer => {
       const token = /\binset\b/.test(layer) && (layer.match(/rgba?\([^)]*\)/) || [])[0];
       const color = token && colors.parseColor(token);
-      if (!color || color.a < .5 || colors.chroma(color) > .15 || colors.luminance(color) > .2) return layer;
+      if (!color || color.a < .3 || colors.chroma(color) > .15 || colors.luminance(color) > .2) return layer;
       const lengths = (layer.replace(token, "").match(/-?[\d.]+(?=px)/g) || []).map(Number);
       if (lengths.length !== 4) return layer;
       const [x, y, blur, spread] = lengths;
-      if (x || y || blur > 1 || spread < 3 || spread >= Math.min(w, h) / 2) return layer;
+      if (x || y || blur > 1 || spread >= Math.min(w, h) / 2) return layer;
+      const edge = spread >= 1 && spread <= 2 && !blur && element.matches('[aria-hidden="true"], [role="radio"], input[type="radio"]');
+      if (!edge && (spread < 3 || color.a < .5)) return layer;
       changed = true;
-      return layer.replace(token, "rgb(190 190 190)");
+      return layer.replace(token, edge ? "rgb(160 160 168)" : "rgb(190 190 190)");
     });
     return changed ? layers.join(",") : null;
   }
@@ -1134,12 +1301,15 @@
     return !!parent && Array.prototype.some.call(parent.children, child => child.matches('input[role="switch"]'));
   }
 
-  function isLightOffSwitchTrack(element, computed, ctx) {
-    if (element.childElementCount || element.textContent.trim() || computed.backgroundImage !== "none") return false;
+  function isOffSwitchTrack(element, computed, ctx) {
+    if (element.childElementCount > 1 || computed.backgroundImage !== "none") return false;
+    const h = parseFloat(computed.height), w = parseFloat(computed.width);
+    if (!(h >= 12 && h <= 40 && w >= 1.4 * h && w <= 96) || element.textContent.trim()) return false;
     if (element.getAttribute("role") !== "switch" && !checkboxSwitchTrack(element, ctx) &&
         !hasSwitchInput(element.previousElementSibling)) return false;
     const colors = colorsApi(), fill = colors.parseColor(computed.backgroundColor);
-    return !!fill && fill.a >= .5 && colors.chroma(fill) <= .15 && colors.luminance(fill) > .5;
+    return !!fill && fill.a >= .5 && colors.chroma(fill) <= .15 &&
+      (colors.luminance(fill) > .5 || element.matches('[role="switch"][aria-checked="false"]'));
   }
 
   function switchThumb(element, computed, ctx, pseudo = false) {
@@ -1150,7 +1320,9 @@
     const w = parseFloat(computed.width), h = parseFloat(computed.height);
     if (!(w >= 8 && w <= 32 && h >= 8 && h <= 32 && w / h >= .5 && w / h <= 2 &&
         (parseFloat(computed.borderTopLeftRadius) >= Math.min(w, h) / 4 || (pseudo && namedSwitchPart(element))))) return null;
-    const control = pseudo ? element : element.parentElement;
+    let control = pseudo ? element : element.parentElement;
+    if (!pseudo && control?.childElementCount === 1 && control.parentElement?.getAttribute("role") === "switch")
+      control = control.parentElement;
     const role = control?.getAttribute("role");
     if (role !== "switch" &&
         !(control?.localName === "button" && (!pseudo || !role) && control.hasAttribute("aria-checked")) &&
@@ -1164,7 +1336,7 @@
         colors.luminance(track) > .5 && control.closest(LIGHT_UI)) trackMode = "oled";
     // Native bright checked tracks already need a dark knob. Recolored
     // tracks are dark, so keep their knob light in either logical state.
-    return trackMode === "crush" && track && colors.luminance(track) > .18 ? "#000000" : "rgb(190 190 190)";
+    return trackMode === "crush" && track && colors.luminance(track) > .18 ? "#000000" : "rgb(238 238 242)";
   }
 
   // Instagram-style radios put the visible dot beside a transparent native
@@ -1247,6 +1419,22 @@
     return Math.min(parseFloat(computed.width), parseFloat(computed.height)) <= 12;
   }
 
+  function embeddedGraphicFace(element, computed) {
+    if (isTopFrame || !frameDocumentClear || innerHeight > 96 || !element.childElementCount ||
+        computed.backgroundImage !== "none" || parseFloat(computed.height) < innerHeight * .7 ||
+        (!element.closest('button, [role="button"]') && !element.getRootNode().host?.matches('[role="button"]'))) return false;
+    const colors = colorsApi(), bg = colors.parseColor(computed.backgroundColor);
+    if (!bg || bg.a < .95 || (colors.chroma(bg) < .1 && colors.luminance(bg) > .2)) return false;
+    if (element.innerText?.trim()) return false;
+    const graphics = element.querySelectorAll("svg, img");
+    for (let i = 0; i < Math.min(graphics.length, 8); i++) {
+      if (graphics.length === 1 && graphics[i].parentElement?.localName === "picture") return true;
+      const rect = graphics[i].getBoundingClientRect();
+      if (rect.width >= parseFloat(computed.width) * .4 && rect.height >= innerHeight * .25) return true;
+    }
+    return false;
+  }
+
   function decide(element, ctx) {
     const colors = colorsApi();
     const computed = ctx.style(element);
@@ -1256,6 +1444,10 @@
     originalSurface.set(element, surfaceInfo(computed));
     surfaceEpoch.set(element, refreshEpoch);
     if (ctx.mode === "none" || preservesRobinhoodControl(element, ctx)) return found;
+    if (embeddedGraphicFace(element, computed)) {
+      originalSurface.set(element, {image:true});
+      return {fg:computed.color};
+    }
     // Some stores paint a pale, darken-blended matte *above* a product photo.
     // Turning that matte black hides a fully loaded image (Amazon Grocery).
     // Keep the store's original matte and blend; the image remains untouched.
@@ -1284,8 +1476,9 @@
     const uiScope = nativeBackdrop && element.closest(ctx.recolorLightRegions ? LIGHT_UI : DROPDOWN);
     // A text field has no child text, yet its typed value is text. Without it
     // a white search box (Bing) turns dark while its input keeps black ink.
+    const stateRing = (localMode !== "crush" || ctx.recolorLightRegions) && choiceRing(element, computed);
     const lightIsland = nativeBackdrop && !nativeBackdrop.image && colors.luminance(nativeBackdrop.color) > 0.5 &&
-      ((colors.chroma(nativeBackdrop.color) < 0.1 && (element.childElementCount || element.textContent.trim() || element.shadowRoot?.childElementCount ||
+      ((colors.chroma(nativeBackdrop.color) < 0.1 && (stateRing || element.childElementCount || element.textContent.trim() || element.shadowRoot?.childElementCount ||
         element.matches(TEXT_FIELD))) ||
         (uiScope && !statusMark(element, computed, nativeBackdrop.color) && paintsSurfaceWithin(element, uiScope, ctx)));
     const mode = lightIsland ? "oled" : localMode;
@@ -1319,6 +1512,10 @@
     }
     if (mode === "crush" && !found.bg && computed.backgroundImage === "none" && !paintsInk(computed, element)) {
       const bg = originalSurface.get(element)?.color;
+      if (ctx.recolorLightRegions && bg?.a >= .95 && computed.boxShadow === "none" && !element.matches(CONTROL) &&
+          colors.luminance(bg) < .06 && ["r", "g", "b", "a"].every(key => bg[key] === ctx.pageColor[key]) &&
+          parseFloat(computed.width) >= 160 && parseFloat(computed.borderTopLeftRadius) === 0 &&
+          backdropOf(parentAcrossShadow(element), ctx).mapped === "#000000") found.bg = "#000000";
       if (bg?.a >= .95 && colors.chroma(bg) < .1 && colors.luminance(bg) >= .02 && colors.luminance(bg) < .06) {
         const key = `${bg.r},${bg.g},${bg.b}`;
         const page = ctx.pageColor;
@@ -1341,12 +1538,16 @@
     }
     const thumb = switchThumb(element, computed, ctx);
     if (thumb) found.bg = thumb;
-    if ((mode === "oled" || mode === "soft") && found.bg && isLightOffSwitchTrack(element, computed, ctx))
-      found.bg = parseFloat(computed.opacity) < .6 ? computed.backgroundColor : "rgb(88 88 96)";
+    if ((mode === "oled" || mode === "soft" || ctx.recolorLightRegions) &&
+        (found.bg || element.getAttribute("role") === "switch") && isOffSwitchTrack(element, computed, ctx))
+      found.bg = parseFloat(computed.opacity) < .6 && !element.childElementCount ? computed.backgroundColor : "rgb(100 100 108)";
+    if (computed.backgroundImage !== "none" && (mode === "oled" || mode === "soft")) {
+      const image = checkImage(element, computed.backgroundImage);
+      if (image) found.img = image;
+    }
     const radioMarker = siblingRadioMarker(element, computed, ctx);
     if (radioMarker) found.bg = radioMarker;
-    const stateRing = (mode === "oled" || mode === "soft") && selectedRingMarker(element, computed);
-    if (stateRing) found.shadow = stateRing;
+    if (stateRing && (mode === "oled" || mode === "soft")) found.shadow = stateRing;
     if ((mode === "oled" || mode === "soft") && found.bg && checkedStateMarker(element, computed)) found.bg = computed.backgroundColor;
     // Its light inner dot is the same state ink, not a surface to darken.
     if ((mode === "oled" || mode === "soft") && found.bg && !element.childElementCount && computed.backgroundImage === "none" &&
@@ -1455,8 +1656,14 @@
         if (nav && element.getBoundingClientRect().width >= nav.getBoundingClientRect().width * 0.7) found.bg = "#000000";
       }
     }
-    if ((mode === "oled" || mode === "soft") && !element.childElementCount && !element.textContent.trim() &&
-        computed.backgroundImage.startsWith("url(") && isControlAsset(element, computed, computed.backgroundImage)) found["asset-icon"] = "1";
+    if (mode === "oled" || mode === "soft") {
+      const artwork = cssArtwork(element, computed, ctx);
+      if (artwork) {
+        found["sprite-ink"] = `url("#oled-night-${artwork}-ink")`;
+        ctx.inkScopes[artwork].add(element.getRootNode());
+      } else if (!element.childElementCount && computed.backgroundImage.startsWith("url(") &&
+          !element.textContent.trim() && isControlAsset(element, computed, computed.backgroundImage)) found["asset-icon"] = "1";
+    }
     if ((mode === "oled" || mode === "soft") && isDataFill(element, computed, ctx)) {
       found.bg = colors.mapDataPaint(colors.parseColor(computed.backgroundColor));
       found.data = "1";
@@ -1541,9 +1748,22 @@
       // Raised buttons can paint their entire face in a generated layer
       // (PostHog's LemonButton__chrome). Their element itself is transparent,
       // so the ordinary light-island check cannot see the bright surface.
-      if (ctx.recolorLightRegions && element.closest('button, [role="button"], [role="switch"]') && ctx.generated(element)) {
+      const control = ctx.recolorLightRegions && element.closest('button, [role="button"], [role="switch"]');
+      const panel = ctx.recolorLightRegions && !control &&
+        parseFloat(computed.width) >= innerWidth * .2 && parseFloat(computed.height) >= innerHeight * .35;
+      if ((control || panel) && ctx.generated(element)) {
         for (const pseudo of ["before", "after"]) {
           const style = getComputedStyle(element, `::${pseudo}`);
+          if (panel) {
+            if (!/^["']\s*["']$/.test(style.content) || !/^(absolute|fixed)$/.test(style.position) ||
+                style.backgroundImage !== "none" || style.mixBlendMode !== "normal" || style.clipPath !== "none" ||
+                parseFloat(style.opacity) < .95 || paintsInk(style) ||
+                !(parseFloat(style.width) >= innerWidth * .2 && parseFloat(style.height) >= innerHeight * .5)) continue;
+            const paint = colors.parseColor(style.backgroundColor);
+            if (paint?.a >= .95 && colors.chroma(paint) < .1 && colors.luminance(paint) > .5)
+              mapSurface(style, `${pseudo}-`, "oled", found);
+            continue;
+          }
           const paint = colors.parseColor(style.backgroundColor);
           // Cover a button face, not a small generated switch knob or badge.
           if ((style.content === '""' || style.content === "''") && style.position === "absolute" &&
@@ -1598,6 +1818,18 @@
       if (pseudoStyle.content && pseudoStyle.content !== "none" && pseudoStyle.content !== "normal") {
         generatedInk = true;
         mapSurface(pseudoStyle, `${pseudo}-`, mode, found);
+        mapInsetChoice(element, pseudoStyle, pseudo, found);
+        mapCheckStroke(element, pseudoStyle, pseudo, found);
+        const image = checkImage(element, pseudoStyle.backgroundImage);
+        if (image) found[`${pseudo}-img`] = image;
+        if (face && pseudoStyle.position === "absolute" && pseudoStyle.backgroundImage === "none" &&
+            (pseudoStyle.content === '""' || pseudoStyle.content === "''") &&
+            parseFloat(pseudoStyle.width) >= parseFloat(computed.width) * .9 &&
+            parseFloat(pseudoStyle.height) >= parseFloat(computed.height) * .9) {
+          const layer = colors.parseColor(pseudoStyle.backgroundColor);
+          if (layer?.a >= .5 && colors.luminance(layer) < .08 && colors.chroma(layer) <= .3)
+            found[`${pseudo}-bg`] = face;
+        }
         if (mode === "oled" && pseudoStyle.position === "absolute" && !paintsInk(pseudoStyle) &&
             !pseudoStyle.content.replace(/^["']|["']$/g, "").trim() &&
             parseFloat(pseudoStyle.width) >= parseFloat(computed.width) * .7) {
@@ -1680,8 +1912,12 @@
       if (ink && ink.a >= 0.08) found.ink = colors.mapForeground(ink, textTiers.get(element) ?? 1);
       const caret = colors.parseColor(computed.caretColor);
       if (caret && caret.a >= 0.08 && colors.luminance(caret) < 0.3 && colors.chroma(caret) < 0.15) found.caret = found.fg;
-      const placeholder = colors.parseColor(getComputedStyle(element, "::placeholder").color);
-      if (placeholder && placeholder.a >= 0.08) found.placeholder = colors.mapForeground(placeholder, 0.8);
+      if (element.matches("input, textarea")) {
+        const hint = getComputedStyle(element, "::placeholder");
+        const placeholder = colors.parseColor(hint.color), fill = colors.parseColor(hint.webkitTextFillColor);
+        if (placeholder?.a < .08 || fill?.a < .08) found.placeholder = "transparent";
+        else if (placeholder) found.placeholder = colors.mapForeground(placeholder, .8);
+      }
     }
     // An inline !important color outranks every stylesheet rule, ours too
     // (order emails force black button labels this way). Paint the text fill
@@ -1712,7 +1948,7 @@
     for (; node instanceof HTMLElement; node = node.parentElement) {
       if (memo.has(node)) { result = memo.get(node); break; }
       chain.push(node);
-      if (node.style.getPropertyPriority("color") === "important" && !node.style.getPropertyValue("-webkit-text-fill-color")) { result = true; break; }
+      if (ownStyle(node).getPropertyPriority("color") === "important" && !ownStyle(node).getPropertyValue("-webkit-text-fill-color")) { result = true; break; }
       if (node === document.body) break;
     }
     for (const visited of chain) memo.set(visited, result);
@@ -1808,10 +2044,10 @@
     const visit = (node, inherited, draw = true) => {
       if (!/^(svg|symbol|g|defs|path|rect|circle|ellipse|line|polyline|polygon|title|desc)$/.test(node.localName) || node.hasAttribute("class") ||
           ["filter", "mask", "clip-path"].some(key => node.hasAttribute(key)) ||
-          Array.from(node.style || []).some(key => !/^(display|visibility|color|fill|stroke|opacity|fill-opacity|stroke-opacity|fill-rule|clip-rule|stroke-width|stroke-linecap|stroke-linejoin|stroke-miterlimit|stroke-dasharray|stroke-dashoffset)$/.test(key))) { unknown = true; return; }
+          Array.from(ownStyle(node) || []).some(key => !/^(display|visibility|color|fill|stroke|opacity|fill-opacity|stroke-opacity|fill-rule|clip-rule|stroke-width|stroke-linecap|stroke-linejoin|stroke-miterlimit|stroke-dasharray|stroke-dashoffset)$/.test(key))) { unknown = true; return; }
       const state = { ...inherited };
       for (const key of ["color", "fill", "stroke"]) {
-        const value = (node.style?.getPropertyValue(key) || node.getAttribute(key) || "").trim();
+        const value = (ownStyle(node)?.getPropertyValue(key) || node.getAttribute(key) || "").trim();
         if (value && value !== "inherit") { state[key] = value; if (key !== "color") state[key + "Fixed"] = !/^currentcolor$/i.test(value); }
       }
       if (draw && /^(path|rect|circle|ellipse|line|polyline|polygon)$/.test(node.localName)) for (const key of ["fill", "stroke"]) {
@@ -1947,7 +2183,8 @@
     // named logos; unlabelled illustrations and larger artwork stay charts.
     let compactLogo = false, wallLogo = false;
     if (rect.width > 64 && rect.width <= 420 && rect.height <= 64) {
-      for (let owner = svg, depth = 0; owner && depth < 3; owner = owner.parentElement, depth++) {
+      compactLogo = homeArtwork(svg, rect.width, rect.height);
+      for (let owner = svg, depth = 0; !compactLogo && owner && depth < 3; owner = owner.parentElement, depth++) {
         // A home link holding nothing but the drawing is the site's wordmark.
         if (owner.matches('[itemprop~="logo"], [aria-label*="logo" i], [data-oled-night-logo]') ||
             /(?:^|[\s_-])logo(?:$|[\s_-])/i.test(`${owner.id} ${owner.getAttribute("class") || ""}`) ||
@@ -2003,6 +2240,7 @@
         let neutral = true, currentColorOnly = true;
         const paints = [], currentParts = [];
         for (const part of svg.querySelectorAll(ICON_PARTS)) {
+          if (part.localName === "g" || part.closest("defs, mask, clipPath, symbol")) continue;
           const s = ctx.style(part);
           for (const name of ['fill', 'stroke']) {
             const paint = s[name];
@@ -2014,7 +2252,7 @@
             if (color && color.a >= .5) paints.push(color);
             let authored = '';
             for (let node = part, depth = 0; node && depth < 16; node = node.parentElement, depth++) {
-              authored = node.style?.[name] || node.getAttribute(name) || '';
+              authored = ownStyle(node)?.[name] || node.getAttribute(name) || '';
               if (authored || node === svg) break;
             }
             if (authored.toLowerCase() !== 'currentcolor' || paint !== s.color) currentColorOnly = false;
@@ -2104,6 +2342,9 @@
           if (computed.stroke === computed.color) { found.fg = stroke; found.stroke = "currentColor"; }
           else found.stroke = stroke;
         }
+      } else if (!dataChart && (part.localName === "text" || part.localName === "tspan") && !staysLight(svgBackdrop)) {
+        const fill = colors.mapIconPaint(colors.parseColor(computed.fill));
+        if (fill) found.fill = fill;
       } else if (keepArt && part === svg) {
         found.fg = computed.color;
       } else if (part.localName === "stop") {
@@ -2112,7 +2353,7 @@
       } else {
         const plotBackground = svgBackdropRect(part, svg, rect);
         const dataMark = dataChart && part !== svg && !plotBackground && /^(rect|path|line|polyline|circle|text)$/.test(part.localName);
-        const fill = dataMark ? colors.mapDataPaint(colors.parseColor(computed.fill)) :
+        const fill = dataMark ? colors.mapDataPaint(colors.parseColor(computed.fill), svgBackdrop.color) :
           keepArt && !plotBackground ? null : paleToDark(colors.parseColor(computed.fill));
         if (fill) found.fill = fill;
         if (dataMark) {
@@ -2144,42 +2385,55 @@
   // Rendering-only filters can lift neutral ink without reading remote pixels.
   // Thin transparent lettering qualifies; solid neutral plates veto the lift.
   // All output stays inside SourceGraphic's alpha, so there is no outside glow.
-  function ensureLogoFilter(img) {
-    const scope = img.getRootNode();
-    if (scope.querySelector('[data-oled-night-logo-filter]')) return;
+  function ensureInkFilter(scope, kind) {
+    if (scope.querySelector(`[data-oled-night-logo-filter="${kind}"]`)) return;
     const ns = 'http://www.w3.org/2000/svg';
     const node = (name, attrs) => {
       const element = document.createElementNS(ns, name);
       for (const [key, value] of Object.entries(attrs)) element.setAttribute(key, value);
       return element;
     };
-    const svg = node('svg', {'data-oled-night-logo-filter':'', 'aria-hidden':'true', width:'1', height:'1'});
+    const svg = node('svg', {'data-oled-night-logo-filter':kind, 'aria-hidden':'true', width:'1', height:'1'});
     svg.style.cssText = 'position:absolute;top:0;left:0;pointer-events:none;overflow:hidden';
-    const filter = node('filter', {id:'oled-night-logo-ink', x:'0', y:'0', width:'1', height:'1', primitiveUnits:'objectBoundingBox', 'color-interpolation-filters':'sRGB'});
+    const filter = node('filter', {id:`oled-night-${kind}-ink`, x:'0', y:'0', width:'1', height:'1', primitiveUnits:'objectBoundingBox', 'color-interpolation-filters':'sRGB'});
     const add = (name, attrs) => filter.append(node(name, attrs));
-    add('feColorMatrix', {in:'SourceGraphic', type:'saturate', values:'0', result:'gray'});
-    add('feBlend', {in:'SourceGraphic', in2:'gray', mode:'difference', result:'chroma'});
+    const source = kind === "logo" ? "SourceGraphic" : "opaque";
+    if (source === "opaque") add('feColorMatrix', {in:'SourceGraphic', type:'matrix', values:'1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 1', result:'opaque'});
+    add('feColorMatrix', {in:source, type:'saturate', values:'0', result:'gray'});
+    add('feBlend', {in:source, in2:'gray', mode:'difference', result:'chroma'});
+    if (kind === "sprite") {
+      add('feColorMatrix', {in:'chroma', type:'matrix', values:'0 0 0 0 .96 0 0 0 0 .96 0 0 0 0 .96 -5 -5 -5 0 1.12', result:'neutral'});
+      add('feColorMatrix', {in:'gray', type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -3 0 0 0 2', result:'dark'});
+      add('feComposite', {in:'neutral', in2:'dark', operator:'in', result:'lift'});
+      add('feComposite', {in:'lift', in2:'SourceGraphic', operator:'atop'});
+      svg.append(filter);
+      (scope === document ? document.body || document.documentElement : scope).append(svg);
+      return;
+    }
     add('feColorMatrix', {in:'chroma', type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -8 -8 -8 0 1', result:'neutral'});
-    add('feComposite', {in:'neutral', in2:'SourceAlpha', operator:'in', result:'neutralPaint'});
+    add('feComposite', {in:'neutral', in2:source, operator:'in', result:'neutralPaint'});
     // A filled icon/photographic plate has a broad neutral interior. Thin ink
     // has none. Expand any surviving interior to veto the entire image lift.
-    add('feMorphology', {in:'neutralPaint', operator:'erode', radius:'.04 .24', result:'plateCore'});
-    add('feMorphology', {in:'plateCore', operator:'dilate', radius:'1', result:'plate'});
-    add('feColorMatrix', {in:'plate', type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1 1', result:'noPlate'});
+    if (kind === "logo") {
+      add('feMorphology', {in:'neutralPaint', operator:'erode', radius:'.04 .24', result:'plateCore'});
+      add('feMorphology', {in:'plateCore', operator:'dilate', radius:'1', result:'plate'});
+      add('feColorMatrix', {in:'plate', type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1 1', result:'noPlate'});
+    }
     // An opaque illustration carries its own background, including when its
     // colors leave no broad neutral plate. Only lift ink on transparent art.
     add('feColorMatrix', {in:'SourceAlpha', type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1 1', result:'gaps'});
     add('feMorphology', {in:'gaps', operator:'dilate', radius:'1', result:'hasGaps'});
-    add('feComposite', {in:'noPlate', in2:'hasGaps', operator:'in', result:'sparse'});
-    add('feColorMatrix', {in:'SourceGraphic', type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1.2756 -4.2912 -.4332 0 2', result:'dark'});
+    add('feComposite', {in:kind === "glyph" ? source : "noPlate", in2:'hasGaps', operator:'in', result:'sparse'});
+    add('feColorMatrix', {in:source, type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1.2756 -4.2912 -.4332 0 2', result:'dark'});
     add('feComposite', {in:'dark', in2:'neutralPaint', operator:'in', result:'ink'});
     add('feComposite', {in:'ink', in2:'sparse', operator:'in', result:'eligible'});
-    add('feColorMatrix', {in:'eligible', type:'matrix', values:'0 0 0 0 .72157 0 0 0 0 .72157 0 0 0 0 .72157 0 0 0 1 0', result:'lift'});
+    const ink = kind === "glyph" ? .96 : .72157;
+    add('feColorMatrix', {in:'eligible', type:'matrix', values:`0 0 0 0 ${ink} 0 0 0 0 ${ink} 0 0 0 0 ${ink} 0 0 0 1 0`, result:'lift'});
     // Very dark blue/burgundy ink also needs light. Limit this curve by source
     // luminance, so bright brand accents retain their original painted pixels.
-    add('feColorMatrix', {in:'SourceGraphic', type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1.7008 -5.7216 -.5776 0 2.5', result:'darkColor'});
+    add('feColorMatrix', {in:source, type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1.7008 -5.7216 -.5776 0 2.5', result:'darkColor'});
     add('feComposite', {in:'darkColor', in2:'sparse', operator:'in', result:'colorMask'});
-    const brighter = node('feComponentTransfer', {in:'SourceGraphic', result:'brighter'});
+    const brighter = node('feComponentTransfer', {in:source, result:'brighter'});
     for (const channel of ['R','G','B']) brighter.append(node('feFunc'+channel, {type:'gamma', amplitude:'1', exponent:'.5', offset:'0'}));
     filter.append(brighter);
     add('feComposite', {in:'brighter', in2:'colorMask', operator:'in', result:'colorLift'});
@@ -2212,91 +2466,106 @@
     return false;
   }
 
+  const inlineLogoSamples = new Map();
+
+  function logoSample(img, source) {
+    if (logoBudgetHref !== location.href) {
+      logoBudgetHref = location.href;
+      logoBudget = 80;
+      inlineLogoSamples.clear();
+    }
+    const reusable = source.length <= 16384 && /^data:image\/(png|jpeg|webp);base64,/i.test(source);
+    if (reusable && inlineLogoSamples.has(source)) return inlineLogoSamples.get(source);
+    if (logoBudget <= 0 || !img.naturalWidth || !img.naturalHeight) return;
+    logoBudget--;
+    // Keep the aspect ratio and enough resolution that thin lettering survives.
+    const scale = Math.min(1, 96 / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.max(1, Math.round(img.naturalWidth * scale)), h = Math.max(1, Math.round(img.naturalHeight * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = w; canvas.height = h;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    context.drawImage(img, 0, 0, w, h);
+    const data = context.getImageData(0, 0, w, h).data;
+    let clear = 0, solid = 0, light = 0, colorful = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const alpha = data[i + 3];
+      if (alpha < 16) { clear++; continue; }
+      if (alpha < 128) continue;
+      solid++;
+      const max = Math.max(data[i], data[i + 1], data[i + 2]), min = Math.min(data[i], data[i + 1], data[i + 2]);
+      if (max > 110) light++;
+      if (max - min > 60) colorful++;
+    }
+    const total = w * h;
+    const sample = { clear, solid, light, colorful, total };
+    if (reusable) inlineLogoSamples.set(source, sample);
+    return sample;
+  }
+
   // Sample at most 96 pixels per side when permitted. Cross-origin logos use
   // the same paint-only mask, without another request or a canvas read bypass.
   function checkLogo(img, ctx) {
     logoSeen.set(img, img.complete ? img.currentSrc || img.src : "");
     // Studio wordmarks may be named only by their site's semantic data label.
     const labelledLogo = img.matches('[data-tt$="logo" i], [data-tt$="wordmark" i]');
-    const namedLogo = labelledLogo || img.matches('[itemprop~="logo"]') ||
-      /(?:^|[\s_./#-])(?:logo|wordmark)(?:[\s_./?#-]|$)/i.test(`${img.alt} ${img.className} ${img.id} ${img.currentSrc || img.src}`);
+    const namedLogo = labelledLogo || namedWordmark(img) || homeArtwork(img);
     // A wall logo needs readable pixels as proof; it never takes the
     // cross-origin fallback that named logos use.
-    const wallLogo = !namedLogo && !isProductMedia(img) && inLogoWall(img);
+    const productMedia = isProductMedia(img);
+    const wallLogo = !namedLogo && !productMedia && inLogoWall(img);
     // Pixel shape is supporting evidence, never permission to alter a photo.
     // Dark transparent product cutouts can look exactly like sparse black ink.
-    const rowIcon = !namedLogo && !wallLogo && !isProductMedia(img) && isLabelledRowIcon(img, ctx.style(img), img.currentSrc || img.src);
-    if (isProductMedia(img) || (!namedLogo && !wallLogo && !rowIcon && !isControlAsset(img, ctx.style(img), img.currentSrc || img.src))) {
+    const controlGlyph = !namedLogo && !wallLogo && !productMedia && isLabelledControlGlyph(img, ctx.style(img));
+    const rowIcon = controlGlyph || (!namedLogo && !wallLogo && !productMedia && isLabelledRowIcon(img, ctx.style(img), img.currentSrc || img.src));
+    if (productMedia || (!namedLogo && !wallLogo && !rowIcon && !isControlAsset(img, ctx.style(img), img.currentSrc || img.src))) {
+      logoChecked.delete(img);
       img.removeAttribute(LOGO); img.removeAttribute(LOGO_INK); return;
     }
     const logoBackdrop = backdropOf(img, ctx);
     if (logoBackdrop.image || staysLight(logoBackdrop)) {
+      logoChecked.delete(img);
       img.removeAttribute(LOGO);
       img.removeAttribute(LOGO_INK);
       return;
     }
+    if (!img.complete) return;
     const source = img.currentSrc || img.src;
     if (logoChecked.get(img) === source) return;
-    if (logoBudgetHref !== location.href) { logoBudgetHref = location.href; logoBudget = 80; }
-    if (logoBudget <= 0) return;
     if (logoChecked.has(img)) { img.removeAttribute(LOGO); img.removeAttribute(LOGO_INK); }
     logoChecked.set(img, source);
-    logoBudget--;
-    const checked = logoChecked;
-    const run = () => {
-      if (!active || checked !== logoChecked || !img.isConnected) return;
-      // Samples whatever finished loading; srcset picks or a swap made before
-      // this load are recorded so the queued recheck does not sample twice.
-      logoChecked.set(img, img.currentSrc || img.src);
-      try {
-        // Keep the aspect ratio and enough resolution that thin lettering survives.
-        const scale = Math.min(1, 96 / Math.max(img.naturalWidth, img.naturalHeight));
-        const w = Math.max(1, Math.round(img.naturalWidth * scale)), h = Math.max(1, Math.round(img.naturalHeight * scale));
-        if (!img.naturalWidth || !img.naturalHeight) return;
-        const canvas = document.createElement("canvas");
-        canvas.width = w; canvas.height = h;
-        const context = canvas.getContext("2d", { willReadFrequently: true });
-        context.drawImage(img, 0, 0, w, h);
-        const data = context.getImageData(0, 0, w, h).data;
-        let clear = 0, solid = 0, light = 0, colorful = 0;
-        for (let i = 0; i < data.length; i += 4) {
-          const alpha = data[i + 3];
-          if (alpha < 16) { clear++; continue; }
-          if (alpha < 128) continue;
-          solid++;
-          const max = Math.max(data[i], data[i + 1], data[i + 2]), min = Math.min(data[i], data[i + 1], data[i + 2]);
-          if (max > 110) light++;
-          if (max - min > 60) colorful++;
-        }
-        const total = w * h;
-        // Wall logos are wholly dark, colorless marks on transparency. Dense
-        // marks (filled badges such as CapCut or M&M's) flip with the rest.
-        if (wallLogo) {
-          if (clear / total > 0.1 && solid / total > 0.02 && light / solid < 0.2 && colorful === 0) img.setAttribute(LOGO, "");
-          return;
-        }
-        if (clear / total > 0.3 && solid / total > 0.02) {
-          // A filled app icon can have transparent rounded corners and a dark
-          // face. Inverting its whole bitmap turns that face white. Reserve
-          // inversion for sparse ink, not filled badges of any aspect ratio.
-          const sparseInk = solid / total < (rowIcon ? 0.75 : 0.4);
-          // Explicitly labelled brand assets keep their original color pixels.
-          if (!labelledLogo && sparseInk && light / solid < 0.2 && colorful === 0) img.setAttribute(LOGO, "");
-          else if (namedLogo && light / solid < 0.7) { ensureLogoFilter(img); img.setAttribute(LOGO_INK, ""); }
-        }
-      } catch {
-        // No extra request or canvas security bypass. Only assets explicitly
-        // named as logos qualify; ordinary photos and mail attachments do not.
-        if (namedLogo) { ensureLogoFilter(img); img.setAttribute(LOGO_INK, ""); }
+    try {
+      const sample = logoSample(img, source);
+      if (!sample) return;
+      const { clear, solid, light, colorful, total } = sample;
+      // Wall logos are wholly dark, colorless marks on transparency. Dense
+      // marks (filled badges such as CapCut or M&M's) flip with the rest.
+      if (wallLogo) {
+        if (clear / total > 0.1 && solid / total > 0.02 && light / solid < 0.2 && colorful === 0) img.setAttribute(LOGO, "");
+        return;
       }
-    };
-    if (img.complete) run(); else img.addEventListener("load", run, { once: true });
+      if (clear / total > 0.3 && solid / total > 0.02) {
+        // A filled app icon can have transparent rounded corners and a dark
+        // face. Inverting its whole bitmap turns that face white. Reserve
+        // inversion for sparse ink, not filled badges of any aspect ratio.
+        const sparseInk = solid / total < (rowIcon ? 0.75 : 0.4);
+        // Explicitly labelled brand assets keep their original color pixels.
+        if (!labelledLogo && sparseInk && light / solid < 0.2 && colorful === 0) img.setAttribute(LOGO, "");
+        else if (namedLogo && light / solid < 0.7) { ensureInkFilter(img.getRootNode(), "logo"); img.setAttribute(LOGO_INK, ""); }
+      }
+    } catch {
+      // No extra request or canvas security bypass. Only assets explicitly
+      // named as logos qualify; ordinary photos and mail attachments do not.
+      if (namedLogo || (controlGlyph && svgImage(img))) { ensureInkFilter(img.getRootNode(), "logo"); img.setAttribute(LOGO_INK, ""); }
+    }
   }
 
   function overridesIntact(element, signature = applied.get(element)) {
     if (signature === undefined) return true;
+    const paint = rulePaint.get(element);
+    if (paint) return paint.signature === signature && element.getAttribute(MARK) === paint.mark &&
+      element.getAttribute(RULE_PAINT) === paint.token && paint.shadow === (element.getRootNode() !== document);
     const keys = (element.getAttribute(MARK) || "").split(" ").filter(Boolean);
-    return keys.map(key => `${key}=${element.style.getPropertyValue(`--oln-${key}`)}`).join(";") === signature;
+    return keys.map(key => `${key}=${ownStyle(element).getPropertyValue(`--oln-${key}`)}`).join(";") === signature;
   }
 
   const signatureOf = (found) => Object.keys(found).map((key) => `${key}=${found[key]}`).join(";");
@@ -2304,6 +2573,88 @@
   function unchanged(element, found) {
     const signature = signatureOf(found);
     return (applied.get(element) || "") === signature && overridesIntact(element, signature);
+  }
+
+  let attributeStyles = null;
+  let pageBlocksStyles = false;
+  let stylePolicyReports = null;
+  const notePolicyViolation = (violation) => {
+    if (violation && violation.disposition === "enforce" && /^style-src/.test(violation.effectiveDirective || violation.violatedDirective || "")) pageBlocksStyles = true;
+  };
+  const watchStylePolicy = () => {
+    if (stylePolicyReports) return;
+    if (typeof ReportingObserver === "function") {
+      stylePolicyReports = new ReportingObserver(reports => { for (const report of reports) notePolicyViolation(report.body); }, { types: ["csp-violation"], buffered: true });
+      stylePolicyReports.observe();
+    } else {
+      stylePolicyReports = true;
+      document.addEventListener("securitypolicyviolation", notePolicyViolation, true);
+    }
+  };
+  const attributeStylesApply = () => {
+    if (stylePolicyReports?.takeRecords) for (const report of stylePolicyReports.takeRecords()) notePolicyViolation(report.body);
+    if (pageBlocksStyles) return false;
+    if (attributeStyles === null) {
+      const probe = document.createElement("div");
+      probe.setAttribute("style", "--oln-probe: 1");
+      attributeStyles = probe.style.getPropertyValue("--oln-probe").trim() === "1";
+      if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => { attributeStyles = null; }, { once: true });
+    }
+    return attributeStyles;
+  };
+  const styleViews = new Map();
+  function ownStyle(element) {
+    if (pageBlocksStyles || attributeStyles === false) return element.style;
+    const text = element.getAttribute("style") || "";
+    if (text.length > 1024) return element.style;
+    let view = styleViews.get(text);
+    if (!view) {
+      if (styleViews.size >= 4096) styleViews.clear();
+      view = document.createElement("div").style;
+      view.cssText = text;
+      styleViews.set(text, view);
+    }
+    return view;
+  }
+  let inlineDraft = null;
+  // RULE: page elements get inline values as style attribute text, never through element.style, which keeps each edited element slower to paint in every later frame.
+  function writeInline(element, changes) {
+    if (!changes.size) return;
+    if (!attributeStylesApply()) {
+      for (const [name, value] of changes) if (value === null) element.style.removeProperty(name); else element.style.setProperty(name, value);
+      return;
+    }
+    const draft = (inlineDraft ||= document.createElement("div")).style;
+    const before = element.getAttribute("style");
+    draft.cssText = before || "";
+    for (const [name, value] of changes) if (value === null) draft.removeProperty(name); else draft.setProperty(name, value);
+    const text = draft.cssText;
+    if (text !== (before || "")) element.setAttribute("style", text);
+  }
+
+  function noteLostPaint(node, previous = node) {
+    const frame = document.timeline?.currentTime ?? null;
+    if (missingPaint.get(previous) === frame) rulePaint.set(node, null);
+    else missingPaint.set(node, frame);
+  }
+
+  function paintWithoutInlineStyle(element, found, signature, keys) {
+    const shadow = element.getRootNode() !== document;
+    const sheet = shadow ? shadowSheet : themeLayer();
+    if (!sheet || !keys.length || signature.length > 4096) return null;
+    let rules = paintRules.get(sheet);
+    if (!rules) paintRules.set(sheet, rules = new Map());
+    if (rules.has(signature)) return rules.get(signature);
+    if (rules.size >= 128) return null;
+    const token = String(rules.size);
+    try {
+      const index = sheet.insertRule(`[${RULE_PAINT}="${token}"] {}`, sheet.cssRules.length);
+      const style = sheet.cssRules[index].style;
+      for (const key of keys) style.setProperty(`--oln-${key}`, String(found[key]), "important");
+      const paint = { token, signature, mark: keys.join(" "), shadow };
+      rules.set(signature, paint);
+      return paint;
+    } catch { return null; }
   }
 
   function write(element, found, same = unchanged(element, found)) {
@@ -2314,6 +2665,19 @@
     if (same) return;
     const keys = Object.keys(found);
     const signature = signatureOf(found);
+    if (rulePaint.has(element)) {
+      const paint = paintWithoutInlineStyle(element, found, signature, keys);
+      rulePaint.set(element, paint);
+      if (paint) {
+        if (element.getAttribute(RULE_PAINT) !== paint.token) element.setAttribute(RULE_PAINT, paint.token);
+        if (element.getAttribute(MARK) !== paint.mark) element.setAttribute(MARK, paint.mark);
+      } else {
+        element.removeAttribute(RULE_PAINT);
+        element.removeAttribute(MARK);
+      }
+      applied.set(element, paint ? signature : "");
+      return;
+    }
     // Most updates change one paint value. Avoid dozens of native CSSOM calls
     // for absent properties and unchanged ink. Retain the previous applied
     // keys even when a framework removes our marker or replaces style entirely.
@@ -2322,12 +2686,14 @@
       const end = part.indexOf("=");
       if (end > 0) previous.add(part.slice(0, end));
     }
-    for (const key of previous) if (PROPS.includes(key) && !(key in found)) element.style.removeProperty(`--oln-${key}`);
+    const changes = new Map();
+    for (const key of previous) if (PROPS.includes(key) && !(key in found)) changes.set(`--oln-${key}`, null);
     for (const key of keys) {
       const name = `--oln-${key}`;
-      if (element.style.getPropertyValue(name) !== String(found[key]) || element.style.getPropertyPriority(name))
-        element.style.setProperty(name, found[key]);
+      if (ownStyle(element).getPropertyValue(name) !== String(found[key]) || ownStyle(element).getPropertyPriority(name))
+        changes.set(name, String(found[key]));
     }
+    writeInline(element, changes);
     if (keys.length) {
       const mark = keys.join(" ");
       if (element.getAttribute(MARK) !== mark) element.setAttribute(MARK, mark);
@@ -2344,7 +2710,7 @@
     if (root) {
       unresolvedShadowHosts.delete(element);
       adoptShadowRoot(root);
-      walkChildren(root, list, seen, list.icons);
+      walkChildren(root, list, seen);
     } else if (element.localName.includes("-")) {
       unresolvedShadowHosts.add(element);
       scheduleShadowDiscovery();
@@ -2404,7 +2770,18 @@
     });
   }
 
-  function walkChildren(root, list, seen, icons) {
+  function collectMedia(node, list) {
+    if (node.localName === "svg") { list.icons.add(node); return; }
+    const picture = node.localName === "picture";
+    const image = picture ? node.querySelector("img") : node.localName === "img" ? node : null;
+    if (image) list.images.add(image);
+    const box = picture ? node : image?.parentElement?.localName === "picture" ? image.parentElement : image;
+    const wrapper = box ? box.parentElement : node;
+    if (wrapper?.localName.includes("-") && wrapper.childElementCount === 1 &&
+        wrapper.firstElementChild.matches("img, picture") && isMedia(wrapper)) list.images.add(wrapper);
+  }
+
+  function walkChildren(root, list, seen) {
     list.images ||= new Set();
     const guard = root.querySelector(BOT_CHECK) ? PRESERVE : COLOR_CONTROL;
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, {
@@ -2412,15 +2789,7 @@
         if (node.matches(guard) || node.matches(NON_RENDERED) || isExternalOverlay(node)) return NodeFilter.FILTER_REJECT;
         if (deferHiddenBranch(node, list)) return NodeFilter.FILTER_REJECT;
         if (!isMedia(node)) return NodeFilter.FILTER_ACCEPT;
-        if (node.localName === "svg") icons.add(node);
-        else if (node.localName === "img") list.images.add(node);
-        // <picture> is protected media, but its <img> can multiply with the
-        // newly darkened tile beneath it. A rejected picture hides that img
-        // from the walker, so collect it before pruning the subtree.
-        else if (node.localName === "picture") {
-          const image = node.querySelector("img");
-          if (image) list.images.add(image);
-        }
+        collectMedia(node, list);
         return NodeFilter.FILTER_REJECT;
       }
     });
@@ -2439,15 +2808,10 @@
       if (svg) list.icons.add(svg);
       return;
     }
-    if (root.localName === "img") { list.images.add(root); return; }
-    if (root.localName === "picture") {
-      const image = root.querySelector("img");
-      if (image) list.images.add(image);
-      return;
-    }
-    if (isMedia(root) || root.closest(MEDIA_SELECTOR)) return;
+    if (isMedia(root)) { collectMedia(root, list); return; }
+    if (root.closest(MEDIA_SELECTOR)) return;
     visit(root, list, seen);
-    walkChildren(root, list, seen, list.icons);
+    walkChildren(root, list, seen);
   }
 
   function deferHiddenBranch(root, list) {
@@ -2575,6 +2939,7 @@
     darkPage = nowDark;
     if (keepsNativePage(site)) document.documentElement.setAttribute("data-oled-night-page", "none");
     else document.documentElement.removeAttribute("data-oled-night-page");
+    syncSelection();
     return false;
   }
 
@@ -2617,11 +2982,8 @@
   }
 
   function appendRefresh(batch, node) {
-    if (node.localName === 'svg') batch.icons.add(node);
-    else if (node.localName === 'img') batch.images.add(node);
-    else if (node.localName === 'picture') {
-      const image = node.querySelector('img'); if (image) batch.images.add(image);
-    } else if (!isMedia(node)) batch.push(node);
+    if (isMedia(node)) collectMedia(node, batch);
+    else batch.push(node);
   }
 
   function completeSubtrees(traversed, open) {
@@ -2637,7 +2999,9 @@
       onMutations(observer.takeRecords());
       // A mutation flush can run in the same frame as this callback. Avoid a
       // second authored-style measurement before the browser has painted.
-      if (document.timeline && lastPaintFrame === timestamp) { scheduleRefresh(); return; }
+      const now = performance.now(), busy = (document.timeline && lastPaintFrame === timestamp) || now - pageUpdatedAt < 100;
+      if (busy && now - (refreshWaitSince ??= now) < 1000) { scheduleRefresh(); return; }
+      if (!busy) refreshWaitSince = null;
       const batch = []; batch.icons = new Set(); batch.images = new Set();
       let count = 0;
       const traversed = [], open = new Set();
@@ -2662,8 +3026,13 @@
           if (!node.isConnected) continue;
           // Keep traversal bounded even when the follow-up pass skips paint.
           count++;
-          last = node; traversed.push(node);
+          last = node;
           if (state.fresh?.has(node)) continue;
+          if (surfaceEpoch.get(node) === refreshEpoch && !node.childElementCount) {
+            const surface = originalSurface.get(node);
+            if (surface?.color?.a === 1 && surface.mapped && surface.dark && !surface.retained && !node.matches(CONTROL)) continue;
+          }
+          traversed.push(node);
           appendRefresh(batch, node);
           if (state.again) state.fresh.add(node);
         }
@@ -2681,6 +3050,7 @@
         observer.takeRecords();
         recentBackgroundWrites.clear(); recentSharedBackgrounds.clear();
       }
+      if (!refreshRoots.size) refreshWaitSince = null;
       scheduleRefresh();
     };
     refreshIdle = typeof requestIdleCallback === 'function';
@@ -2786,9 +3156,9 @@
           if (!preservesColor(node)) add(node);
         if (themeSwitched.has(root)) { themeSwitched.delete(root); startThemeSweep(root, add); }
       }
+      for (const root of refresh) queueRefresh(root);
       process(trees.filter(node => !roots.has(node)), selves, eager);
       if (head.length || head.icons.size || head.images.size) processBatch(head, [], head, true);
-      for (const root of refresh) queueRefresh(root);
       return;
     }
     const roots = new Set(trees.filter(node => node.isConnected));
@@ -2988,11 +3358,11 @@
   function hasNativeInkSource(node, ink, scope) {
     if (!scope || scope.mayAnimate || !ink) return false;
     for (; node; node = inheritanceParent(node)) {
-      if (node.style.getPropertyValue('all')) return false;
+      if (ownStyle(node).getPropertyValue('all')) return false;
       let color = null, priority = null, value = '';
-      if (node.style.color) {
-        value = node.style.color; color = colorsApi().parseColor(value);
-        priority = [node.style.getPropertyPriority('color') === 'important' ? 1 : 0,1,0,0];
+      if (ownStyle(node).color) {
+        value = ownStyle(node).color; color = colorsApi().parseColor(value);
+        priority = [ownStyle(node).getPropertyPriority('color') === 'important' ? 1 : 0,1,0,0];
       }
       for (const rule of scope.rules) {
         if ((!rule.ink && !rule.resetsInk) || !node.matches(rule.selector)) continue;
@@ -3010,7 +3380,7 @@
   }
 
   function inheritsPlainInk(node, scope, contexts) {
-    if (!scope || scope.mayAnimate || node.hasAttribute(MARK) || node.childElementCount || node.style.length ||
+    if (!scope || scope.mayAnimate || node.hasAttribute(MARK) || node.childElementCount || ownStyle(node).length ||
         !/^(p|span|b|strong|em|i|small)$/.test(node.localName) || !plainDocumentContext(node, contexts) ||
         !node.parentElement?.getAttribute(MARK)?.split(' ').includes('fg') || !overridesIntact(node.parentElement)) return false;
     if (scope.rules.some(rule => node.matches(rule.selector))) return false;
@@ -3201,7 +3571,9 @@
       return computed;
     };
     const timedTransition = style => {
-      const durations = style.transitionDuration.split(","), delays = style.transitionDelay.split(",");
+      const duration = style.transitionDuration, delay = style.transitionDelay;
+      if (duration === "0s" && delay === "0s") return false;
+      const durations = duration.split(","), delays = delay.split(",");
       return durations.some((duration, index) => Math.max(0, parseFloat(duration) || 0) + (parseFloat(delays[index % delays.length]) || 0) > 0);
     };
     const mayTransition = node => {
@@ -3211,7 +3583,7 @@
       const root = node.getRootNode();
       const uncertain = node.assignedSlot || node.hasAttribute("part") || node.localName.includes("-") ||
         /^(q|input|button|select|textarea|progress|meter)$/.test(node.localName) ||
-        node.style.transition || node.style.transitionDuration;
+        ownStyle(node).transition || ownStyle(node).transitionDuration;
       if (!uncertain) {
         if (!transitionScopes.has(root)) transitionScopes.set(root, hasAuthoredRules(root, "transition"));
         const rules = transitionScopes.get(root);
@@ -3253,14 +3625,14 @@
       else if (!PSEUDO_KEYS.test(node.getAttribute(MARK) || '')) calmSelf.delete(node);
       // A layout-only ancestor needs no color guard. Writing the inherited
       // motion variable there would invalidate its whole article subtree.
-      if (retained.length && (calmSelf.has(node) || underCalm(node))) {
+      if (retained.length && !rulePaint.has(node) && (calmSelf.has(node) || underCalm(node))) {
         motion.push([node, retained.join(", ")]);
       }
     }
     // Finish every transition read before setting guards. Interleaving these
     // writes with computed-style reads repeatedly flushes unrelated page CSS.
     for (const [node, transition] of motion) {
-      node.style.setProperty("--oln-motion", transition);
+      writeInline(node, new Map([["--oln-motion", transition]]));
       node.setAttribute(MOTION, "");
     }
     // A page sheet missing at startup is now applied: read the page color it
@@ -3309,6 +3681,7 @@
       robinhood: document.documentElement.getAttribute("data-oled-night-site") === "robinhood",
       sofi: document.documentElement.getAttribute("data-oled-night-site") === "sofi",
       backdrop: new Map(),
+      inkScopes: { sprite: new Set(), logo: new Set(), glyph: new Set() },
       retainedAncestors,
       media: new Map(),
       generated: element => {
@@ -3365,9 +3738,17 @@
         // page. Their photos must stop multiplying against the darkened tile
         // too; document polarity does not determine image visibility.
         const found = DARKENING_BLENDS.test(computed.mixBlendMode) ? { blend: "normal" } : {};
+        if (img.localName !== "img") { imageDecisions.push([img, found]); continue; }
         const rect = img.getBoundingClientRect();
         const opacity = Number(computed.opacity);
-        if (isControlAsset(img, computed, img.currentSrc || img.src)) found["asset-icon"] = "1";
+        if (remoteRowGlyph(img, rect) && computed.filter === "none") {
+          const backdrop = backdropOf(img, ctx);
+          const light = !backdrop.image && colorsApi().luminance(backdrop.color);
+          if (!backdrop.image && !staysLight(backdrop) && (light > .5 || light < .08)) {
+            found["sprite-ink"] = 'url("#oled-night-glyph-ink")';
+            ctx.inkScopes.glyph.add(img.getRootNode());
+          }
+        } else if (isControlAsset(img, computed, img.currentSrc || img.src)) found["asset-icon"] = "1";
         if (img.alt?.trim() && rect.width >= 12 && rect.height >= 12 && rect.width <= 48 && rect.height <= 48 &&
             opacity >= 0.12 && opacity <= 0.35) {
           const backdrop = backdropOf(img, ctx);
@@ -3376,7 +3757,8 @@
         imageDecisions.push([img, found]);
         const picture = img.parentElement?.localName === "picture" ? img.parentElement : null;
         if (picture && DARKENING_BLENDS.test(ctx.style(picture).mixBlendMode)) imageDecisions.push([picture, { blend: "normal" }]);
-        if (rect.width >= 12 && rect.height >= (rect.width >= 64 ? 8 : 12) && rect.width <= 420 && rect.height <= 160) logoCandidates.push(img);
+        if (rect.width >= 12 && rect.height >= (rect.width >= 64 ? 8 : 12) && rect.height <= 160 &&
+            (rect.width <= 420 || (rect.width <= MAX_WORDMARK_WIDTH && namedWordmark(img)))) logoCandidates.push(img);
         else logoSeen.set(img, img.complete ? img.currentSrc || img.src : "");
       }
     }
@@ -3401,7 +3783,7 @@
     for (const [element, found] of writes) write(element, found, !changed.has(element));
     // Register only repeated, fully styled container rows, never every leaf.
     for (const [node, found] of writes) if (node.firstElementChild && hasMoreChildren(node.parentElement, 31) &&
-      node.hasAttribute(MARK) && node.getRootNode() === document && !node.localName.includes("-")) {
+      node.hasAttribute(MARK) && !rulePaint.has(node) && node.getRootNode() === document && !node.localName.includes("-")) {
       if (!paintContainers.has(node) && paintContainers.size < MAX_OBSERVED_PAINT) {
         paintContainers.add(node);
         observePaint(node);
@@ -3432,14 +3814,18 @@
       }
       else containerPaint.delete(node);
     }
+    for (const [kind, scopes] of Object.entries(ctx.inkScopes)) for (const scope of scopes) ensureInkFilter(scope, kind);
     for (const img of logoCandidates) checkLogo(img, ctx);
     // Commit the new colors with transitions still off, then restore them.
     const first = calm[0] || calmSelf.values().next().value;
     if (first) getComputedStyle(first).color;
     for (const node of calm) node.removeAttribute(NOANIM);
     for (const node of calmSelf) node.removeAttribute(NOANIM_SELF);
-    for (const [node] of motion) { node.removeAttribute(MOTION); node.style.removeProperty("--oln-motion"); }
-    for (const node of paintList) mediaCopyMeasurements.delete(node);
+    for (const [node] of motion) { node.removeAttribute(MOTION); writeInline(node, new Map([["--oln-motion", null]])); }
+    for (const node of paintList) {
+      mediaCopyMeasurements.delete(node);
+      if (typedFields.has(node)) textFieldPaint.set(node, textFieldSnapshot(node));
+    }
     lastPaintFrame = document.timeline?.currentTime ?? null;
   }
 
@@ -3465,10 +3851,11 @@
     flushScheduled = false;
     flushMicrotask = false;
     flushHandle = null;
-    if (!observer) { pendingTrees.clear(); pendingSelf.clear(); return; }
+    if (!observer) { pendingTrees.clear(); pendingSelf.clear(); pendingFieldChecks.clear(); return; }
     // Capture handlers queue us before the site's own event handler. Include
     // its DOM writes even when our microtask precedes observer delivery.
     onMutations(observer.takeRecords(), false);
+    if (pendingFieldChecks.size) checkTypedFields();
     if (polarityDirty) {
       polarityDirty = false;
       // Native light/dark() colors still need the full scheme switch. Ordinary
@@ -3527,7 +3914,9 @@
         // Parser tasks between frames can share a pre-paint callback. Changes
         // within a loading page's animation frame still paint immediately.
         const loadingBetweenFrames = document.readyState === "loading" && !loadingPaintFrame;
-        if (loadingBetweenFrames) {
+        const frame = document.timeline?.currentTime;
+        if (frame !== repairFrame) { repairFrame = frame; frameRepairs = 0; }
+        if (loadingBetweenFrames || ++frameRepairs > 8) {
           flushScheduled = false;
           flushMicrotask = false;
           schedule();
@@ -3544,11 +3933,16 @@
   // Ignore compositor-only animation churn, but retain all other declarations
   // and page custom properties: they can change inherited colors indirectly.
   function inlineSignature(element) {
-    const style = element.style;
+    if (!element.hasAttribute("style")) return "";
+    const style = ownStyle(element);
     if (!style) return "";
     const parts = [];
     for (let i = 0; i < style.length; i++) {
       const name = style[i];
+      if (name === "opacity" && mediaCopies.has(element)) {
+        const opacity = style.opacity;
+        if (parseFloat(opacity) < (opacity.endsWith("%") ? 10 : .1)) parts.push("opacity:hidden");
+      }
       if (name.startsWith("--oln-") || name.startsWith("--oled-night-") || ["transform", "translate", "rotate", "scale", "opacity", "will-change"].includes(name)) continue;
       parts.push(name + ":" + style.getPropertyValue(name) + "!" + style.getPropertyPriority(name));
     }
@@ -3585,9 +3979,9 @@
     const editing = control?.isContentEditable &&
       (control.hasAttribute('contenteditable') || control.getAttribute('role') === 'textbox') &&
       /^(?:key|input$)/.test(event.type);
-    const textInput = event.isTrusted && /^(?:key|input$)/.test(event.type) && control &&
-      (editing || control.localName === 'textarea' || (control.localName === 'input' &&
-        ['text', 'search', 'email', 'url', 'tel', 'password'].includes(control.type)));
+    const textField = control && !control.isContentEditable && !control.childElementCount && (control.localName === 'textarea' ||
+      (control.localName === 'input' && ['text', 'search', 'email', 'url', 'tel', 'password'].includes(control.type)));
+    const textInput = event.isTrusted && /^(?:key|input$)/.test(event.type) && control && (editing || textField);
     if (textInput) {
       // Native text events run in an input task, before the next paint. Share
       // one frame with their synchronous DOM writes instead of measuring
@@ -3595,12 +3989,19 @@
       // Keep the flag through the site's mutation delivery, then clear it
       // before unrelated tasks or animation callbacks can change paint.
       nativeTextInputTurn = true;
+      pageUpdatedAt = performance.now();
       const epoch = ++nativeTextInputEpoch;
       queueMicrotask(() => queueMicrotask(() => {
         if (epoch === nativeTextInputEpoch) nativeTextInputTurn = false;
       }));
     }
     if (control) interactionSurfaces.add(control);
+    if (textField) typedFields.add(control);
+    if (textField && textInput) {
+      pendingFieldChecks.set(control, path.slice(path.indexOf(control) + 1));
+      schedule(false);
+      return;
+    }
     // Existing background AND ink overrides protect the current paint. Native
     // dark mode may own only a background; new native focus ink then needs the
     // immediate pass too. Fully protected leaf controls stay coalesced.
@@ -3631,7 +4032,7 @@
       const state = statePaint(node, rules);
       if (state) {
         analyzed.add(node);
-        if (rest) continue;
+        if (rest && !state.has) continue;
         if (state.self || state.tree) queueInteraction(node, state.tree, currentPaint);
         for (const target of state.targets) queueInteraction(target, true, currentPaint);
         continue;
@@ -3799,39 +4200,87 @@
     const id = flat.match(/#([\w-]+)/), cls = flat.match(/\.([\w-]+)/), tag = flat.match(/^([a-zA-Z][\w-]*)/);
     return id ? `#${id[1]}` : cls ? `.${cls[1]}` : tag ? tag[1].toLowerCase() : '*';
   }
-  function compileStateRules(rules, entries) {
+  function closingParen(text, open) {
+    for (let depth = 0, i = open; i < text.length; i++) {
+      if (text[i] === '\\') { i++; continue; }
+      if (text[i] === '(') depth++;
+      else if (text[i] === ')' && !--depth) return i;
+    }
+    throw Error('Unbalanced state selector');
+  }
+  function nestedSelectors(selectorText, parents) {
+    const parts = selectorText.split(/,(?![^()]*\))/).map(part => part.trim()).filter(Boolean);
+    if (!parents) return parts;
+    const selectors = [];
+    for (const part of parts) for (const parent of parents) {
+      if (!part.includes('&')) selectors.push(`${parent} ${part}`);
+      else if (part.startsWith('&') && part.indexOf('&', 1) < 0) selectors.push(parent + part.slice(1));
+      else selectors.push(part.replaceAll('&', `:is(${parent})`));
+    }
+    if (selectors.length > 64) throw Error('Broad nested state rules');
+    return selectors;
+  }
+  const STATE_ANCESTOR = {hover: ':hover', active: ':active', focus: ':focus-within', 'focus-visible': ':focus-within', 'focus-within': ':focus-within'};
+  function hasStateVariants(selector) {
+    let variants = [{selector, has: false, sibling: false}];
+    for (let guard = 0; guard < 8; guard++) {
+      const next = [];
+      let changed = false;
+      for (const variant of variants) {
+        const text = variant.selector;
+        let at = -1;
+        for (let from = 0; (from = text.indexOf(':has(', from)) >= 0; from++) {
+          if (STATE_PSEUDO.test(text.slice(from + 5, closingParen(text, from + 4)))) { at = from; break; }
+        }
+        if (at < 0) { next.push(variant); continue; }
+        changed = true;
+        const end = closingParen(text, at + 4), argument = text.slice(at + 5, end);
+        const sibling = argument.split(/,(?![^()]*\))/).some(part => /^\s*[+~]/.test(part));
+        const states = new Set([...argument.matchAll(/(?<!\\):(hover|focus(?:-visible|-within)?|active)\b/g)].map(match => STATE_ANCESTOR[match[1]]));
+        for (const state of states) next.push({selector: text.slice(0, at) + state + text.slice(end + 1), has: true, sibling: variant.sibling || sibling});
+      }
+      variants = next;
+      if (!changed) return variants;
+      if (variants.length > 16) throw Error('Broad state selector');
+    }
+    throw Error('Deep state selector');
+  }
+  function compileStateRules(rules, entries, parents = null) {
     for (const rule of rules) {
       if (rule.type === 3) throw Error('Unknown imported state rules');
-      if (rule.selectorText && rule.cssRules?.length) throw Error('Nested state rules');
-      if (rule.selectorText && STATE_PSEUDO.test(rule.selectorText)) {
+      const selectors = rule.selectorText != null ? nestedSelectors(rule.selectorText, parents) :
+        parents && rule.style ? parents : null;
+      if (selectors && selectors.some(selector => STATE_PSEUDO.test(selector))) {
         const style = rule.style, names = style ? [...style] : [];
         const paint = !style || /\b(?:inherit|all)\b/.test(style.cssText) ||
           names.some(name => name.startsWith('--') || (!name.startsWith('text-decoration') && STATE_PAINT.test(name)));
         const ink = !style || /\b(?:inherit|all)\b/.test(style.cssText) ||
-          // Inherited ink, or a backdrop that descendants' ink is read against.
           names.some(name => name.startsWith('--') || STATE_INK.test(name) || /^(?:background|filter|backdrop-filter|opacity|mix-blend-mode)/.test(name));
-        for (const selector of rule.selectorText.split(/,(?![^()]*\))/)) {
-          if (!STATE_PSEUDO.test(selector)) continue;
-          if (/:has\(|::part|::slotted|&/.test(selector)) throw Error('Unknown state subject');
-          const {compounds, combinators} = splitCompounds(selector);
-          for (let i = 0; i < compounds.length; i++) {
-            if (!STATE_PSEUDO.test(compounds[i])) continue;
-            const prefix = compounds.slice(0, i + 1).map((part, index) => {
-              const bare = part.replace(/(?<!\\):not\(:(?:hover|focus(?:-visible|-within)?|active)\)/g, '')
-                .replace(/(?<!\\):(?:hover|focus(?:-visible|-within)?|active)\b/g, '').replace(/(?<!\\)::?(?:before|after|marker|placeholder)\b/g, '');
-              return `${index ? combinators[index] : ''} ${bare || '*'}`;
-            }).join('').trim();
-            const key = stateKey(compounds[i]);
-            if (i === compounds.length - 1) { if (paint) entries.push({prefix, key, ink}); continue; }
-            if (/[+~]/.test(combinators[i + 1])) { entries.push({prefix, key, sibling: true}); continue; }
-            const tail = compounds.slice(i + 1).map((part, index) => `${combinators[i + 1 + index]} ${part}`).join('')
-              .replace(/(?<!\\)::?(?:before|after|marker|placeholder)\b/g, '').trim();
-            if (/[+~]/.test(tail)) { entries.push({prefix, key, sibling: true}); continue; }
-            if (paint) entries.push({prefix, key, tail});
+        for (const written of selectors) {
+          if (!STATE_PSEUDO.test(written)) continue;
+          if (/::part|::slotted|:scope\b|&/.test(written)) throw Error('Unknown state subject');
+          for (const {selector, has, sibling: hasSibling} of hasStateVariants(written)) {
+            const {compounds, combinators} = splitCompounds(selector);
+            for (let i = 0; i < compounds.length; i++) {
+              if (!STATE_PSEUDO.test(compounds[i])) continue;
+              const prefix = compounds.slice(0, i + 1).map((part, index) => {
+                const bare = part.replace(/(?<!\\):not\(:(?:hover|focus(?:-visible|-within)?|active)\)/g, '')
+                  .replace(/(?<!\\):(?:hover|focus(?:-visible|-within)?|active)\b/g, '').replace(/(?<!\\)::?(?:before|after|marker|placeholder)\b/g, '');
+                return `${index ? combinators[index] : ''} ${bare || '*'}`;
+              }).join('').trim();
+              const key = stateKey(compounds[i]);
+              if (hasSibling) { entries.push({prefix, key, sibling: true}); continue; }
+              if (i === compounds.length - 1) { if (paint) entries.push({prefix, key, ink, has}); continue; }
+              if (/[+~]/.test(combinators[i + 1])) { entries.push({prefix, key, sibling: true}); continue; }
+              const tail = compounds.slice(i + 1).map((part, index) => `${combinators[i + 1 + index]} ${part}`).join('')
+                .replace(/(?<!\\)::?(?:before|after|marker|placeholder)\b/g, '').trim();
+              if (/[+~]/.test(tail)) { entries.push({prefix, key, sibling: true}); continue; }
+              if (paint) entries.push({prefix, key, tail, has});
+            }
           }
         }
       }
-      if (rule.cssRules) compileStateRules(rule.cssRules, entries);
+      if (rule.cssRules) compileStateRules(rule.cssRules, entries, rule.selectorText != null ? selectors : parents);
     }
   }
   let stateRuleSet = null;
@@ -3842,7 +4291,7 @@
     for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) {
       if (sheet === shadowSheet || sheet.ownerNode?.id?.startsWith('oled-night-')) continue;
       let rules = null;
-      try { rules = sheet.cssRules; } catch {}
+      try { rules = sheet.cssRules; } catch { rules = fetchedSheetRules(sheet); }
       sheets.push([sheet, rules, rules?.length]);
     }
     if (stateRuleSet && stateRuleSet.sheets.length === sheets.length &&
@@ -3878,7 +4327,7 @@
     if (!entries || node.getRootNode() !== document || node.shadowRoot || node.localName.includes('-') ||
         /^(?:button|input|textarea|select|option|summary|details)$/.test(node.localName) ||
         node.isContentEditable || hasDescendantShadow(node)) return null;
-    const found = {self: false, tree: false, targets: new Set()};
+    const found = {self: false, tree: false, has: false, targets: new Set()};
     const keys = ['*', node.localName.toLowerCase()];
     if (node.id) keys.push(`#${node.id}`);
     for (const name of node.classList) keys.push(`.${name}`);
@@ -3889,6 +4338,7 @@
       for (const entry of candidates) {
         if (!node.matches(entry.prefix)) continue;
         if (entry.sibling) return null;
+        if (entry.has) found.has = true;
         if (entry.tail) {
           for (const target of node.querySelectorAll(`:scope ${entry.tail}`)) {
             found.targets.add(target);
@@ -3910,6 +4360,27 @@
   // Moving between elements changes :hover/:focus-within only below the common
   // ancestor; typing changes state only up to the field's control. Everything
   // above is rechecked once interaction pauses (e.g. :has() rules).
+  function textFieldSnapshot(control) {
+    let state = "";
+    for (const selector of TEXT_FIELD_STATES) {
+      try { state += control.matches(selector) ? "1" : "0"; } catch { state += "-"; }
+    }
+    const computed = getComputedStyle(control), placeholder = getComputedStyle(control, "::placeholder");
+    return [state, computed.backgroundColor, computed.backgroundImage, computed.color, computed.borderTopColor, computed.borderRightColor,
+      computed.borderBottomColor, computed.borderLeftColor, computed.boxShadow, computed.caretColor, placeholder.color].join("|");
+  }
+
+  function checkTypedFields() {
+    for (const [control, ancestors] of pendingFieldChecks) {
+      if (!control.isConnected || textFieldPaint.get(control) === textFieldSnapshot(control)) continue;
+      queueInteraction(control, true);
+      for (const node of ancestors) if (node !== document.body && node !== document.documentElement) settleSelf.add(node);
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(settle, SETTLE_MS);
+    }
+    pendingFieldChecks.clear();
+  }
+
   function firstUnchanged(event, path, control) {
     if (/^key|^input$|^change$/.test(event.type)) {
       const top = control || path[0];
@@ -3936,6 +4407,18 @@
     return node instanceof Element && node.matches('style, link[rel~="stylesheet"]') && !node.id.startsWith("oled-night-");
   }
 
+  function coverableCopies(media, copies) {
+    const underlay = media.getBoundingClientRect();
+    if (!underlay.width || !underlay.height) return copies;
+    const coverable = new Set();
+    for (const copy of copies) {
+      if (!copy.isConnected) { copies.delete(copy); continue; }
+      const frame = copy.parentElement?.getBoundingClientRect();
+      if (!frame || (underlay.width >= frame.width * 0.7 && underlay.height >= frame.height * 0.7)) coverable.add(copy);
+    }
+    return coverable;
+  }
+
   function queueMediaCopies(copies) {
     for (const copy of copies) {
       if (!copy.isConnected) { copies.delete(copy); continue; }
@@ -3959,7 +4442,7 @@
   function onSheetLoad(event) {
     if (!observer) return;
     const copies = mediaCopies.get(event.target);
-    if (copies) { queueMediaCopies(copies); schedule(); }
+    if (copies) { queueMediaCopies(event.target.matches("img, video") ? coverableCopies(event.target, copies) : copies); schedule(); }
     if (!isPageSheet(event.target)) return;
     queuePageSheet(event.target, true, event.isTrusted);
     schedule();
@@ -4061,8 +4544,8 @@
     // The proof above already verified every override and native declaration.
     // Only this background can differ. Avoid rereading/rebuilding every other
     // inline property, and recognize this exact write on observer delivery.
-    if (found.bg !== next.bg || node.style.getPropertyPriority('--oln-bg')) {
-      node.style.setProperty('--oln-bg', next.bg);
+    if (found.bg !== next.bg || ownStyle(node).getPropertyPriority('--oln-bg')) {
+      writeInline(node, new Map([['--oln-bg', next.bg]]));
       applied.set(node, signatureOf(next));
       if (recentBackgroundWrites.size < 2048) recentBackgroundWrites.set(node, node.getAttribute('style'));
     }
@@ -4490,6 +4973,11 @@
         queuePageSheet(isPageSheet(target) ? target : target.parentElement);
       } else if (record.type === "childList") {
         removed.push(...record.removedNodes);
+        if (record.removedNodes.length === 1 && record.addedNodes.length === 1) {
+          const previous = record.removedNodes[0], next = record.addedNodes[0];
+          if (applied.get(previous) && !previous.isConnected && next instanceof Element &&
+              next.localName === previous.localName && !applied.has(next) && !next.hasAttribute(MARK)) noteLostPaint(next, previous);
+        }
         for(const node of [...record.addedNodes,...record.removedNodes]) {
           if(isPageSheet(node)) queuePageSheet(node);
           else if(node instanceof Element) for(const sheet of node.querySelectorAll('style, link[rel~="stylesheet"]')) if(isPageSheet(sheet)) queuePageSheet(sheet);
@@ -4533,6 +5021,8 @@
           else if (target.parentElement && target.parentElement !== document.body && target.parentElement !== document.documentElement && target.parentElement.children.length <= 20) pendingTrees.add(target.parentElement);
         }
       } else if (!overridesIntact(target)) {
+        if (record.attributeName === "style" && applied.get(target) && target.hasAttribute(MARK) &&
+            !rulePaint.has(target) && !target.getAttribute("style")?.includes("--oln-")) noteLostPaint(target);
         // Frameworks can replace style/attributes without changing any page
         // color property. The cached decision is not proof it is still applied.
         pendingTrees.add(target);
@@ -4561,7 +5051,10 @@
       }
     }
     for (const root of changedRoots) if (shadowRoots.has(root)) ensureShadowSheet(root);
-    if (scheduleBatch && (pendingTrees.size || pendingSelf.size || polarityDirty)) schedule(!nativeTextInputTurn);
+    if (scheduleBatch && (pendingTrees.size || pendingSelf.size || polarityDirty)) {
+      schedule(!nativeTextInputTurn);
+      pageUpdatedAt = performance.now();
+    }
   }
 
   const ACCENT = `input[${MARK}~="bg"], textarea[${MARK}~="bg"], select[${MARK}~="bg"], button[${MARK}~="bg"] { accent-color: #66a3ff; }`;
@@ -4626,6 +5119,7 @@
       img[${MARK}~="faded-icon"]${on} { opacity: 0.65 !important; filter: drop-shadow(0 0 1px #888) !important; }
       [${MARK}~="asset-icon"]${on} { filter: drop-shadow(0 0 0.75px #ddd) drop-shadow(0 0 0.75px #ddd) !important; }
       [${MARK}~="icon-invert"]${on} { filter: invert(1) !important; }
+      [${MARK}~="sprite-ink"]${on} { filter: var(--oln-sprite-ink) !important; }
       img[${LOGO_INK}]:is(*, #oled-night-logo-priority#oled-night-logo-priority#oled-night-logo-priority#oled-night-logo-priority):not([${MEASURE}], [${MEASURE}] *):not([${MEASURE_SELF}]) { filter: url("#oled-night-logo-ink") !important; }
       [${NOANIM}], [${NOANIM}] *, [${NOANIM}]::before, [${NOANIM}]::after, [${NOANIM}] *::before, [${NOANIM}] *::after { transition: none !important; }
       [${NOANIM_SELF}], [${NOANIM_SELF}]::before, [${NOANIM_SELF}]::after { transition: none !important; }
@@ -4638,8 +5132,14 @@
       [${MARK}~="after-img"]${onPseudo}::after { --oln-after-img: inherit !important; background-image: var(--oln-after-img) !important; }
       [${MARK}~="after-shadow"]${onPseudo}::after { --oln-after-shadow: inherit !important; box-shadow: var(--oln-after-shadow) !important; }
       [${MARK}~="after-fg"]${onPseudo}::after { --oln-after-fg: inherit !important; color: var(--oln-after-fg) !important; }
+      ${["before", "after"].map(pseudo => `[${MARK}~="${pseudo}-tick"]${onPseudo}::${pseudo} {
+        --oln-${pseudo}-tick: inherit !important; border-color: var(--oln-${pseudo}-tick) !important;
+      }`).join(" ")}
+      ${["before", "after"].map(pseudo => `[${MARK}~="${pseudo}-choice"]${onPseudo}::${pseudo} {
+        --oln-${pseudo}-choice: inherit !important; border-color: #000 !important; outline-color: var(--oln-${pseudo}-choice) !important;
+      }`).join(" ")}
       input[${MARK}~="bg"], textarea[${MARK}~="bg"], select[${MARK}~="bg"], button[${MARK}~="bg"] { color-scheme: dark !important; }
-      ${layered ? "" : ACCENT}
+      ${layered ? "" : ACCENT + selectionRules("")}
     `;
   }
 
@@ -4760,7 +5260,7 @@
   }
 
   function startInvertAssist() {
-    const UNFLIP = "data-oled-night-unflip", KEEP = "data-oled-night-keep-flip", SCRIM = "data-oled-night-scrim";
+    const UNFLIP = "data-oled-night-unflip", KEEP = "data-oled-night-keep-flip", SCRIM = "data-oled-night-scrim", LIFT = "data-oled-night-invert-ink";
     const colors = colorsApi(), queue = new Set();
     const vector = (source) => /^data:image\/svg|\.svg(?:[?#"')]|$)|image\/svg/i.test(source || "");
     const logo = (img) => /logo|wordmark|brand/i.test(`${img.id} ${img.className} ${img.alt} ${img.currentSrc || img.src}`) ||
@@ -4773,9 +5273,19 @@
       }
       return false;
     };
-    let darkCanvas = false;
+    let darkCanvas = false, needsLogoFilter = false;
     const visit = (element) => {
-      if (element.localName === "img") { element.toggleAttribute(KEEP, vector(element.currentSrc || element.src) && logo(element)); return; }
+      if (element.localName === "img") {
+        const src = element.currentSrc || element.src;
+        const svg = vector(src);
+        const keep = svg && logo(element);
+        element.toggleAttribute(KEEP, keep);
+        const liftInk = !keep && !darkCanvas && ((!svg && homeArtwork(element)) ||
+          (namedWordmark(element) && element.width <= MAX_WORDMARK_WIDTH && element.height <= 160)) && !isProductMedia(element);
+        needsLogoFilter ||= liftInk;
+        element.toggleAttribute(LIFT, liftInk);
+        return;
+      }
       if (element.hasAttribute(SCRIM) || /^(script|style|link|meta|head|svg|path)$/.test(element.localName)) return;
       const style = getComputedStyle(element), image = style.backgroundImage;
       if (image.includes("url(")) {
@@ -4784,13 +5294,13 @@
       } else if (!darkCanvas && image.includes("gradient(")) {
         const stops = (image.match(/rgba?\([^)]*\)/g) || []).map(token => colors.parseColor(token));
         if (stops.length && stops.every(stop => stop && (stop.a === 0 || darkNeutral(stop))) && stops.some(stop => stop.a < 1)) {
-          element.style.setProperty("--oln-scrim-img", image.replace(/rgba?\([^)]*\)/g, token => `rgba(255, 255, 255, ${colors.parseColor(token).a})`));
+          writeInline(element, new Map([["--oln-scrim-img", image.replace(/rgba?\([^)]*\)/g, token => `rgba(255, 255, 255, ${colors.parseColor(token).a})`)]]));
           element.setAttribute(SCRIM, "img");
         }
       }
       const fill = colors.parseColor(style.backgroundColor);
       if (!darkCanvas && fill && fill.a >= .15 && fill.a < .95 && darkNeutral(fill)) {
-        element.style.setProperty("--oln-scrim", `rgba(255, 255, 255, ${fill.a})`);
+        writeInline(element, new Map([["--oln-scrim", `rgba(255, 255, 255, ${fill.a})`]]));
         element.setAttribute(SCRIM, element.hasAttribute(SCRIM) ? "img bg" : "bg");
       }
     };
@@ -4798,11 +5308,13 @@
     const flush = () => {
       frame = 0;
       darkCanvas = canvasDark();
+      needsLogoFilter = false;
       for (const node of queue) {
-        if (!node.isConnected) continue;
+        if (!node.isConnected || (queue.size > 1 && covered(node, queue))) continue;
         visit(node);
         for (const child of node.querySelectorAll("*")) visit(child);
       }
+      if (needsLogoFilter) ensureInkFilter(document, "logo");
       queue.clear();
     };
     const observer = new MutationObserver(records => {
@@ -4818,10 +5330,9 @@
     return () => {
       observer.disconnect();
       clearTimeout(frame);
-      for (const element of document.querySelectorAll(`[${UNFLIP}], [${KEEP}], [${SCRIM}]`)) {
-        for (const name of [UNFLIP, KEEP, SCRIM]) element.removeAttribute(name);
-        element.style.removeProperty("--oln-scrim");
-        element.style.removeProperty("--oln-scrim-img");
+      for (const element of document.querySelectorAll(`[${UNFLIP}], [${KEEP}], [${SCRIM}], [${LIFT}]`)) {
+        for (const name of [UNFLIP, KEEP, SCRIM, LIFT]) element.removeAttribute(name);
+        writeInline(element, new Map([["--oln-scrim", null], ["--oln-scrim-img", null]]));
       }
     };
   }
@@ -4939,6 +5450,41 @@
     };
   }
 
+  const SELECTION = "data-oled-night-selection";
+  let selectedScope = null;
+  function syncSelection() {
+    if (document.documentElement.getAttribute("data-oled-night-page") === "none") {
+      stopSelection();
+      return;
+    }
+    document.addEventListener("selectionchange", updateSelection);
+    updateSelection();
+  }
+
+  function stopSelection() {
+    document.removeEventListener("selectionchange", updateSelection);
+    selectedScope?.removeAttribute(SELECTION);
+    selectedScope = null;
+  }
+
+  function updateSelection() {
+    const selection = document.getSelection();
+    const range = selection?.rangeCount && !selection.isCollapsed && selection.getRangeAt(0);
+    const node = range && range.commonAncestorContainer;
+    const scope = node instanceof Element ? node : node?.parentElement || null;
+    if (scope === selectedScope) return;
+    selectedScope?.removeAttribute(SELECTION);
+    selectedScope = scope;
+    selectedScope?.setAttribute(SELECTION, "");
+  }
+
+  function selectionRules(root) {
+    const paint = "background-color: #1769c9 !important; color: white !important; -webkit-text-fill-color: white !important; text-shadow: none !important;";
+    const scope = root ? `${root}:not([data-oled-night-page="none"])` : ":host";
+    return `${scope}::selection, ${scope} :is(input, textarea, [${SELECTION}], [${SELECTION}] *)::selection { ${paint} }
+      ${scope} ::-moz-selection { ${paint} }`;
+  }
+
   function installSheet() {
     if (document.getElementById("oled-night-sheet")) return;
     const root = `html[data-oled-night-root]:is(*, #oled-night-profile-priority#oled-night-profile-priority#oled-night-profile-priority#oled-night-profile-priority):not([${MEASURE}])`;
@@ -4966,13 +5512,7 @@
       ${root}[data-oled-night-site="sofi-help"]:is([data-oled-night-mode="oled"], [data-oled-night-mode="soft"]) :has(> input[type="search"]:focus-visible) {
         outline: 2px solid #66a3ff !important; outline-offset: 2px !important;
       }
-      /* Both properties inherit. A descendant-wide highlight rule makes Blink
-         maintain highlight paint on every changing row, even with no range
-         selected. Set one document highlight and let nested text inherit it. */
-      ${root}:not([data-oled-night-page="none"])::selection { background: rgb(38 79 140) !important; color: #fff !important; }
-      /* Gecko still uses originating-element selection styles. Its prefixed
-         alias supplies that fallback without a descendant highlight in Blink. */
-      ${root}:not([data-oled-night-page="none"]) ::-moz-selection { background: rgb(38 79 140) !important; color: #fff !important; }
+      ${selectionRules(root)}
       html[data-oled-night-root][data-oled-night-dim]:not([data-oled-night-invert]) :is(img, video) { filter: brightness(0.78) !important; }
       html[data-oled-night-root]:not([data-oled-night-invert]) canvas[data-oled-night-veil] { filter: brightness(0.3) !important; }
       html[data-oled-night-invert] { filter: invert(1) hue-rotate(180deg) !important; background: #fff !important; }
@@ -5069,6 +5609,7 @@
       html[data-oled-night-invert] :is(img, video, iframe, embed, object) { filter: invert(1) hue-rotate(180deg) !important; }
       html[data-oled-night-invert] [data-oled-night-unflip] { filter: invert(1) hue-rotate(180deg) !important; }
       html[data-oled-night-invert] img[data-oled-night-keep-flip] { filter: none !important; }
+      html[data-oled-night-invert] img[data-oled-night-invert-ink] { filter: url("#oled-night-logo-ink") invert(1) hue-rotate(180deg) !important; }
       html[data-oled-night-invert] [data-oled-night-scrim~="bg"] { background-color: var(--oln-scrim) !important; }
       html[data-oled-night-invert] [data-oled-night-scrim~="img"] { background-image: var(--oln-scrim-img) !important; }
       /* Amazon's dark line-art UI icons are drawn for its light bar. Flipping
@@ -5142,6 +5683,7 @@
 
   function disable() {
     cancelTuning();
+    stopSelection();
     if (frameHostWatch) {
       frameHostWatch.disconnect();
       frameHostWatch = null;
@@ -5169,6 +5711,8 @@
     flushScheduled = false;
     flushMicrotask = false;
     flushEpoch++;
+    repairFrame = null;
+    frameRepairs = 0;
     clearTimeout(settleTimer);
     settleTimer = null;
     settleSelf.clear();
@@ -5177,6 +5721,7 @@
     interactionFrame = null;
     nativeTextInputTurn = false;
     nativeTextInputEpoch++;
+    refreshWaitSince = null;
     interactionSelf.clear();
     interactionTrees.clear();
     parsedShadowCursor = null;
@@ -5219,6 +5764,8 @@
     pendingTrees.clear();
     pendingSelf.clear();
     applied = new WeakMap();
+    missingPaint = new WeakMap();
+    rulePaint = new WeakMap();
     containerPaint = new WeakMap();
     nativeInk = new WeakMap();
     recentBackgroundWrites.clear();
@@ -5247,6 +5794,7 @@
     document.getElementById("oled-night-sheet")?.remove();
     layerOrder?.remove();
     layerOrder = null;
+    inlineLogoSamples.clear();
     logoChecked = new WeakMap();
     logoSeen = new WeakMap();
     logoBudget = 80;
@@ -5258,13 +5806,17 @@
       }
       for (const element of scope.querySelectorAll(`[${MARK}]`)) {
         element.removeAttribute(MARK);
-        for (const key of PROPS) element.style.removeProperty(`--oln-${key}`);
+        if (element.hasAttribute(RULE_PAINT)) { element.removeAttribute(RULE_PAINT); continue; }
+        writeInline(element, new Map(PROPS.map(key => [`--oln-${key}`, null])));
       }
       if (scope !== document && shadowSheet) {
         try { scope.adoptedStyleSheets = scope.adoptedStyleSheets.filter((sheet) => sheet !== shadowSheet); } catch {}
       }
     }
     shadowRoots.clear();
+    shadowSheet = null;
+    styleViews.clear();
+    inlineDraft = null;
     handledInteractions = new WeakSet();
   }
 
@@ -5354,6 +5906,7 @@
       stopYouTubeTheme = globalThis.OledNightYouTube.start();
       return;
     }
+    syncSelection();
     // Observer first so shadow roots found during the first pass get watched too.
     // A page background that follows color-scheme reads differently under our
     // forced dark scheme; such pages keep the full switch for polarity checks.
@@ -5361,6 +5914,7 @@
     remeasurePolarity(false);
     schemeSensitive = ["r", "g", "b", "a"].some((channel) => pageColor[channel] !== original[channel]);
     pageColor = original;
+    watchStylePolicy();
     observer = new MutationObserver(onMutations);
     unavailableSheets.clear();
     for(const node of document.querySelectorAll('style, link[rel~="stylesheet"]')) if(isPageSheet(node)) {

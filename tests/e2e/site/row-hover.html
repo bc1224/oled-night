@@ -1,5 +1,5 @@
 <!doctype html><html><head><meta charset="utf-8"><title>Row hover</title><style>
-/* Gmail-shaped dark inbox: about 50 elements per row and a :has() state rule,
+/* Gmail-shaped dark inbox: about 50 elements per row and a :scope state rule,
    which leaves the extension unable to prove what a row hover repaints. */
 body{margin:0;font:14px Arial,sans-serif;background:#111;color:#e3e3e3}
 .list{height:100vh;overflow:auto}
@@ -7,6 +7,7 @@ table{border-collapse:collapse;width:100%;table-layout:fixed}
 tr.zA{height:40px;border-bottom:1px solid #2a2a2a;background:#1f1f1f;cursor:pointer}
 tr.zA:hover{box-shadow:inset 1px 0 0 #3c3c3c,0 1px 3px 0 rgba(0,0,0,.6);z-index:2}
 .zA:hover:has(.att) > .meta{color:#fff}
+:scope tr.zA:hover .snip{color:#bdc1c6}
 .zA.hl{background:#f1f3f4}
 .tools{display:none}tr.zA:hover .tools{display:inline-flex}
 td{padding:0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

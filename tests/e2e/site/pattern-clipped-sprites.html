@@ -1,0 +1,23 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Clipped image controls</title>
+<style>
+body { margin: 24px; background: white; color: #222; font: 16px system-ui }
+nav { display: flex; gap: 20px; align-items: center; background: #f0f4f9; padding: 12px }
+.tile { position: relative; overflow: hidden; width: 20px; height: 20px }
+.strip { position: absolute; left: -20px; top: 0; width: 240px; height: 20px;
+  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='20'%3E%3Cpath fill='%23f52649' d='M6 2h8v16H6z'/%3E%3Cpath fill='%23444746' d='M28 2h4v16h-4zM22 8h16v4H22z'/%3E%3C/svg%3E") }
+#accent .strip { left: 0 }
+#muted .strip { opacity: .55 }
+#authored { filter: grayscale(1) }
+#wide { width: 120px }
+#light { background: #ffdf44 }
+</style>
+<nav aria-label="Tools">
+  <span class="tile" id="add" role="button" aria-label="Add"><i class="strip"></i></span>
+  <span class="tile" id="accent"><i class="strip"></i></span>
+  <span class="tile" id="muted"><i class="strip"></i></span>
+  <span class="tile" id="authored"><i class="strip"></i></span>
+  <span class="tile" id="light"><i class="strip"></i></span>
+  <span class="tile" id="wide"><i class="strip"></i></span>
+</nav>

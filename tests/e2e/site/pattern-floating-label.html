@@ -1,0 +1,17 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Floating fields</title>
+<style>
+body { margin: 30px; background: white; color: #222; font: 16px system-ui }
+label { position: relative; display: block; margin: 24px 0 }
+input { padding: 12px 0 4px; font: inherit; border: none; border-bottom: 1px solid #555; color: #111; background: transparent }
+span { position: absolute; left: 0; bottom: 7px; text-transform: uppercase; pointer-events: none }
+input:focus + span, input:not(:placeholder-shown) + span { bottom: 32px; font-size: 11px }
+#street::placeholder { color: transparent }
+#street:focus::placeholder { color: #555 }
+#town::placeholder { -webkit-text-fill-color: transparent }
+#hint::placeholder { color: #444 }
+</style>
+<label><input id="street" placeholder="Street"><span>Street *</span></label>
+<label><input id="town" placeholder="Town"><span>Town *</span></label>
+<input id="hint" aria-label="Search" placeholder="Search">

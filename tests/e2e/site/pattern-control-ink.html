@@ -1,0 +1,25 @@
+<!doctype html><meta charset="utf-8"><title>Reading preferences</title>
+<style>
+body{font:18px/1.5 system-ui;background:white;color:#161619;margin:32px}
+label,button{display:flex;align-items:center;gap:10px;margin:14px 0}
+button{position:relative;background:#f2f2f4;border:1px solid #ddd;border-radius:9999px;width:40px;height:24px}
+button i{position:absolute;left:3px;width:16px;height:16px;border-radius:50%;background:white}
+button[aria-checked=true]{background:#165486}button[aria-checked=true] i{left:19px}
+.box{appearance:none;position:relative;margin:0;width:20px;height:20px;background:white;border:1px solid #888;border-radius:4px}
+#first:checked:after,.hidden:checked+span:before{content:"";position:absolute;left:6px;top:2px;width:4px;height:10px;transform:rotate(45deg);border:solid black;border-width:0 3px 3px 0}
+.hidden{position:absolute;opacity:0}
+#drawing:checked{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M3 9l4 4 8-9' fill='none' stroke='%23000' stroke-width='3'/%3E%3C/svg%3E")}
+input[type=text]{font:inherit;background:white;border:1px solid #555;padding:6px}
+*::selection{background:#0c0d0e!important;color:#111!important;-webkit-text-fill-color:#111!important}
+</style>
+<h2>Reading preferences</h2>
+<button role="switch" id="track" aria-checked="false" aria-label="Remember settings" onclick="this.setAttribute('aria-checked',this.getAttribute('aria-checked')!=='true')"><span><i id="thumb"></i></span></button>
+<label><input id="first" type="checkbox" class="box" checked>Show page numbers</label>
+<label><input class="hidden" type="checkbox" checked><span id="second" class="box"></span>Show bookmarks</label>
+<label><input id="drawing" class="box" type="checkbox" checked>Show cover</label>
+<p><span id="copy">Select this passage to highlight it.</span></p>
+<input id="note" type="text" value="Reading list" aria-label="List name">
+<div class="sponsors">
+  <a href="#partner"><span class="sponsors__image"><img id="partner" alt="" width="108" height="31" src="brand-wall-sparse.svg"></span></a>
+  <span><img id="catalog" alt="Product photo" width="108" height="31" src="brand-wall-sparse.svg"></span>
+</div>

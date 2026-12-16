@@ -1,0 +1,25 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Unnamed control glyphs</title>
+<style>
+body{margin:0;padding:24px;background:#fff;color:#222;font:16px system-ui,sans-serif}
+.tiles{display:flex;gap:16px}.tile{display:flex;align-items:center;gap:12px;padding:16px;width:260px;border:1px solid #e5e5e5;border-radius:12px;color:#222;text-decoration:none}
+.tile>div{display:flex;align-items:center;gap:12px}
+</style></head><body><h1>Accounts</h1><p>Each tile links to an account.</p>
+<div class="tiles" id="tiles"></div>
+<script>
+const other = `http://localhost:${location.port}/`;
+const tiles = [
+  ["crossGlyph", other + "glyph-7f3a9c.svg", "Active Investing", "Brokerage"],
+  ["localGlyph", "glyph-7f3a9c.svg", "Auto Investing", "Robo"],
+  ["emojiGlyph", other + "glyph-e1f600.svg", "\u{1F600}", "Grinning"],
+  ["colorGlyph", other + "glyph-c0ffee.svg", "Rewards", "Rewards"],
+  ["rasterAvatar", other + "glyph-avatar.png", "Pat Example", "Pat Example"]
+];
+const host = document.getElementById("tiles");
+for (const [id, src, alt, label] of tiles) {
+  const a = document.createElement("a"); a.className = "tile"; a.href = "#" + id;
+  const row = document.createElement("div");
+  const img = document.createElement("img"); img.id = id; img.src = src; img.alt = alt; img.width = 36; img.height = 36;
+  const span = document.createElement("span"); span.textContent = label;
+  row.append(img, span); a.append(row); host.append(a);
+}
+</script></body></html>

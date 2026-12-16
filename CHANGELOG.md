@@ -1,11 +1,77 @@
 # Changelog
 
+## 0.6.117
+
+- Fixed wide white panels around dark forms on split pages. Columns that repeat the page background now blend into the black canvas.
+- Text over an image now follows the background when the image fades away.
+- Made small choice rings and dark icons beside labels easier to see. Embedded graphic buttons keep their artwork and background together.
+- No new permissions. The Chrome theme stays at 1.0.5.
+
+## 0.6.116
+
+- Pages that repeatedly restore their own styles or rebuild list items can stay responsive while OLED Night applies dark colors.
+- OLED Night yields to the browser during rapid redraws and stops caching oversized inline styles, reducing memory use when switching views.
+- No new permissions. The Chrome theme stays at 1.0.5.
+
+## 0.6.115
+
+- Wide logos and stacked mobile wordmarks stay readable on black. Dark lettering gets lighter while bright brand colors stay intact.
+- OLED Night now recognizes logos identified by their surrounding element or an encoded image filename. Small icons in links and buttons are easier to see, too.
+- No new permissions. The Chrome theme stays at 1.0.5.
+
+## 0.6.114
+
+- Product photos stay visible when a gallery blends them into a light background that turns black.
+- Buttons with a second background layer keep their labels readable.
+- Floating field labels no longer overlap hidden placeholder text.
+- Checkboxes and radio buttons with inset marks show which option is selected.
+- Custom checkmarks, nested switch knobs and chart labels stay visible against dark surfaces.
+- White icons inside SVG groups keep their contrast. Dark sponsor logos are easier to see.
+- Selected text has a blue highlight and white lettering in passages and text fields.
+- Background refresh work yields while you type.
+- No new permissions. The Chrome theme stays at 1.0.5.
+
+## 0.6.113
+
+- Google Docs toolbar icons are easier to see on black. Colored icons keep their colors.
+- Dark logos are easier to read, including PNG logos in Invert.
+- Invert does less work when a page updates several things at once. Repeated logos load with fewer image checks.
+- No new permissions. The Chrome theme stays at 1.0.5.
+
+## 0.6.112
+
+- Typing in search boxes on busy sites, like Amazon's search with its live suggestions, responds faster with OLED Night on.
+- Hovering over rows and menus on large pages does less work, so pages stay responsive while you move the mouse.
+- No new permissions; Chrome theme remains 1.0.5.
+
+## 0.6.111
+
+- Search boxes and sign-in fields that sites paint white with a shadow now turn dark, so typed text is readable.
+- Pale shaded areas in light charts stay subtle instead of turning into bright grey blocks.
+- Small dark line icons on buttons and links, like account-type icons, are lightened so they show on black.
+- No new permissions; Chrome theme remains 1.0.5.
+
+## 0.6.110
+
+- Busy pages that change constantly, like inboxes and live feeds, scroll and update more smoothly with OLED Night on, especially on slower computers.
+- No new permissions; Chrome theme remains 1.0.5.
+
+## 0.6.109
+
+- The optional "Leave a rating" link in the popup now appears after three days and three popup opens, instead of a week and five. It still shows at most once and never returns after you click or dismiss it.
+- No new permissions; Chrome theme remains 1.0.5.
+
 ## 0.6.108
 
 - Pages no longer flash bright white while they load. The page stays black until OLED Night has darkened it.
 - Turning OLED Night on over a very large page (for example Slickdeals) no longer freezes it for seconds. The visible part darkens first and the rest follows in small steps.
 - Sections that switch between light and dark themes, such as a panel that changes when you open it, no longer flash white.
 - Short pay-later messages and other small text frames (for example Klarna on Depop) are readable, and see-through frames stay black instead of showing a gray box.
+
+## Chrome theme 1.0.5
+
+- Inactive tabs are true black again in horizontal and vertical tabs. The gray inactive tabs from 1.0.4 were confusing.
+- The toolbar and address bar stay black to the eye: they are now near-black (#101012), just enough for Chrome to draw the active tab and tab dividers.
 
 ## Chrome theme 1.0.4
 

@@ -21,6 +21,8 @@ import { classChurnScenario } from './class-churn-scenario.mjs';
 import { invertParityProbe, judgeInvertParity } from './invert-parity-scenario.mjs';
 import { invertSafetyProbe, judgeInvertSafety } from './invert-safety-scenario.mjs';
 import { surfaceDepthProbe, judgeSurfaceDepth } from './surface-depth-scenario.mjs';
+import { paintedInkContrast, paintedSample } from '../lab/painted-contrast.mjs';
+import { readPng, ringBackdrop, strongestInk } from '../audit/checks.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 // EXT_PATH lets the suite run against an unzipped release instead of the source tree.
@@ -124,6 +126,181 @@ try {
   await resetSettings();
 
   const page = await openTab();
+  const generatedBackdrop = async () => {
+    await page.go(site("127.0.0.1", "pattern-generated-backdrop.html"));
+    const panels = () => page.eval(`['::before','::after'].map(p => getComputedStyle(document.querySelector('article'), p).backgroundColor)`);
+    const sample = async (checkGlyph = false) => {
+      const [w,h] = await page.eval("[innerWidth * devicePixelRatio, innerHeight * devicePixelRatio]");
+      const shot = await send("Page.captureScreenshot", {format:"png"}, page.sessionId);
+      const bytes = Buffer.from(shot.result.data, "base64");
+      if (checkGlyph) {
+        const rect = await page.eval(`(() => {
+          const {x,y,width,height} = document.querySelector('.tool-icon').getBoundingClientRect();
+          return {x:x * devicePixelRatio, y:y * devicePixelRatio, width:width * devicePixelRatio, height:height * devicePixelRatio};
+        })()`);
+        const png = readPng(bytes), ink = strongestInk(png, rect, ringBackdrop(png, rect));
+        check("fine strokes of a remote glyph have visible painted contrast", ink?.ratio >= 3, JSON.stringify(ink));
+      }
+      return [.12,.88].map(x => paintedSample(bytes, w * x, h * .75));
+    };
+    const pixels = await sample(true);
+    check("fixed and absolute generated panels on a dark page paint black", pixels.every(p => p && Math.max(...p) < 15), JSON.stringify(pixels));
+    const row = await page.eval(`(() => {
+      const style = tag => getComputedStyle(document.querySelector(tag));
+      return {canvas:style('header').backgroundColor, ring:style('i').boxShadow, glyph:style('.tool-icon').filter, badge:style('span img').filter};
+    })()`);
+    check("a flat column matching the canvas stays black", lum(row.canvas) === 0, row.canvas);
+    check("the same canvas paint stays black in a nested heading", lum(await page.eval("getComputedStyle(document.querySelector('h2')).backgroundColor")) === 0);
+    const graphic = await page.eval(`(() => {
+      const doc = document.querySelector('iframe').contentDocument;
+      return [doc.documentElement.hasAttribute('data-oled-night-root'),getComputedStyle(doc.querySelector('button')).backgroundColor,getComputedStyle(doc.querySelector('path')).fill];
+    })()`);
+    check("the graphic and face of an embedded image button keep their contrast", graphic[0] && lum(graphic[1]) < .02 && lum(graphic[2]) > .8, JSON.stringify(graphic));
+    const lateFace = await page.eval(`(async () => {
+      const doc = document.querySelectorAll('iframe')[1].contentDocument;
+      const image = doc.querySelector('img');
+      image.src = 'glyph-7f3a9c.svg';
+      await image.decode();
+      await new Promise(resolve => setTimeout(resolve, 350));
+      return getComputedStyle(doc.querySelector('div > div')).backgroundColor;
+    })()`);
+    check("a late-loading graphic keeps its original button color", lateFace === "rgb(255, 216, 20)", lateFace);
+    check("small inset choice rings contrast with their darkened face", /rgb\(160, 160, 168\)/.test(row.ring), row.ring);
+    check("a labelled row glyph stays visible next to a group of untouched badges", row.glyph !== "none" && row.badge === "none", JSON.stringify(row));
+    check("groups of compact wrapped glyphs stay visible", await page.eval("[...document.querySelectorAll('nav img')].every(img => getComputedStyle(img).filter !== 'none')"));
+    const protectedLayers = await page.eval(`[getComputedStyle(document.querySelector('header'),'::before').backgroundColor, getComputedStyle(document.querySelector('aside'),'::after').backgroundColor]`);
+    check("small markers and masked artwork keep their ink", protectedLayers.every(c => lum(c) > .95), JSON.stringify(protectedLayers));
+    await setSettings({siteRules:{"127.0.0.1":"deepen"}});
+    await sleep(500);
+    check("deepen only preserves light generated surfaces", (await panels()).every(c => lum(c) > .85));
+    await resetSettings();
+    await sleep(650);
+    check("automatic mode restores black generated surfaces", (await panels()).every(c => lum(c) < .02));
+    await setSettings({extensionEnabled:false});
+    await sleep(400);
+    check("disabling restores both original generated backgrounds", (await sample()).every(p => p && Math.min(...p) > 240));
+    await resetSettings();
+    await page.go(site("127.0.0.1", "media-underlay-decor.html"));
+    const fade = opacity => page.eval(`(async () => {
+      const title = document.getElementById('photoTitle'), layer = title.parentElement.previousElementSibling;
+      layer.style.transition = 'opacity 450ms linear';
+      getComputedStyle(layer).opacity;
+      layer.style.opacity = ${opacity};
+      await new Promise(resolve => setTimeout(resolve, 100));
+      const during = Number(getComputedStyle(layer).opacity);
+      await new Promise(resolve => setTimeout(resolve, 700));
+      return {during, after:Number(getComputedStyle(layer).opacity), ink:getComputedStyle(title).color};
+    })()`);
+    const hidden = await fade(0);
+    check("text follows a backdrop that fades away after measurement", hidden.during > 0 && hidden.after === 0 && lum(hidden.ink) > .3, JSON.stringify(hidden));
+    const visible = await fade(1);
+    check("the same label gets its original ink back when the image returns", visible.after === 1 && lum(visible.ink) < .05, JSON.stringify(visible));
+  };
+  if (process.env.OLED_TEST_SCOPE === "backdrop") { await generatedBackdrop(); break suite; }
+  const renderFeedback = async () => {
+    await page.go(site("127.0.0.1", "pattern-render-feedback.html"));
+    await page.eval("document.querySelector('button').click()");
+    await sleep(350);
+    const first = await page.eval("state()");
+    await sleep(150);
+    const last = await page.eval("state()");
+    check("a style-owning component settles without starving frames", first.frames === 5 && first.deliveries > 0 &&
+      first.deliveries < 10 && first.deliveries === last.deliveries, JSON.stringify({first,last}));
+    const paint = await page.eval("[...document.querySelectorAll('article')].map(row => [getComputedStyle(row).backgroundColor, getComputedStyle(row).color])");
+    check("the list stays readable after a style conflict", paint.length === 2 &&
+      paint.every(([bg, ink]) => lum(bg) < .05 && lum(ink) > .5), JSON.stringify(paint));
+    await setSettings({extensionEnabled: false});
+    await sleep(250);
+    check("disabling removes fallback paint and preserves the component's own style", await page.eval(`(() => {
+      const row = document.querySelector("article");
+      return !row.hasAttribute("data-oled-night") && !row.hasAttribute("data-oled-night-paint") &&
+        getComputedStyle(row).backgroundColor === "rgb(255, 255, 255)" && row.style.transform === "translateY(2px)";
+    })()`));
+    await resetSettings();
+    await sleep(300);
+    const count = await page.eval("rebuild()");
+    check("replacing the entire row yields and settles", count.first > 0 && count.first < 32 && count.first === count.renders, JSON.stringify(count));
+    await sleep(100);
+    check("the final replacement is still themed", lum(await page.eval("getComputedStyle(document.querySelector('article')).backgroundColor")) < .05);
+    const retained = async () => {
+      await send("HeapProfiler.collectGarbage", {}, page.sessionId);
+      return (await send("Memory.getDOMCounters", {}, page.sessionId)).result.nodes;
+    };
+    const before = await retained();
+    await page.eval(`(async () => {
+      const item = document.querySelector("article"), payload = "x".repeat(32768);
+      for (let i = 0; i < 128; i++) {
+        item.style.setProperty("--thumbnail", '"' + i + payload + '"');
+        await Promise.resolve();
+        await Promise.resolve();
+      }
+      item.style.removeProperty("--thumbnail");
+    })()`);
+    await sleep(100);
+    const after = await retained();
+    check("old oversized style declarations release their parsing nodes", after - before < 32, JSON.stringify({before, after}));
+    const burst = await page.eval("rebuild(true)");
+    check("repeated subtree replacements yield to painting even without a stable row", burst > 0 && burst < 32, burst);
+    await page.eval("showScreen('First')");
+    await sleep(450);
+    const switches = await page.eval(`(async () => {
+      const list = document.querySelector("main"), tail = document.querySelector("footer");
+      const old = getComputedStyle(tail).color;
+      const repeated = new Set();
+      const watch = new MutationObserver(records => {
+        for (const {target} of records) if (target.localName === "article" && target.isConnected) repeated.add(target);
+      });
+      watch.observe(list, {subtree:true, attributes:true, attributeFilter:["data-oled-night-measure", "data-oled-night-measure-self"]});
+      document.documentElement.classList.add("alternate");
+      showScreen("Next");
+      const caption = document.createElement("span");
+      caption.textContent = "Updated caption";
+      list.lastChild.appendChild(caption);
+      await new Promise(done => requestAnimationFrame(done));
+      document.querySelector("style:not([id])").sheet.insertRule("main article span { color: rgb(160, 0, 0) }");
+      await new Promise(done => setTimeout(done, 1600));
+      watch.disconnect();
+      return {repeated:repeated.size, old, current:getComputedStyle(tail).color, last:getComputedStyle(list.lastChild).backgroundColor,
+        caption:getComputedStyle(caption).color};
+    })()`);
+    const [r, g] = switches.caption.match(/\d+/g).map(Number);
+    check("navigation still measures transparent labels after late style changes", r > 180 && r > g + 40, switches.caption);
+    check("navigation rechecks old content without remeasuring the newly painted list",
+      switches.repeated < 64 && switches.current !== switches.old && lum(switches.last) < .05, JSON.stringify(switches));
+  };
+  if (process.env.OLED_TEST_SCOPE === "render-feedback") { await renderFeedback(); break suite; }
+  const wrappedWordmarks = async () => {
+    await page.go(site("127.0.0.1", "pattern-wrapped-wordmark.html"));
+    const bounds = await page.eval(`['wide','compact','encoded'].map(id => {
+      const img = document.getElementById(id);
+      const {x, y, width, height} = img.getBoundingClientRect();
+      return {id, x:x*devicePixelRatio, y:y*devicePixelRatio, width:width*devicePixelRatio, height:height*devicePixelRatio};
+    })`);
+    const checkPaint = async mode => {
+      const shot = await send("Page.captureScreenshot", {format:"png"}, page.sessionId);
+      const bytes = Buffer.from(shot.result.data, "base64");
+      for (const rect of bounds) {
+        const bg = paintedSample(bytes, rect.x + 2, rect.y + 2);
+        const ink = paintedInkContrast(bytes, {...rect, x:rect.x + rect.width * .2, width:rect.width * .7}, bg);
+        check(`${mode}: ${rect.id} wrapped wordmark has readable lettering on dark`, Math.max(...bg) < 60 && ink.ok, JSON.stringify(ink));
+        if (mode === "auto") {
+          const accent = paintedSample(bytes, rect.x + rect.width / 12, rect.y + rect.height / 2);
+          check(rect.id + " wrapped wordmark preserves its orange accent", accent.join() === "255,158,0", JSON.stringify(accent));
+        }
+      }
+    };
+    await checkPaint("auto");
+    check("a small picture identified as the link icon has visible ink", await page.eval(
+      "getComputedStyle(document.getElementById('linked')).filter.includes('oled-night-logo-ink')"));
+    check("wide illustrations and product photos stay unfiltered", await page.eval(
+      "['banner','merchandise'].every(id => getComputedStyle(document.getElementById(id)).filter === 'none')"));
+    await setSettings({siteRules:{"127.0.0.1":"invert"}});
+    await sleep(600);
+    check("wordmark page switched to Invert", await page.eval("getComputedStyle(document.documentElement).filter.includes('invert(1)')"));
+    await checkPaint("invert");
+    await setSettings({siteRules:{}});
+  };
+  if (process.env.OLED_TEST_SCOPE === "wordmarks") { await wrappedWordmarks(); break suite; }
   const toggleChecks = async () => {
     await setSettings({extensionEnabled:false,globalEnabled:true});
     await page.go(site("127.0.0.1", "toggle-large.html"), 2500);
@@ -197,6 +374,117 @@ try {
     check(`light surface guard: frame text on ${name} reaches 4.5:1`, result.themed && result.ratio >= 4.5, JSON.stringify(result));
   check("light surface guard: a frame over a dark-mapped page stays transparent with light ink", framed[4].themed && framed[4].transparentFrame && lum(framed[4].ink) > .5 && framed[4].ratio >= 4.5, JSON.stringify(framed[4]));
   if (process.env.OLED_TEST_SCOPE === "guard") break suite;
+
+  await generatedBackdrop();
+  await renderFeedback();
+
+  await page.go(site("127.0.0.1", "pattern-text-clipped-field.html"));
+  const pairRatio = (a, b) => (Math.max(lum(a), lum(b)) + .05) / (Math.min(lum(a), lum(b)) + .05);
+  for (const id of ["clipped", "clippedSearch"]) {
+    const shadow = await css(id, "boxShadow"), ink = await css(id, "color");
+    const fill = (shadow.match(/rgba?\([^)]*\)/) || [])[0];
+    check(`text-clipped field: ${id} paints its inset-shadow box dark under light ink`, !!fill && lum(fill) < .05 && pairRatio(ink, fill) >= 4.5, `${shadow} / ${ink}`);
+  }
+  check("text-clipped field: a plain light field still darkens", lum(await css("plain", "backgroundColor")) < .05);
+  await page.go(site("127.0.0.1", "pattern-pale-chart-tint.html"));
+  check("pale chart tint: a neutral area barely off the plot stays a faint tint", lum(await css("tint", "fill")) < .05, await css("tint", "fill"));
+  check("pale chart tint: dark and mid neutral series stay light", lum(await css("bar", "fill")) > .2 && lum(await css("midBar", "fill")) > .2, `${await css("bar", "fill")} / ${await css("midBar", "fill")}`);
+  check("pale chart tint: the colored line keeps its color", (await css("line", "stroke")) === "rgb(27, 194, 69)");
+  await page.go(site("127.0.0.1", "pattern-unnamed-control-glyph.html"), 1200);
+  const glyphMarks = id => page.eval(`(e => ({ invert: e.hasAttribute('data-oled-night-logo'), ink: e.hasAttribute('data-oled-night-logo-ink'), filter: getComputedStyle(e).filter }))(document.getElementById(${JSON.stringify(id)}))`);
+  const crossGlyph = await glyphMarks("crossGlyph"), localGlyph = await glyphMarks("localGlyph");
+  check("unnamed control glyph: a dark cross-origin line icon in a labelled link is lifted", crossGlyph.ink || crossGlyph.invert, JSON.stringify(crossGlyph));
+  check("unnamed control glyph: a dark same-origin line icon in a labelled link is lifted", localGlyph.invert || localGlyph.ink, JSON.stringify(localGlyph));
+  const emojiGlyph = await glyphMarks("emojiGlyph"), colorGlyph = await glyphMarks("colorGlyph"), rasterAvatar = await glyphMarks("rasterAvatar");
+  check("unnamed control glyph: emoji, raster avatars and colored glyphs are never inverted",
+    !emojiGlyph.invert && !emojiGlyph.ink && !rasterAvatar.invert && !rasterAvatar.ink && !colorGlyph.invert, JSON.stringify({ emojiGlyph, rasterAvatar, colorGlyph }));
+  await page.go(site("127.0.0.1", "pattern-clipped-sprites.html"));
+  const centers = await page.eval("[...document.querySelectorAll('.tile')].map(e => { const r = e.getBoundingClientRect(); return [(r.left + 10) * devicePixelRatio, (r.top + 10) * devicePixelRatio] })");
+  const stripShot = await send("Page.captureScreenshot", {format:"png"}, page.sessionId);
+  const [addInk, accentInk, mutedInk] = centers.slice(0, 3).map(point => paintedSample(Buffer.from(stripShot.result.data, "base64"), ...point));
+  check("clipped sprites: dark glyphs paint near-white on a dark toolbar", addInk.every(c => c >= 220), JSON.stringify(addInk));
+  check("clipped sprites: the colored cell keeps its pixels", accentInk.join() === "245,38,73", JSON.stringify(accentInk));
+  check("clipped sprites: translucent strokes stay lighter than the bar and dimmer than solid strokes",
+    mutedInk.every(c => c >= 120 && c < 175), JSON.stringify(mutedInk));
+  check("clipped sprites: authored filters, opaque faces and large artwork are left alone",
+    (await css("authored", "filter")) === "grayscale(1)" && (await css("light", "filter")) === "none" && (await css("wide", "filter")) === "none");
+  await page.go(site("127.0.0.1", "pattern-blended-photo.html"));
+  const photoPoint = await page.eval("(() => { const r = document.images[0].getBoundingClientRect(); return [(r.x + r.width / 2) * devicePixelRatio, (r.y + r.height / 2) * devicePixelRatio] })()");
+  const photoShot = await send("Page.captureScreenshot", {format:"png"}, page.sessionId);
+  const photoInk = paintedSample(Buffer.from(photoShot.result.data, "base64"), ...photoPoint);
+  check("blended photo: a wrapper cannot multiply the subject into the black page",
+    photoInk.every((c, i) => Math.abs(c - [120, 80, 64][i]) <= 5), JSON.stringify(photoInk));
+  await page.go(site("127.0.0.1", "pattern-layered-actions.html"));
+  for (const [id, label, layer] of [["primary", "primary", "::before"], ["alternate", "caption", "::after"]]) {
+    const surface = await css(id, "backgroundColor", layer), ink = await css(label, "color");
+    check(`layered actions: ${id} text contrasts with its visible face`, pairRatio(surface, ink) >= 7, `${ink} on ${surface}`);
+  }
+  check("layered actions: small accents and colored actions retain their own paint",
+    lum(await css("small", "backgroundColor", "::before")) < .1 && (await css("accent", "backgroundColor", "::before")) === "rgb(18, 101, 80)");
+  await page.go(site("127.0.0.1", "pattern-floating-label.html"));
+  for (const id of ["street", "town"]) {
+    const fill = await css(id, "webkitTextFillColor", "::placeholder");
+    check(`floating label: ${id} keeps the duplicate placeholder hidden`, fill === "rgba(0, 0, 0, 0)", fill);
+  }
+  check("floating label: ordinary hint is readable", lum(await css("hint", "webkitTextFillColor", "::placeholder")) > .4);
+  await page.eval("document.getElementById('street').focus()");
+  await sleep(450);
+  check("floating label: focused hint appears once the label moves", lum(await css("street", "webkitTextFillColor", "::placeholder")) > .4);
+  await page.eval("document.getElementById('street').blur()");
+  await sleep(450);
+  check("floating label: leaving an empty field hides its hint again", (await css("street", "webkitTextFillColor", "::placeholder")) === "rgba(0, 0, 0, 0)");
+  await page.go(site("127.0.0.1", "pattern-inset-choices.html"));
+  const checkChoices = async (state, selected) => {
+    const marks = await page.eval(`Array.from(document.querySelectorAll('span'), node => {
+      const s = getComputedStyle(node, '::before');
+      return [s.backgroundColor, s.borderTopColor, s.outlineColor];
+    })`);
+    check(`inset choices: distinguish every selected and empty marker ${state}`, marks.length === selected.length &&
+      marks.every(([dot, gap, edge], i) => pairRatio(edge, gap) >= 3 && lum(gap) < .05 &&
+        (selected[i] ? pairRatio(dot, gap) >= 4.5 : lum(dot) < .05)), JSON.stringify(marks));
+  };
+  await checkChoices("initially", [true, true, false]);
+  await page.eval("document.querySelector('input').click(); document.querySelectorAll('input')[2].click()");
+  await sleep(450);
+  await checkChoices("after toggling", [false, false, true]);
+  await page.go(site("127.0.0.1", "pattern-control-ink.html"));
+  check("sponsor: a compact mark in a sponsor link is readable while the product image is unchanged",
+    /invert|oled-night-logo-ink/.test(await css("partner", "filter")) && (await css("catalog", "filter")) === "none");
+  for (const state of ["off", "on"]) {
+    const track = await css("track", "backgroundColor"), knob = await css("thumb", "backgroundColor");
+    check(`nested switch: ${state} track and knob stay distinct`, pairRatio(track, knob) >= 3 &&
+      (state === "on" || pairRatio(track, "rgb(0,0,0)") >= 3), JSON.stringify({ track, knob }));
+    await page.eval("document.getElementById('track').click()");
+    await sleep(250);
+  }
+  for (const [id, pseudo] of [["first", "::after"], ["second", "::before"]]) {
+    const edge = await css(id, "borderRightColor", pseudo);
+    check(`checkbox: ${id} painted tick contrasts with the face`, pairRatio(edge, await css(id, "backgroundColor")) >= 4.5, edge);
+  }
+  const tickPoint = await page.eval("(() => { const r = document.querySelector('#drawing').getBoundingClientRect(); return [(r.x+8)*devicePixelRatio,(r.y+13)*devicePixelRatio] })()");
+  const tickShot = await send("Page.captureScreenshot", {format:"png"}, page.sessionId);
+  const tickPaint = paintedSample(Buffer.from(tickShot.result.data, "base64"), ...tickPoint);
+  check("checkbox: embedded dark vector checkmark is legible", tickPaint.every(c => c >= 160), JSON.stringify(tickPaint));
+  await page.eval("document.querySelectorAll('label input').forEach(e => e.click())");
+  await sleep(250);
+  check("checkbox: empty controls stay empty", (await css("first", "content", "::after")) === "none" &&
+    (await css("second", "content", "::before")) === "none" && (await css("drawing", "backgroundImage")) === "none");
+  for (const id of ["copy", "note"]) {
+    await page.eval(id === "copy" ? "getSelection().selectAllChildren(document.getElementById('copy'))" : "document.getElementById('note').select()");
+    await sleep(150);
+    const highlight = await css(id, "backgroundColor", "::selection"), letters = await css(id, "color", "::selection");
+    check(`selection: ${id} is distinct on black with readable ink`, pairRatio(highlight, "rgb(0,0,0)") >= 3 &&
+      pairRatio(highlight, letters) >= 4.5 && pairRatio(highlight, await css(id, "webkitTextFillColor", "::selection")) >= 4.5, JSON.stringify({highlight, letters}));
+  }
+  await page.go(site("127.0.0.1", "pattern-svg-tooltip.html"));
+  await page.eval("document.querySelector('#chart').dispatchEvent(new MouseEvent('mousemove', {clientX:180,clientY:160}))");
+  await sleep(250);
+  const tooltipInk = await page.eval("getComputedStyle(document.querySelector('#tip text')).fill");
+  check("chart: dark text on a recolored tooltip stays legible", pairRatio(tooltipInk, "rgb(0,0,0)") >= 4.5, tooltipInk);
+  await page.go(site("127.0.0.1", "dark-checkboxes.html"));
+  check("grouped vector: an unpainted container cannot invert white ink to black", (await css("grouped", "filter")) === "none" &&
+    lum(await page.eval("getComputedStyle(document.querySelector('#grouped path')).fill")) > .6);
+  if (process.env.OLED_TEST_SCOPE === "paint-patterns") break suite;
 
   await page.go(site("127.0.0.1", "indicators.html"));
   const contrast = (a,b) => (Math.max(lum(a),lum(b))+.05)/(Math.min(lum(a),lum(b))+.05);
@@ -865,6 +1153,9 @@ try {
   check("invert mode flips page, flips images back", /invert\(1\)/.test(await other.eval("getComputedStyle(document.documentElement).filter")) && /invert\(1\)/.test(await other.eval("getComputedStyle(document.getElementById('photo')).filter")));
   await other.go(site("localhost", "invert-safety.html"), 1800);
   for (const [name, ok, detail] of judgeInvertSafety(await other.eval(`(${invertSafetyProbe.toString()})()`))) check(name, ok, detail);
+  await other.go(site("localhost", "known-gaps.html"));
+  check("invert: dark raster wordmark in a home link stays readable",
+    await other.eval("(/oled-night-logo-ink.*invert/.test(getComputedStyle(document.getElementById('homeImg')).filter))"));
   await other.go(site("localhost", "invert-dark-page.html"), 1200);
   const darkInvert = await other.eval("({root:getComputedStyle(document.documentElement).filter,header:getComputedStyle(document.getElementById('header')).backgroundColor,fade:getComputedStyle(document.getElementById('mockFade')).backgroundImage,marked:document.querySelectorAll('[data-oled-night-scrim]').length})");
   check("invert on a dark page: its frosted header and fades invert with the page", /invert\(1\)/.test(darkInvert.root) && darkInvert.header === "rgba(8, 9, 10, 0.8)" && !/255, 255, 255/.test(darkInvert.fade) && darkInvert.marked === 0, JSON.stringify(darkInvert));
@@ -1025,6 +1316,7 @@ try {
   const card = await frameRead("cardFrame"), clear = await frameRead("clearFrame");
   check("survey frame: text inside a white iframe card stays readable", /^rgb/.test(card.backdrop) && ratio(card.ink, card.backdrop) >= 4.5, JSON.stringify(card));
   check("survey frame: a frame with no background of its own stays transparent", clear.transparent && lum(clear.ink) > .5, JSON.stringify(clear));
+  await wrappedWordmarks();
   // Late logos: a placeholder swapped for a dark wordmark is sampled again.
   await page.go(site("127.0.0.1", "late-logos.html"));
   const hasLogoMark = id => page.eval(`(e => e.hasAttribute('data-oled-night-logo') || e.hasAttribute('data-oled-night-logo-ink'))(document.getElementById(${JSON.stringify(id)}))`);
@@ -1037,8 +1329,13 @@ try {
   // Logo budget: an in-app navigation gets a fresh sampling budget.
   await page.go(site("127.0.0.1", "logo-budget.html"));
   check("logo budget: the first wall of logos is sampled", await hasLogoMark("logo-0"));
+  check("logo budget: repeated images stay readable beyond the sampling limit", await hasLogoMark("logo-84"));
   await page.eval("navigateApp()"); await sleep(900);
   check("logo budget: a logo after single-page navigation is still sampled", await hasLogoMark("afterNav"), await css("afterNav", "filter"));
+  await page.go(site("127.0.0.1", "known-gaps.html"));
+  check("home links: compact vector, raster and background wordmarks have visible ink",
+    lum(await page.eval("getComputedStyle(document.querySelector('#homeSvg path')).fill")) > .4 &&
+    await hasLogoMark("homeImg") && (await css("bgLogo", "filter")).includes("oled-night-logo-ink"));
   // Brand wall (contentrewards.com): dark SVG files named only by brand.
   await page.go(site("127.0.0.1", "brand-wall.html"), 1200);
   const wallInverted = async id => (await page.eval(`document.getElementById(${JSON.stringify(id)}).hasAttribute('data-oled-night-logo')`)) && /invert/.test(await css(id, "filter"));
@@ -1207,7 +1504,12 @@ try {
   check('slider changes do not rescan the document',await page.eval("window.tuningWatch.disconnect();window.tuningPasses===0"));
   check("slider step is cheap", slider < 120, `${slider} ms per step`);
   if (!churn.ok || slider >= 120 || process.env.OLED_PROFILE_ROWS) await rowPerformanceDiagnostic({send,page,extension:ext,url:site('127.0.0.1','rows.html'),workload:churnWorkload,root:EXT});
+  await page.go(site("127.0.0.1", "rows.html"), 2500);
   await previewTuningScenario({page,ext,url:site('127.0.0.1','rows.html'),check,sleep});
+  await resetSettings(); await sleep(400);
+  await page.go(site("127.0.0.1", "pattern-strict-style-csp.html"), 1500);
+  const cspRows = await page.eval(`(()=>{const row=document.querySelector('.row');return {blocked:getComputedStyle(document.querySelector('.row:last-child')).paddingTop,bg:getComputedStyle(row).backgroundColor,ink:getComputedStyle(row.firstElementChild).color,vars:/--oln-bg/.test(row.getAttribute('style')||'')}})()`);
+  check("rows under a strict style CSP are still recolored inline", cspRows.vars && lum(cspRows.bg) < 0.02 && lum(cspRows.ink) > 0.3 && cspRows.blocked === "4px", JSON.stringify(cspRows));
 
   await resetSettings();
   await page.go(site("127.0.0.1", "light.html"));

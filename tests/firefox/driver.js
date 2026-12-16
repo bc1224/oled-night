@@ -122,11 +122,50 @@
       const banner = css('cb-banner').backgroundColor;
       return ratio(css('cb-settings').color, banner) >= 4.5 && ratio(css('cb-text').color, banner) >= 4.5;
     }));
+    await open('pattern-generated-backdrop.html');
+    check('large light generated panels darken without losing small markers', await inspect(() => {
+      const channel = (tag, pseudo) => parseInt(getComputedStyle(document.querySelector(tag), pseudo).backgroundColor.match(/\d+/)[0]);
+      return channel('article', '::before') < 15 && channel('article', '::after') < 15 &&
+        channel('header', '::before') === 255 && channel('aside', '::after') === 255 &&
+        channel('header') === 0 && channel('h2') === 0 && getComputedStyle(document.querySelector('i')).boxShadow.includes('160, 160, 168');
+    }));
+    await open('pattern-render-feedback.html');
+    await inspect(() => document.querySelector('button').click());
+    await wait(450);
+    check('a style-owning component stays dark without endless repairs', await inspect(() => {
+      const row = document.querySelector('article');
+      const count = Number(row.dataset.conflicts);
+      return count > 0 && count < 10 && row.style.transform === 'translateY(2px)' &&
+        parseInt(getComputedStyle(row).backgroundColor.match(/\d+/)[0]) < 30 &&
+        parseInt(getComputedStyle(row).color.match(/\d+/)[0]) > 180;
+    }));
+    await open('media-underlay-decor.html');
+    await inspect(() => {
+      const layer = document.getElementById('photoTitle').parentElement.previousElementSibling;
+      layer.style.transition = 'opacity 450ms linear';
+      getComputedStyle(layer).opacity;
+      layer.style.opacity = '0';
+    });
+    await wait(900);
+    check('text over a fading picture follows the final backdrop', await inspect(() =>
+      parseInt(getComputedStyle(document.getElementById('photoTitle')).color.match(/\d+/)[0]) > 100));
+    await open('pattern-clipped-sprites.html');
+    check('clipped sprites use a local ink filter only on transparent icon cells', await inspect(() => {
+      const filter = id => getComputedStyle(document.getElementById(id)).filter;
+      return filter('add').includes('oled-night-sprite-ink') && filter('authored') === 'grayscale(1)' &&
+        filter('wide') === 'none' && filter('light') === 'none';
+    }));
     await open('logo-tiles.html');
     check('compact background-image logo keeps its light plate', await inspect(() => {
       const lum = value => {const c=value.match(/[\d.]+/g).slice(0,3).map(x=>{const v=+x/255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4});return c[0]*.2126+c[1]*.7152+c[2]*.0722};
       const bg = id => getComputedStyle(document.getElementById(id)).backgroundColor;
       return lum(bg('logoTile')) > .6 && lum(bg('plainTile')) < .05;
+    }));
+    await open('pattern-wrapped-wordmark.html');
+    check('wrapped wordmarks receive ink correction without filtering wide illustrations or products', await inspect(() => {
+      const filter = id => getComputedStyle(document.getElementById(id)).filter;
+      return ['wide', 'compact', 'encoded', 'linked'].every(id => filter(id).includes('oled-night-logo-ink')) &&
+        ['banner', 'merchandise'].every(id => filter(id) === 'none');
     }));
     await open('brand-wall.html');
     const wall = await inspect(() => {
@@ -318,6 +357,40 @@
     check('Gmail ellipsis visible', await inspect(() => getComputedStyle(document.getElementById('ellipsis')).filter.includes('invert(1)')));
     check('Gmail native-dark shell leaves logo uninverted', await inspect(() => !getComputedStyle(document.getElementById('mailLogo')).filter.includes('invert')));
     check('Gmail ordinary remote image unchanged', await inspect(() => getComputedStyle(document.getElementById('mailPhoto')).filter === 'none'));
+    await open('pattern-blended-photo.html');
+    check('photo stays visible through the custom image wrapper', await inspect(() =>
+      document.images[0].naturalWidth > 0 && getComputedStyle(document.querySelector('responsive-image')).mixBlendMode === 'normal'));
+    await open('pattern-layered-actions.html');
+    check('layered actions keep the light button face under dark labels', await inspect(() =>
+      ['primary', 'alternate'].every(id => {
+        const action = document.getElementById(id);
+        const layer = getComputedStyle(action, id === 'primary' ? '::before' : '::after');
+        return layer.backgroundColor === getComputedStyle(action).backgroundColor && parseInt(layer.backgroundColor.match(/\d+/)[0]) > 200;
+      })));
+    await open('pattern-floating-label.html');
+    check('hidden placeholders remain transparent under floating labels', await inspect(() =>
+      ['street', 'town'].every(id => getComputedStyle(document.getElementById(id), '::placeholder').webkitTextFillColor === 'rgba(0, 0, 0, 0)')));
+    await open('pattern-inset-choices.html');
+    check('inset checkbox and radio marks differ from the empty choice', await inspect(() => {
+      const [box, radio, empty] = Array.from(document.querySelectorAll('span'), node => getComputedStyle(node, '::before'));
+      return box.backgroundColor === radio.backgroundColor && parseInt(radio.backgroundColor.match(/\d+/)[0]) > 180 &&
+        radio.borderTopColor === 'rgb(0, 0, 0)' && empty.backgroundColor === 'rgba(0, 0, 0, 0)';
+    }));
+      await open('pattern-control-ink.html');
+      check('nested switch has a light knob and a visible track', await inspect(() => {
+        const red = id => parseInt(getComputedStyle(document.getElementById(id)).backgroundColor.match(/\d+/)[0]);
+        return red('track') >= 90 && red('thumb') > 220;
+      }));
+      check('custom checkbox ticks stay light', await inspect(() =>
+        [['first', '::after'], ['second', '::before']].every(([id, pseudo]) =>
+          getComputedStyle(document.getElementById(id), pseudo).borderRightColor === 'rgb(245, 245, 245)')));
+      await inspect(() => { getSelection().selectAllChildren(document.getElementById('copy')); return true; });
+      await wait(200);
+      check('selected passage and text field override an invisible highlight', await inspect(() =>
+        ['copy', 'note'].every(id => {
+          const style = getComputedStyle(document.getElementById(id), '::selection');
+          return style.backgroundColor === 'rgb(23, 105, 201)' && style.color === 'rgb(255, 255, 255)';
+        })));
     await open('shop.html');
     check('dark square app icon keeps its original colors', await inspect(() => {
       const icon = document.getElementById('darkAppIcon');
@@ -448,6 +521,11 @@
     check('master keyboard shortcut registered', (await browser.commands.getAll()).some(c => c.name === 'toggle-extension' && c.shortcut));
     check('alternate site keyboard shortcut registered', (await browser.commands.getAll()).some(c => c.name === 'toggle-site-backup' && c.shortcut));
     check('alternate master keyboard shortcut registered', (await browser.commands.getAll()).some(c => c.name === 'toggle-extension-backup' && c.shortcut));
+    await browser.storage.sync.clear(); await wait(400);
+    await open('pattern-strict-style-csp.html');
+    const cspRows=await inspect(()=>{const row=document.querySelector('.row'),lum=c=>{const v=(c.match(/[\d.]+/g)||[]).slice(0,3).map(n=>+n/255);return 0.2126*v[0]+0.7152*v[1]+0.0722*v[2]};
+      return {bg:getComputedStyle(row).backgroundColor,ink:getComputedStyle(row.firstElementChild).color,vars:/--oln-bg/.test(row.getAttribute('style')||''),blocked:getComputedStyle(document.querySelector('.row:last-child')).paddingTop,dark:lum(getComputedStyle(row).backgroundColor)<0.05,light:lum(getComputedStyle(row.firstElementChild).color)>0.5}});
+    check('rows under a strict style CSP are still recolored inline',cspRows.vars&&cspRows.dark&&cspRows.light&&cspRows.blocked==='4px',JSON.stringify(cspRows));
     for (const page of ['options.html', 'popup.html']) {
       let resolveUI;
       const uiResult = new Promise(r => { resolveUI = r; });
