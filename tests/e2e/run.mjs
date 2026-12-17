@@ -269,6 +269,45 @@ try {
       switches.repeated < 64 && switches.current !== switches.old && lum(switches.last) < .05, JSON.stringify(switches));
   };
   if (process.env.OLED_TEST_SCOPE === "render-feedback") { await renderFeedback(); break suite; }
+  const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+  const toolbarInk = async () => {
+    await page.go(site("127.0.0.1", "pattern-toolbar-ink.html"));
+    const capture = async () => {
+      const points = await page.eval(`['tint','lit','brand','dim','masked','white','mark','reuse','badge','client','proxy','heading','painted','action','cutout','line','row','signal','bookmark','stat'].map(id=>{
+        const r=document.getElementById(id).getBoundingClientRect();
+        return [id,(r.x+r.width/2)*devicePixelRatio,(r.y+r.height/2)*devicePixelRatio];
+      })`);
+      const shot = await send("Page.captureScreenshot", {format:"png"}, page.sessionId);
+      const bytes = Buffer.from(shot.result.data,"base64");
+      return Object.fromEntries(points.map(([id,x,y]) => [id,paintedSample(bytes,x,y)]));
+    };
+    const pixels = await capture();
+    for (const id of ["tint","lit","dim","masked","mark","reuse","badge","client","proxy","heading","painted","cutout","line","row"]) {
+      check("toolbar: readable " + id, lum(pixels[id].join()) > .23, JSON.stringify(pixels[id]));
+    }
+    const art = await page.eval("['download','fine'].map(id=>getComputedStyle(document.getElementById(id)).filter)");
+    check("toolbar: a faded action uses glyph contrast and a wide inscription keeps colored ink", art[0].includes("oled-night-glyph-ink") && art[1].includes("oled-night-logo-ink"), JSON.stringify(art));
+    const tiles = await page.eval("['author','square'].map(id=>getComputedStyle(document.getElementById(id)).backgroundColor)");
+    check("toolbar: small round bylines and square partner marks retain a light backing", tiles.every(c=>lum(c) > .55), JSON.stringify(tiles));
+    check("toolbar: inherited symbol paint stays readable", lum(pixels.bookmark.join()) > .23, JSON.stringify(pixels.bookmark));
+    check("toolbar: small glyph on a darkened patterned panel stays readable", lum(pixels.stat.join()) > .23, JSON.stringify(pixels.stat));
+    check("toolbar: saturated red stays red when lettering brightens", pixels.signal.join() === "255,0,0", JSON.stringify(pixels.signal));
+    const arrow = await page.eval("getComputedStyle(document.getElementById('arrow'),'::before').backgroundColor");
+    check("toolbar: generated diagonal strokes stay visible", lum(arrow) > .25, arrow);
+    check("toolbar: accent stays blue", pixels.brand[2] > pixels.brand[0] + 60, JSON.stringify(pixels.brand));
+    const link = await page.eval("getComputedStyle(document.getElementById('action').parentElement).backgroundColor");
+    check("toolbar: white glyph stays readable when a dark action turns light", ratio(link, pixels.action.join()) >= 3, JSON.stringify([link,pixels.action]));
+    const face = await page.eval("getComputedStyle(document.getElementById('white')).backgroundColor");
+    check("toolbar: glyph contrasts with mapped button face", ratio(face, pixels.white.join()) >= 3, JSON.stringify([face,pixels.white]));
+    await page.eval("document.getElementById('tint').style.filter = 'invert(1)'");
+    await sleep(350);
+    check("toolbar: live light filter is not doubled", await page.eval("getComputedStyle(document.getElementById('tint')).filter") === "invert(1)");
+    await page.eval("document.getElementById('line').parentElement.classList.add('ready')");
+    await sleep(500);
+    const updated = await capture();
+    check("toolbar: refreshing a link keeps its icon readable", lum(updated.line.join()) > .23, JSON.stringify(updated.line));
+  };
+  if (process.env.OLED_TEST_SCOPE === "toolbar") { await toolbarInk(); break suite; }
   const scoreGlyphs = async () => {
     await page.go(site("127.0.0.1", "pattern-score.html"));
     const samples = async () => {
@@ -771,7 +810,6 @@ try {
   const suggestionInk = await css("suggestionText", "color"), suggestionHint = await css("suggestionHint", "color"), searchInk = await css("mailSearchInput", "color");
   check("gmail: primary and secondary suggestions are readable", lum(suggestionInk) > 0.5 && lum(suggestionHint) > 0.3 && lum(searchInk) > 0.25, `${suggestionInk} / ${suggestionHint} / ${searchInk}`);
 
-  const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
   const noticeBg = await css("mailNotice", "backgroundColor");
   const noticeInk = [await css("mailNotice", "color"), await css("mailNoticeShow", "color"), await css("mailNoticeIgnore", "color")];
   check("gmail: tinted notice bar text and links stay readable", noticeInk.every(ink => ratio(ink, noticeBg) >= 4.5), `${noticeBg}: ${noticeInk.join(" / ")}`);
@@ -1386,6 +1424,7 @@ try {
   check("survey frame: a frame with no background of its own stays transparent", clear.transparent && lum(clear.ink) > .5, JSON.stringify(clear));
   await scoreGlyphs();
   await wrappedWordmarks();
+  await toolbarInk();
   // Late logos: a placeholder swapped for a dark wordmark is sampled again.
   await page.go(site("127.0.0.1", "late-logos.html"));
   const hasLogoMark = id => page.eval(`(e => e.hasAttribute('data-oled-night-logo') || e.hasAttribute('data-oled-night-logo-ink'))(document.getElementById(${JSON.stringify(id)}))`);

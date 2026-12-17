@@ -162,11 +162,20 @@
       return lum(bg('logoTile')) > .6 && lum(bg('plainTile')) < .05;
     }));
     await open('pattern-wrapped-wordmark.html');
-    check('wrapped wordmarks receive ink correction without filtering wide illustrations or products', await inspect(() => {
-      const filter = id => getComputedStyle(document.getElementById(id)).filter;
-      return ['wide', 'compact', 'encoded', 'linked'].every(id => filter(id).includes('oled-night-logo-ink')) &&
-        ['banner', 'merchandise'].every(id => filter(id) === 'none');
-    }));
+    const marks = await inspect(() => Object.fromEntries(['wide', 'compact', 'encoded', 'linked', 'banner', 'merchandise'].map(id =>
+      [id, getComputedStyle(document.getElementById(id)).filter])));
+    check('wrapped wordmarks receive ink correction without filtering wide illustrations or products',
+      ['wide', 'compact', 'encoded', 'linked'].every(id => marks[id].includes('oled-night-logo-ink')) &&
+      ['banner', 'merchandise'].every(id => marks[id] === 'none'), JSON.stringify(marks));
+    await open('pattern-toolbar-ink.html');
+    const icons = await inspect(() => {
+      const css = id => getComputedStyle(document.getElementById(id));
+      return {tint:css('tint').filter, lit:css('lit').filter, mask:css('cutout').backgroundColor,
+        row:getComputedStyle(document.querySelector('#row path')).fill};
+    });
+    check('toolbar preserves the original tint before correcting the dark pixels and skips white glyphs',
+      icons.tint.startsWith('invert(') && icons.tint.includes('oled-night-sprite-ink') && icons.lit === 'invert(1)', JSON.stringify(icons));
+    check('image masks and repeated paths gain light ink', [icons.mask,icons.row].every(c => Number(c.match(/\d+/)?.[0]) > 160), JSON.stringify(icons));
     await open('brand-wall.html');
     const wall = await inspect(() => {
       const lum = value => {const c=value.match(/[\d.]+/g).slice(0,3).map(x=>{const v=+x/255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4});return c[0]*.2126+c[1]*.7152+c[2]*.0722};

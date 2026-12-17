@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.120
+
+- Automatic keeps dark toolbar icons and menu arrows visible when a site already applies its own color filter.
+- Improved contrast for icons on light buttons, linked logos, and groups of wordmarks. Colored artwork and white icons keep their original appearance in more cases.
+- Fixed icons that went dark again when a page refreshed a link.
+- No new permissions. The Chrome theme stays at 1.0.5.
+
 ## 0.6.119
 
 - Filled and empty stars stay distinct in more rating widgets.
