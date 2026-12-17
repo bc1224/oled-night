@@ -403,6 +403,25 @@
     return true;
   }
 
+  function deferDistantIcons(icons) {
+    const bulk = icons.size >= 64;
+    const margin = bulk ? Math.max(innerWidth, innerHeight) : 0;
+    for (const svg of icons) {
+      if (bulk && svg.isConnected && svg.getRootNode() === document && !svg.id && !svg.hasAttribute(MARK) &&
+          svg.childElementCount === 1 && svg.firstElementChild.localName === "path" && !svg.firstElementChild.id &&
+          !svg.firstElementChild.hasAttribute(MARK) && (deferredPaint.has(svg) || deferredPaint.size < MAX_DEFERRED_PAINT)) {
+        const box = svg.getBoundingClientRect();
+        if (box.width > 0 && box.width <= 64 && box.height > 0 && box.height <= 64 &&
+            (box.top > innerHeight + margin || box.bottom < -margin) && observePaint(svg)) {
+          deferredPaint.add(svg);
+          icons.delete(svg);
+          continue;
+        }
+      }
+      if (deferredPaint.has(svg)) forgetDeferredPaint(svg);
+    }
+  }
+
   function eagerPaintList(list, trees) {
     // IntersectionObserver supplies viewport state without a synchronous full
     // page layout during each mutation. Retain old dark paint until its next
@@ -1027,7 +1046,7 @@
         !(link.href === `${location.origin}/` || link.matches('[rel~="home"], [aria-label~="home" i], .home')) || link.textContent.trim()) return false;
     width ??= element.width;
     height ??= element.height;
-    return width > 64 && width <= 420 && height >= 8 && height <= 64 && width >= 2 * height;
+    return width > 64 && width <= 420 && height >= 8 && height <= (element.localName === "img" ? 96 : 64) && width >= 2 * height;
   }
 
   const MAX_WORDMARK_WIDTH = 1280;
@@ -1113,11 +1132,16 @@
   }
 
   function isLabelledControlGlyph(element, computed) {
-    if (element.localName !== "img" || isProductMedia(element) || !/\p{L}/u.test(element.alt || "")) return false;
+    if (element.localName !== "img" || isProductMedia(element)) return false;
     const w = parseFloat(computed.width), h = parseFloat(computed.height);
     if (!(w >= 12 && w <= 48 && h >= 12 && h <= 48 && Math.max(w, h) <= 1.5 * Math.min(w, h))) return false;
     const control = element.closest('a, button, [role="button"]');
     if (!control) return false;
+    if (svgImage(element) && control.matches('button,[role="button"]') &&
+        (control.hasAttribute("aria-label") || /\p{L}/u.test(element.alt || "")) &&
+        !/avatar|profile|emoji/i.test(element.alt || ""))
+      return computed.filter === "none" && getComputedStyle(control).filter === "none";
+    if (!/\p{L}/u.test(element.alt || "")) return false;
     for (let node = element.parentElement, depth = 0; node && depth < 3; node = node.parentElement, depth++) {
       const text = node.textContent.trim();
       if (text) return control.contains(node) && text.length <= 40 && node.getElementsByTagName("img").length <= 2;
@@ -1886,6 +1910,7 @@
         // already-lightened color (e.g. a newly streamed chat line): keep the
         // parent's emphasis instead of treating it as faint.
         if (colors.luminance(text) > 0.5 && colors.luminance(backdrop.color) > 0.5) tier = textTiers.get(parentAcrossShadow(element)) ?? 1;
+        if (tier === 1 && colors.luminance(backdrop.color) > .5 && faintMark(text, colors) && repeatedMark(element, symbolKey)) tier = .4;
         if (found.field && !element.matches(':disabled, [aria-disabled="true"]')) tier = 1;
         textTiers.set(element, tier);
         found.fg = colors.mapForeground(text, tier);
@@ -2112,6 +2137,49 @@
     }
     return null;
   }
+  function repeatedMark(item, keyOf) {
+    const previous = item.previousElementSibling, next = item.nextElementSibling;
+    if (!previous && !next) return false;
+    const key = keyOf(item);
+    if (!key) return false;
+    const left = previous && keyOf(previous) === key, right = next && keyOf(next) === key;
+    return !!((left && right) || (left && keyOf(previous.previousElementSibling) === key) ||
+      (right && keyOf(next.nextElementSibling) === key));
+  }
+
+  function shapeKey(shape) {
+    if (shape?.localName === "path") return shape.getAttribute("d");
+    if (shape?.localName === "use") return shape.getAttribute("href") || shape.getAttribute("xlink:href");
+    if (shape?.localName === "polygon") return shape.getAttribute("points");
+  }
+
+  function glyphKey(item) {
+    const svg = soleSvg(item);
+    if (!svg) return;
+    const last = svg.lastElementChild;
+    if (last && (!last.previousElementSibling || last.previousElementSibling.localName === "defs"))
+      return shapeKey(last);
+  }
+
+  function repeatedGlyphs(svg, rect) {
+    if (rect.height > 48 || rect.width > 480) return false;
+    if (rect.width >= 2.5 * rect.height && svg.childElementCount >= 3 && svg.childElementCount <= 12 &&
+        repeatedMark(svg.lastElementChild, shapeKey)) return true;
+    if (rect.width > 48) return false;
+    let item = svg;
+    for (let depth = 0; depth < 3 && item.parentElement?.childElementCount === 1; depth++) item = item.parentElement;
+    return repeatedMark(item, glyphKey);
+  }
+
+  function symbolKey(element) {
+    const text = element?.firstChild;
+    return text?.nodeType === 3 && !text.nextSibling && /^\p{So}$/u.test(text.data) ? text.data : null;
+  }
+
+  function faintMark(paint, colors) {
+    return paint?.a >= .5 && colors.chroma(paint) < .1 && colors.luminance(paint) > .45;
+  }
+
   function svgBackdropRect(part, svg, rect) {
     return part.localName === "rect" && part.width.baseVal.value >= .9 * (svg.viewBox.baseVal.width || rect.width) &&
       part.height.baseVal.value >= .9 * (svg.viewBox.baseVal.height || rect.height);
@@ -2183,20 +2251,26 @@
     // animated SVG logos). Keep the same neutral-ink mapping for explicitly
     // named logos; unlabelled illustrations and larger artwork stay charts.
     let compactLogo = false, wallLogo = false;
-    if (rect.width > 64 && rect.width <= 420 && rect.height <= 64) {
-      compactLogo = homeArtwork(svg, rect.width, rect.height);
-      for (let owner = svg, depth = 0; !compactLogo && owner && depth < 3; owner = owner.parentElement, depth++) {
-        // A home link holding nothing but the drawing is the site's wordmark.
-        if (owner.matches('[itemprop~="logo"], [aria-label*="logo" i], [data-oled-night-logo]') ||
-            /(?:^|[\s_-])logo(?:$|[\s_-])/i.test(`${owner.id} ${owner.getAttribute("class") || ""}`) ||
-            (owner.localName === "a" && owner.href === `${location.origin}/` && !owner.textContent.trim())) {
-          compactLogo = true;
+    if (rect.width > 64 && rect.width <= MAX_WORDMARK_WIDTH && rect.height <= 160 &&
+        (rect.width <= 420 && rect.height <= 64 || rect.width >= 2 * rect.height)) {
+      let isolated = true;
+      for (let owner = svg, depth = 0; owner && depth < 5; owner = owner.parentElement, depth++) {
+        if (owner !== svg && owner.childElementCount !== 1) isolated = false;
+        if (depth >= 4 && !isolated) break;
+        const named = owner.matches('[itemprop~="logo"], [aria-label*="logo" i], [data-oled-night-logo]') ||
+          wordmarkToken.test(`${owner.id} ${owner.getAttribute("class") || ""}`);
+        const home = owner.localName === "a" && (isolated || (depth < 3 && rect.width <= 420 && rect.height <= 64)) &&
+          (owner.href === `${location.origin}/` || owner.matches('[rel~="home"], [aria-label~="home" i], .home')) &&
+          owner.textContent.trim() === svg.textContent.trim();
+        if (named || home) {
+          compactLogo = !svg.querySelector("image, foreignObject") && !isProductMedia(svg);
           break;
         }
       }
-      if (!compactLogo && rect.width >= 2 * rect.height && inInlineLogoWall(svg)) compactLogo = wallLogo = true;
+      if (!compactLogo && rect.width <= 420 && rect.height <= 64 && rect.width >= 2 * rect.height && inInlineLogoWall(svg)) compactLogo = wallLogo = true;
     }
-    const icon = (rect.width <= 64 && rect.height <= 64) || compactLogo;
+    const marks = !nativeIcon && !compactLogo && !staysLight(svgBackdrop) && colors.luminance(svgBackdrop.color) > .5 && repeatedGlyphs(svg, rect);
+    const icon = (rect.width <= 64 && rect.height <= 64) || compactLogo || marks;
     if (icon && hasAuthoredIconInversion(svg, rect, ctx)) {
       // App Store dark mode already inverts its privacy/accessibility wrappers.
       // Preserve their original ink, including inherited currentColor, so our
@@ -2306,19 +2380,34 @@
       colors.luminance(svgBackdrop.color) > .5 && colors.chroma(svgBackdrop.color) > .12;
     const plateInk = color => tintedPlate && color && color.a >= .08 && colors.luminance(color) < .25 && colors.chroma(color) > .15 ?
       colors.mapForeground(color, 1) : null;
-    for (const part of [svg, ...svg.querySelectorAll(icon ? ICON_PARTS : CHART_PARTS)]) {
+    const mapInk = color => marks && faintMark(color, colors) ? colors.mapForeground(color, .4) : colors.mapIconPaint(color);
+    for (const part of [svg, ...svg.querySelectorAll(icon && !marks ? ICON_PARTS : CHART_PARTS)]) {
       // Shapes inside <mask> never paint. Their brightness decides how much of
       // the masked content shows (Facebook profile photos), so a darkened white
       // mask hides the photo and a lightened black one fills a cutout.
       if (part !== svg && part.closest("mask")) continue;
       const computed = getComputedStyle(part);
       const found = {};
-      if (icon) {
+      if (marks && part.localName === "stop") {
+        const mapped = mapInk(colors.parseColor(computed.stopColor));
+        if (mapped) found.stop = mapped;
+      } else if (icon) {
         // SVG backgrounds are ordinary painted surfaces. Stores commonly put
         // a white tile behind a dark outline icon; recoloring only its stroke
         // leaves a glaring white square on a darkened header.
         if (part === svg) {
           mapSurface(computed, "", mode, found);
+          if (use && href && !staysLight(svgBackdrop) && computed.filter === "none" &&
+              computed.mixBlendMode === "normal" && !svg.querySelector("path, rect, circle, polygon, text, image")) {
+            const wordmark = compactLogo && !href.startsWith("#");
+            const layered = !compactLogo && !marks && svg.querySelectorAll("use").length > 1 &&
+              svg.closest('button, [role="button"]') && colors.luminance(svgBackdrop.color) > .5;
+            if (wordmark || layered) {
+              const kind = wordmark ? "logo" : "glyph";
+              found["sprite-ink"] = `url("#oled-night-${kind}-ink")`;
+              ctx.inkScopes[kind].add(svg.getRootNode());
+            }
+          }
           if (referenceFg) found.fg = referenceFg;
           if (outline) {
             const currentColor = colors.parseColor(computed.color);
@@ -2327,9 +2416,9 @@
         }
         const fillColor = colors.parseColor(computed.fill);
         const keptPlate = staysLight(svgBackdrop);
-        const fill = keptPlate ? null : colors.mapIconPaint(fillColor) || (wallLogo ? paleToDark(fillColor) : null) || plateInk(fillColor);
+        const fill = keptPlate ? null : mapInk(fillColor) || (wallLogo ? paleToDark(fillColor) : null) || plateInk(fillColor);
         const strokeColor = colors.parseColor(computed.stroke);
-        const stroke = keptPlate ? null : colors.mapIconPaint(strokeColor) || plateInk(strokeColor);
+        const stroke = keptPlate ? null : mapInk(strokeColor) || plateInk(strokeColor);
         // A <use> referencing <symbol fill="none"> must stay unfilled. Its
         // inherited computed fill looks dark even though the authored symbol
         // deliberately draws only strokes.
@@ -2494,7 +2583,8 @@
       if (alpha < 128) continue;
       solid++;
       const max = Math.max(data[i], data[i + 1], data[i + 2]), min = Math.min(data[i], data[i + 1], data[i + 2]);
-      if (max > 110) light++;
+      if (max > 110 && (min > 90 || max > 200 ||
+          colorsApi().luminance({r: data[i], g: data[i+1], b: data[i+2]}) >= .1)) light++;
       if (max - min > 60) colorful++;
     }
     const total = w * h;
@@ -2509,10 +2599,10 @@
     logoSeen.set(img, img.complete ? img.currentSrc || img.src : "");
     // Studio wordmarks may be named only by their site's semantic data label.
     const labelledLogo = img.matches('[data-tt$="logo" i], [data-tt$="wordmark" i]');
-    const namedLogo = labelledLogo || namedWordmark(img) || homeArtwork(img);
+    const productMedia = isProductMedia(img);
+    const namedLogo = !productMedia && (labelledLogo || namedWordmark(img) || homeArtwork(img));
     // A wall logo needs readable pixels as proof; it never takes the
     // cross-origin fallback that named logos use.
-    const productMedia = isProductMedia(img);
     const wallLogo = !namedLogo && !productMedia && inLogoWall(img);
     // Pixel shape is supporting evidence, never permission to alter a photo.
     // Dark transparent product cutouts can look exactly like sparse black ink.
@@ -3457,6 +3547,7 @@
     const paintScope = mayReusePaint ? simplePaintScope() : null;
     primeSharedBackgrounds(paintScope);
     const documentContexts = new Map();
+    if (list.icons.size) deferDistantIcons(list.icons);
     const paintList = eagerPaintList(list, trees).filter(node => !inheritsPlainInk(node, paintScope, documentContexts));
     if (!paintList.length && !list.images.size && !list.icons.size) return;
     // Media readiness changes the local copy's underlay, not the authored
@@ -5130,7 +5221,8 @@
       /* Small, meaningful icons faded for a light page need some contrast
          after their surrounding light surface becomes black. */
       img[${MARK}~="faded-icon"]${on} { opacity: 0.65 !important; filter: drop-shadow(0 0 1px #888) !important; }
-      [${MARK}~="asset-icon"]${on} { filter: drop-shadow(0 0 0.75px #ddd) drop-shadow(0 0 0.75px #ddd) !important; }
+      [${MARK}~="asset-icon"]${on}:where(:not([${LOGO}], [${LOGO_INK}])) { filter: drop-shadow(0 0 0.75px #ddd) drop-shadow(0 0 0.75px #ddd) !important; }
+      img[${MARK}~="asset-icon"][${LOGO}]${on} { filter: invert(1) hue-rotate(180deg) drop-shadow(0 0 0.75px #ddd) !important; }
       [${MARK}~="icon-invert"]${on} { filter: invert(1) !important; }
       [${MARK}~="sprite-ink"]${on} { filter: var(--oln-sprite-ink) !important; }
       img[${LOGO_INK}]:is(*, #oled-night-logo-priority#oled-night-logo-priority#oled-night-logo-priority#oled-night-logo-priority):not([${MEASURE}], [${MEASURE}] *):not([${MEASURE_SELF}]) { filter: url("#oled-night-logo-ink") !important; }

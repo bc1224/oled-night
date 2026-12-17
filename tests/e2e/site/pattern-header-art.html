@@ -1,0 +1,26 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Header artwork</title>
+<style>
+  body { margin: 16px; background: white; color: #111 }
+  a, svg, img { display: block; margin-bottom: 8px }
+</style>
+<header>
+  <a href="/"><span><span><svg width="224" height="36"><title>Example</title><path id="nested" fill="#101010" d="M2 2h12v32H2zM20 2h9v32h-9z"/></svg></span></span></a>
+  <a href="/"><svg width="144" height="36"><title>Example</title><path id="titled" fill="black" d="M2 2h12v32H2z"/></svg></a>
+  <svg itemprop="logo" width="580" height="74"><path id="large" fill="#101010" d="M2 2h12v60H2z"/><path id="accent" fill="#ff7700" d="M22 2h12v60H22z"/></svg>
+  <a href="/"><img id="blue" width="240" height="48" alt="Example"></a>
+  <a href="/"><img id="photo" width="240" height="48" alt="Product photo"></a>
+  <svg width="580" height="74"><path id="art" fill="#101010" d="M2 2h12v60H2z"/><path fill="white" d="M3 3h8v50H3z"/></svg>
+  <a href="/"><svg id="external" width="240" height="48"><use href="ordinary-image.svg"/></svg></a>
+  <a href="/"><span class="logo"><span><span><svg width="156" height="22" fill="white"><path id="sibling" d="M0 0h20v20H0z"/></svg></span></span><span hidden>Home</span></span></a>
+  <button style="background: transparent; border: none" aria-label="Open tools"><img id="solo" width="26" height="26" src="dark-ui-icon.svg" alt=""></button>
+  <button style="background: transparent; border: none" aria-label="More"><svg id="layers" width="26" height="26"><use href="dark-ui-icon.svg"/><use href="dark-ui-icon.svg" display="none"/></svg></button>
+  <a href="/"><span><svg width="16" height="20"><circle cx="8" cy="10" r="6" fill="blue"/></svg><svg width="120" height="22"><path id="paired" fill="#121417" d="M0 2h10v16H0z"/></svg></span></a>
+  <button style="background:transparent; border:none; filter:invert(.86) sepia(.2)"><img id="filtered" src="glyph-7f3a9c.svg" alt="Language" width="24" height="24"></button>
+</header>
+<script>
+  const lines = Array.from({length: 12}, (_, i) => `<rect x="${6 + 18 * i}" y="5" width="6" height="38" fill="#003580"/>`).join('');
+  const image = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="240" height="48">${lines}</svg>`);
+  for (const img of document.querySelectorAll('a img')) img.src = image;
+</script>

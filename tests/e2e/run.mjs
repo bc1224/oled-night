@@ -269,7 +269,75 @@ try {
       switches.repeated < 64 && switches.current !== switches.old && lum(switches.last) < .05, JSON.stringify(switches));
   };
   if (process.env.OLED_TEST_SCOPE === "render-feedback") { await renderFeedback(); break suite; }
+  const scoreGlyphs = async () => {
+    await page.go(site("127.0.0.1", "pattern-score.html"));
+    const samples = async () => {
+      const rows = await page.eval(`[...document.querySelectorAll('section')].map(row => {
+        const glyphs = [...row.querySelectorAll('path,span')].slice(0, 5);
+        return [row.querySelector('b').textContent, glyphs.map(e => {
+          const r = e.getBoundingClientRect();
+          return [(r.x + r.width / 2) * devicePixelRatio, (r.y + r.height / 2) * devicePixelRatio];
+        })];
+      })`);
+      const shot = await send("Page.captureScreenshot", {format:"png"}, page.sessionId);
+      const png = readPng(Buffer.from(shot.result.data, "base64"));
+      return rows.map(([label, points]) => [label, points.map(([x,y]) => png.data[4 * (Math.floor(y) * png.width + Math.floor(x))])]);
+    };
+    const rows = await samples();
+    check("score patterns rendered", rows.length === 6);
+    for (const [label, pixels] of rows)
+      check(label + ": four bright marks and a distinct empty mark", pixels.slice(0,4).every(p => p > 160 && p - pixels[4] >= 80) && pixels[4] >= 48, JSON.stringify(pixels));
+    await setSettings({globalEnabled:false});
+    await sleep(500);
+    for (const [label, pixels] of await samples())
+      check(label + ": disabling restores the native score", pixels.slice(0,4).every(p => p < 64) && pixels[4] > 200, JSON.stringify(pixels));
+    await setSettings({globalEnabled:true});
+    await sleep(400);
+    await page.eval(`(() => {
+      const shelf = document.createElement("div");
+      shelf.innerHTML = '<article style="height:90px"><svg width="20" height="20"><path fill="#111" d="M2 2h16v16H2Z"/></svg></article>'.repeat(480);
+      document.body.append(shelf);
+    })()`);
+    await sleep(650);
+    const tileInk = () => page.eval(`[...document.querySelectorAll("article path")].map(n => getComputedStyle(n).fill)`);
+    const tiles = await tileInk();
+    check("large lists paint nearby icons without restyling hundreds of distant ones", tiles.length === 480 && lum(tiles[0]) > .5 && tiles.filter(c => lum(c) > .5).length < 100);
+    await page.eval("document.querySelector('article:last-child').scrollIntoView()");
+    await sleep(550);
+    check("jumping to the end restores readable icons", lum((await tileInk()).at(-1)) > .5);
+  };
+  if (process.env.OLED_TEST_SCOPE === "scores") { await scoreGlyphs(); break suite; }
   const wrappedWordmarks = async () => {
+    await page.go(site("127.0.0.1", "pattern-header-art.html"));
+    const header = await page.eval(`['nested','titled','large','accent','art'].map(id => getComputedStyle(document.getElementById(id)).fill)`);
+    check("home artwork behind wrappers and titles stays visible", header.slice(0,2).every(v => lum(v) > .3), JSON.stringify(header));
+    check("wide wordmark ink lifts while accents and ordinary artwork stay native", lum(header[2]) > .3 && header[3] === "rgb(255, 119, 0)" && lum(header[4]) < .05, JSON.stringify(header));
+    check("a home link containing separate emblem and lettering retains readable lettering", lum(await page.eval("getComputedStyle(document.getElementById('paired')).fill")) > .3);
+    const [blue, photo] = await page.eval(`[...document.images].map(e => {
+      const r = e.getBoundingClientRect();
+      return [(r.x + 9) * devicePixelRatio, (r.y + 20) * devicePixelRatio];
+    })`);
+    const capture = await send("Page.captureScreenshot", {format:"png"}, page.sessionId);
+    const bitmap = Buffer.from(capture.result.data, "base64");
+    const remote = await page.eval(`(() => {
+      const {x,y,width,height} = document.getElementById('external').getBoundingClientRect();
+      return {x:(x+46)*devicePixelRatio, y:y*devicePixelRatio, width:(width-46)*devicePixelRatio, height:height*devicePixelRatio};
+    })()`);
+    const word = paintedInkContrast(bitmap, remote, [0,0,0]);
+    check("a linked whole SVG has readable letters and keeps its orange accent", word.ok &&
+      paintedSample(bitmap, remote.x - 26 * remote.height / 48, remote.y + remote.height / 2).join() === "255,158,0", JSON.stringify(word));
+    check("a home wordmark alongside hidden text keeps its light ink", await page.eval("getComputedStyle(document.getElementById('sibling')).fill") === "rgb(255, 255, 255)");
+    for (const id of ["solo", "layers"]) {
+      const point = await page.eval(`(() => {
+        const r = document.getElementById("${id}").getBoundingClientRect();
+        return [(r.x+13)*devicePixelRatio, (r.y+13)*devicePixelRatio];
+      })()`);
+      const pixel = paintedSample(bitmap, ...point);
+      check(id + ": compact menu strokes contrast with the dark button", lum(pixel.join()) >= .25, JSON.stringify(pixel));
+    }
+    check("an image brightened by its button is not inverted again", await page.eval("getComputedStyle(document.getElementById('filtered')).filter") === "none");
+    const ink = paintedSample(bitmap, ...blue), original = paintedSample(bitmap, ...photo);
+    check("dark blue lettering lifts without changing the same pixels in a product image", lum(ink.join()) >= .1 && ink[2] > ink[1] && original.join() === "0,53,128", JSON.stringify({ink,original}));
     await page.go(site("127.0.0.1", "pattern-wrapped-wordmark.html"));
     const bounds = await page.eval(`['wide','compact','encoded'].map(id => {
       const img = document.getElementById(id);
@@ -1316,6 +1384,7 @@ try {
   const card = await frameRead("cardFrame"), clear = await frameRead("clearFrame");
   check("survey frame: text inside a white iframe card stays readable", /^rgb/.test(card.backdrop) && ratio(card.ink, card.backdrop) >= 4.5, JSON.stringify(card));
   check("survey frame: a frame with no background of its own stays transparent", clear.transparent && lum(clear.ink) > .5, JSON.stringify(clear));
+  await scoreGlyphs();
   await wrappedWordmarks();
   // Late logos: a placeholder swapped for a dark wordmark is sampled again.
   await page.go(site("127.0.0.1", "late-logos.html"));
