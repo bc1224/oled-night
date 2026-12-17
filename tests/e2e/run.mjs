@@ -62,7 +62,9 @@ const port = server.address().port;
 const site = (host, file) => `http://${host}:${port}/${file}`;
 
 const profile = mkdtempSync(join(tmpdir(), "oled-night-e2e-"));
-const chrome = spawn(CHROME, chromeTestArgs(["--headless=new", "--remote-debugging-pipe", "--enable-unsafe-extension-debugging", `--user-data-dir=${profile}`,
+const softwareGL = process.env.GITHUB_ACTIONS === "true" && process.platform === "linux"
+  ? ["--use-gl=angle", "--use-angle=swiftshader", "--enable-webgl"] : [];
+const chrome = spawn(CHROME, chromeTestArgs(["--headless=new", ...softwareGL, "--remote-debugging-pipe", "--enable-unsafe-extension-debugging", `--user-data-dir=${profile}`,
   "--no-first-run", "--no-default-browser-check", "--window-size=1000,800",
   "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", "about:blank"]), { windowsHide:true, stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
 const toChrome = chrome.stdio[3], fromChrome = chrome.stdio[4];
@@ -1496,6 +1498,7 @@ try {
   check("layered card: a see-through canvas does not pin dark title ink", lum(await css("clearCanvasTitle", "color")) > 0.3, await css("clearCanvasTitle", "color"));
   check("layered card: an opaque painted canvas is not dimmed", !(await page.eval("document.getElementById('paintedCanvas').hasAttribute('data-oled-night-veil')")));
   await page.go(site("127.0.0.1", "webgl-hero.html"), 1800);
+  check("webgl hero: both scenes have working WebGL contexts", await page.eval("['lightScene','darkScene'].every(id => { const gl = document.getElementById(id).getContext('webgl'); return gl && !gl.isContextLost(); })"));
   const webgl = await page.eval("(() => { const read = id => { const c = document.createElement('canvas'); c.width = c.height = 2; const x = c.getContext('2d'); x.drawImage(document.getElementById(id), 0, 0, 2, 2); return x.getImageData(0, 0, 1, 1).data[3]; }; return { unread: read('lightScene'), light: getComputedStyle(document.getElementById('lightScene')).filter, dark: getComputedStyle(document.getElementById('darkScene')).filter }; })()");
   check("webgl hero: a light unreadable scene behind dark ink is dimmed under the lifted title", webgl.unread === 0 && /brightness\(0\.3\)/.test(webgl.light) && lum(await css("lightHeroTitle", "color")) > 0.3, JSON.stringify(webgl));
   check("webgl hero: a dark scene behind white ink is not dimmed", webgl.dark === "none" && lum(await css("darkHeroTitle", "color")) > 0.5, JSON.stringify(webgl));
