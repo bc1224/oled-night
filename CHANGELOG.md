@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.119
+
+- Filled and empty stars stay distinct in more rating widgets.
+- Fixed hard-to-see logos and menu icons, including lettering inside home links and buttons that already adjust their own colors.
+- Pages with large icon lists can start rendering sooner by deferring work on distant icons.
+- No new permissions. The Chrome theme stays at 1.0.5.
+
 ## 0.6.118
 
 - Dropdown menus show the site's own focus outline again when you click or tab into them.
