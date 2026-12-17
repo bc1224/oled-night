@@ -17,7 +17,7 @@
     for (let n = node; n && n.nodeType === 1; n = parentOf(n)) {
       const s = getComputedStyle(n);
       if (s.visibility === 'hidden' || s.display === 'none' || +s.opacity < .1) return false;
-      if (s.clip === 'rect(0px, 0px, 0px, 0px)' || (s.position === 'absolute' && s.overflow === 'hidden' && n.getBoundingClientRect().width <= 1)) return false;
+      if (s.clip === 'rect(0px, 0px, 0px, 0px)' || (s.position === 'absolute' && s.overflow === 'hidden' && Element.prototype.getBoundingClientRect.call(n).width <= 1)) return false;
     }
     return true;
   }
@@ -37,9 +37,9 @@
     if (node instanceof SVGElement) return s.fill === 'none' ? null : s.fill;
     return s.webkitTextFillColor && s.webkitTextFillColor !== s.color ? s.webkitTextFillColor : s.color;
   }
-  function rectOf(node) { const r = node.getBoundingClientRect(); return { x: r.x + scrollX, y: r.y + scrollY, width: r.width, height: r.height }; }
+  function rectOf(node) { const r = Element.prototype.getBoundingClientRect.call(node); return { x: r.x + scrollX, y: r.y + scrollY, width: r.width, height: r.height }; }
   function covered(node) {
-    const r = node.getBoundingClientRect();
+    const r = Element.prototype.getBoundingClientRect.call(node);
     return [[.5, .5], [.2, .2], [.8, .2], [.2, .8], [.8, .8]].some(([fx, fy]) => {
       const x = r.left + r.width * fx, y = r.top + r.height * fy;
       if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return false;
@@ -50,7 +50,7 @@
     });
   }
   function item(node, kind) {
-    const s = getComputedStyle(node), back = backdrop(node), r = node.getBoundingClientRect();
+    const s = getComputedStyle(node), back = backdrop(node), r = Element.prototype.getBoundingClientRect.call(node);
     return { id: idOf(node), kind, what: describe(node), text: (ownText(node) || node.getAttribute('aria-label') || node.textContent || '').trim().slice(0, 40),
       rect: rectOf(node), ink: inkOf(node, s), fill: s.backgroundColor, layers: back.layers, imageBackdrop: back.image, size: parseFloat(s.fontSize), weight: +s.fontWeight || 400,
       checked: node.matches?.('input') ? node.checked : node.getAttribute('aria-checked') === 'true', inView: r.top >= 0 && r.bottom <= innerHeight * 3, covered: covered(node) };
@@ -59,7 +59,7 @@
     const out = [];
     for (const node of all(document)) {
       if (/^(script|style|noscript|template|head|meta|link|title|option)$/.test(node.localName)) continue;
-      const r = node.getBoundingClientRect();
+      const r = Element.prototype.getBoundingClientRect.call(node);
       if (!shown(node, r)) continue;
       const svgText = node instanceof SVGElement && /^(text|tspan)$/.test(node.localName);
       if ((ownText(node) && !(node instanceof SVGElement)) || (svgText && ownText(node))) out.push(item(node, svgText ? 'svgtext' : 'text'));
@@ -81,7 +81,7 @@
     const out = [];
     for (const node of all(document)) {
       if (out.length >= limit) break;
-      const r = node.getBoundingClientRect();
+      const r = Element.prototype.getBoundingClientRect.call(node);
       if (r.top < 0 || r.bottom > innerHeight || !r.width) continue;
       const chart = node.localName === 'svg' && r.width >= 200 && r.height >= 100 && node.querySelectorAll('*').length >= 30;
       if (chart) { for (const f of [.2, .5, .8, .95]) out.push({ x: r.x + r.width * f, y: r.y + r.height * .5, chart: true }); continue; }

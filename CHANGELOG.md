@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.121
+
+- Automatic waits to style distant cards in long feeds until they approach the screen, reducing work before the first paint.
+- On more pages, switching Automatic on paints the visible area first and finishes the rest in smaller batches.
+- Improved contrast for muted logos, dropdown arrows, live indicators and round search controls.
+- Kept dark icons readable on bright buttons and layered artwork. Fixed pale repeating patterns behind light text.
+- No new permissions. The Chrome theme stays at 1.0.5.
+
 ## 0.6.120
 
 - Automatic keeps dark toolbar icons and menu arrows visible when a site already applies its own color filter.

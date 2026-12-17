@@ -61,6 +61,12 @@ i{background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' w
 <a style="background:#ffd133" href="/file"><img id="download" width="48" height="48" style="opacity:.7;padding:0 10px" alt="Download" src="dark-ui-icon.svg"></a>
 <img id="fine" alt="Club slogan" width="442" height="48" src="dark-ui-icon.svg">
 </section>
+<section>
+<button><span id="pointer" style="box-sizing:border-box;width:0;height:0;border:5px solid transparent;border-top-color:#333"></span></button>
+<span id="live" style="width:10px;height:10px;border-radius:50%;background:#a90000"></span>
+<button style="position:relative;background:none;width:52px;height:52px"><svg width="52" height="52" style="position:absolute;inset:0"><path fill="#6bb1ff" d="M0 0H52V52H0Z"/></svg><span style="position:relative"><svg width="24" height="24"><path id="layerInk" fill="#071a31" d="M4 4H20V20H4Z"/></svg></span></button>
+<img id="navyLogo" alt="Company logo" width="120" height="40" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='40'%3E%3Cpath fill='%230065a0' d='M10 15h100v10H10z'/%3E%3C/svg%3E">
+</section>
 <script>
 document.getElementById("row").innerHTML = Array.from({length:5}, (_,i) => '<path d="M'+(i*26)+' 4h20v16h-20z"/>').join("")
 for (const el of document.querySelectorAll('#partners img')) el.src="data:image/svg+xml,"+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60"><path fill="#222" d="M10 24h100v12H10z"/></svg>')

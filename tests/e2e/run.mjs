@@ -275,7 +275,7 @@ try {
   const toolbarInk = async () => {
     await page.go(site("127.0.0.1", "pattern-toolbar-ink.html"));
     const capture = async () => {
-      const points = await page.eval(`['tint','lit','brand','dim','masked','white','mark','reuse','badge','client','proxy','heading','painted','action','cutout','line','row','signal','bookmark','stat'].map(id=>{
+      const points = await page.eval(`['tint','lit','brand','dim','masked','white','mark','reuse','badge','client','proxy','heading','painted','action','cutout','line','row','signal','bookmark','stat','navyLogo'].map(id=>{
         const r=document.getElementById(id).getBoundingClientRect();
         return [id,(r.x+r.width/2)*devicePixelRatio,(r.y+r.height/2)*devicePixelRatio];
       })`);
@@ -287,6 +287,11 @@ try {
     for (const id of ["tint","lit","dim","masked","mark","reuse","badge","client","proxy","heading","painted","cutout","line","row"]) {
       check("toolbar: readable " + id, lum(pixels[id].join()) > .23, JSON.stringify(pixels[id]));
     }
+    check("toolbar: muted blue logo lettering stays legible", lum(pixels.navyLogo.join()) > .3 && pixels.navyLogo[2] > pixels.navyLogo[0], JSON.stringify(pixels.navyLogo));
+    const [pointer, live, layer] = await page.eval(`['pointer','live','layerInk'].map((id,i)=>getComputedStyle(document.getElementById(id))[['borderTopColor','backgroundColor','fill'][i]])`);
+    check("toolbar: a dropdown arrow is painted as ink", lum(pointer) > .3 && !pointer.startsWith("rgba"), pointer);
+    check("toolbar: a colored live indicator stays visible", lum(live) > .12, live);
+    check("toolbar: dark strokes on a separate bright SVG layer keep their contrast", ratio(layer, "107,177,255") >= 3, layer);
     const art = await page.eval("['download','fine'].map(id=>getComputedStyle(document.getElementById(id)).filter)");
     check("toolbar: a faded action uses glyph contrast and a wide inscription keeps colored ink", art[0].includes("oled-night-glyph-ink") && art[1].includes("oled-night-logo-ink"), JSON.stringify(art));
     const tiles = await page.eval("['author','square'].map(id=>getComputedStyle(document.getElementById(id)).backgroundColor)");
@@ -308,6 +313,16 @@ try {
     await sleep(500);
     const updated = await capture();
     check("toolbar: refreshing a link keeps its icon readable", lum(updated.line.join()) > .23, JSON.stringify(updated.line));
+    await page.go(site("127.0.0.1", "dark.html"));
+    await page.eval(`(() => {
+      const button = document.createElement("button");
+      button.style.cssText = "background:#f0ad05;color:#131214;border:none";
+      button.innerHTML = '<i style="display:block;width:20px;height:20px;background:currentColor;mask:url(dark-ui-icon.svg)"></i>';
+      document.body.append(button);
+    })()`);
+    await sleep(400);
+    const gold = await page.eval("[document.querySelector('button'), document.querySelector('button i')].map(el=>getComputedStyle(el).backgroundColor)");
+    check("toolbar: a mask keeps dark ink on an unchanged gold button", lum(gold[0]) > .3 && ratio(...gold) >= 3, JSON.stringify(gold));
   };
   if (process.env.OLED_TEST_SCOPE === "toolbar") { await toolbarInk(); break suite; }
   const scoreGlyphs = async () => {
@@ -336,15 +351,20 @@ try {
     await sleep(400);
     await page.eval(`(() => {
       const shelf = document.createElement("div");
-      shelf.innerHTML = '<article style="height:90px"><svg width="20" height="20"><path fill="#111" d="M2 2h16v16H2Z"/></svg></article>'.repeat(480);
+      shelf.innerHTML = '<article style="height:90px;background:white"><b style="color:#111">Review</b><svg width="20" height="20"><path fill="#111" d="M2 2h16v16H2Z"/></svg></article>'.repeat(480);
       document.body.append(shelf);
     })()`);
     await sleep(650);
     const tileInk = () => page.eval(`[...document.querySelectorAll("article path")].map(n => getComputedStyle(n).fill)`);
     const tiles = await tileInk();
     check("large lists paint nearby icons without restyling hundreds of distant ones", tiles.length === 480 && lum(tiles[0]) > .5 && tiles.filter(c => lum(c) > .5).length < 100);
+    const cardPaint = () => page.eval(`[...document.querySelectorAll("article b")].map(n => [getComputedStyle(n).color, getComputedStyle(n.parentElement).backgroundColor])`);
+    const cards = await cardPaint();
+    check("large feeds defer distant card text along with their icons", cards.filter(([fg]) => lum(fg) > .5).length < 100 && ratio(...cards[0]) > 4.5 && lum(cards[0][1]) < .2);
     await page.eval("document.querySelector('article:last-child').scrollIntoView()");
     await sleep(550);
+    const last = (await cardPaint()).at(-1);
+    check("jumping to the end restores readable card text and surfaces", ratio(...last) > 4.5 && lum(last[1]) < .2, JSON.stringify(last));
     check("jumping to the end restores readable icons", lum((await tileInk()).at(-1)) > .5);
   };
   if (process.env.OLED_TEST_SCOPE === "scores") { await scoreGlyphs(); break suite; }

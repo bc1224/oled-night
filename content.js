@@ -2,7 +2,7 @@
   "use strict";
   const chrome = globalThis.browser || globalThis.chrome;
 
-  const VERSION = "0.6.120";
+  const VERSION = "0.6.121";
   const Settings = globalThis.OledNightSettings;
   const DEFAULTS = Settings.DEFAULTS;
   const MEDIA_SELECTOR = "img, picture, video, canvas, svg, iframe, object, embed, shreddit-player, shreddit-async-loader, shreddit-media-lightbox, zoomable-img";
@@ -283,7 +283,7 @@
   const MAX_DEFERRED_PAINT = 2048;
   const MAX_OBSERVED_PAINT = 4096;
   const MAX_PENDING_OBSERVED_PAINT = 64;
-  const LARGE_ENABLE_ELEMENTS = 6000;
+  const LARGE_ENABLE_ELEMENTS = 2800;
   let settingsChanging = false;
   let viewportObserver = null;
 
@@ -726,7 +726,13 @@
       // (Stripe's hero wave, Calendly's story cards). The page behind them
       // goes dark, so pinned dark ink there would be unreadable. Inline data
       // images stay authored creatives: nothing says they are see-through.
-      if (media.localName === "img" && /^https?:[^?#]*\.svg(?:[?#]|$)/i.test(media.currentSrc || media.src || "")) return false;
+      if (media.localName === "img" && /^https?:[^?#]*\.svg(?:[?#]|$)/i.test(media.currentSrc || media.src || "")) {
+        const overlay = media === sibling && frame.width <= 360 && frame.height <= 480 &&
+          ctx.style(copy).position === "absolute" && ctx.style(media).position === "static" &&
+          copy.parentElement?.childElementCount === 2 && copy.closest("a,button") && copy.textContent.trim() &&
+          overlapWidth >= frame.width * .9 && overlapHeight >= frame.height * .9;
+        if (!overlay) return false;
+      }
       // The same holds for a vector drawn as an empty layer's cover image.
       if (!media.matches("img, video, canvas") && /\.svg(?:[?#"')]|$)|image\/svg/i.test(ctx.style(media).backgroundImage)) return false;
       if (ctx.style(media).visibility !== "visible") return false;
@@ -1085,6 +1091,10 @@
     if (rect.width < 16 || rect.width > 48 || Math.abs(rect.width - rect.height) > 1 ||
         computed.filter !== "none" || computed.backgroundImage !== "none" || computed.maskImage !== "none" ||
         colorsApi().parseColor(computed.backgroundColor)?.a !== 0 || isProductMedia(img)) return false;
+    if (/seal[._-]/i.test(img.currentSrc || img.src) && /\bhome\b/i.test(img.alt) && img.closest('a[href]')) {
+      const plate = backdropOf(img.parentElement, ctx);
+      return !plate.image && !staysLight(plate) && colorsApi().luminance(plate.color) > .5 && "seal";
+    }
     const byline = /\bbyline\b|\bbyline__/i.test(img.className) && parseFloat(computed.borderRadius) >= rect.width / 2;
     if (!byline) {
       if (rect.width < 32 || img.alt || !img.parentElement) return false;
@@ -1568,6 +1578,10 @@
       (maskPlate.dark || colors.luminance(maskPlate.color) < .15);
     const mode = lightIsland || recolorMask ? "oled" : localMode;
     mapSurface(computed, "", mode, found, element);
+    if (computed.backgroundRepeat === "repeat" && computed.backgroundImage.startsWith("url(") &&
+        /[/_.-]pattern(?:ed)?[_.-]/i.test(computed.backgroundImage) &&
+        parseFloat(computed.width) >= innerWidth * .7 && parseFloat(computed.height) >= innerHeight * .5 &&
+        element.childElementCount && (mode === "oled" || mode === "soft")) found.img = "none";
     // A compact logo/avatar tile paints its artwork as a background image over
     // a light plate (Stack Overflow collectives). Its ink is authored for that
     // plate; a black plate hides dark logos. Keep the plate with its image.
@@ -1764,6 +1778,18 @@
       found.bg = colors.mapForeground(colors.parseColor(computed.backgroundColor), 1);
     }
     const bandFill = (mode === "oled" || mode === "soft") && computed.backgroundImage === "none" ? colors.parseColor(computed.backgroundColor) : null;
+    if (bandFill?.a >= .95 && found.bg && colors.luminance(bandFill) > .75 &&
+        computed.width === computed.height && parseFloat(computed.width) >= 28 && parseFloat(computed.width) <= 56 &&
+        parseFloat(computed.borderRadius) >= parseFloat(computed.width) / 2 && computed.boxShadow === "none" &&
+        element.parentElement?.matches("button,[role=button]") && element.childElementCount === 1 && element.firstElementChild.localName === "svg")
+      found.shadow = "inset 0 0 0 1px rgb(140 140 148)";
+    if (bandFill?.a >= .8 && found.bg && parseFloat(computed.width) <= 14 &&
+        parseFloat(computed.width) === parseFloat(computed.height) && parseFloat(computed.width) >= 4 &&
+        parseFloat(computed.borderTopLeftRadius) >= parseFloat(computed.width) / 2 &&
+        statusMark(element, computed, bandFill) && !element.closest('[role="switch"],[role="radio"],[role="checkbox"]')) {
+      const plate = backdropOf(element.parentElement, ctx);
+      if (!plate.image && !staysLight(plate)) found.bg = colors.mapDataPaint(bandFill);
+    }
     if (bandFill && colors.mapBrandBand(bandFill, false) && parseFloat(computed.height) >= 120 &&
         parseFloat(computed.width) >= document.documentElement.clientWidth * .7 && !paintsInk(computed, element) && !element.closest(CONTROL) && element.textContent.trim()) {
       const ink = colors.parseColor(computed.color);
@@ -1788,6 +1814,16 @@
       nativeSurface.face = colors.parseColor(face);
     }
     if (element.matches("input, textarea, select")) found.field = "1";
+    if (computed.maskImage?.startsWith("url(") && !element.childElementCount && parseFloat(computed.width) <= 64 && parseFloat(computed.height) <= 64) {
+      const plate = backdropOf(element.parentElement, ctx);
+      const face = plate.face || colors.parseColor(plate.mapped) || (!plate.dark && !plate.mapped && plate.color);
+      const ink = colors.parseColor(computed.backgroundColor);
+      if (!plate.image && face && colors.luminance(face) > .3 && ink?.a >= .8 && colors.luminance(ink) < .08) {
+        found.fg = computed.color;
+        found.bg = computed.backgroundColor;
+        return found;
+      }
+    }
     if (mode === "crush") {
       // The parent may have been recolored as a light UI island while this
       // descendant still sits over artwork. Pin its authored ink here too.
@@ -1889,6 +1925,15 @@
       if (edge && surface?.a >= 0.95 && parseFloat(computed[`border${side}Width`]) >= 4 &&
           ["r", "g", "b", "a"].every(channel => Math.abs(edge[channel] - surface[channel]) < 0.01 + (channel === "a" ? 0 : 1))) {
         if (found.bg) found[key] = found.bg;
+        continue;
+      }
+      if (edge?.a >= .8 && (computed.width === "0px" && computed.height === "0px" ||
+          computed.boxSizing === "border-box" && parseFloat(computed.width) === parseFloat(computed.borderLeftWidth) + parseFloat(computed.borderRightWidth) &&
+          parseFloat(computed.height) === parseFloat(computed.borderTopWidth) + parseFloat(computed.borderBottomWidth)) &&
+          parseFloat(computed[`border${side}Width`]) <= 10 && element.closest('button,a,[role="button"],[aria-expanded]') &&
+          SIDES.some(([s]) => parseFloat(computed[`border${s}Width`]) > 0 && colors.parseColor(computed[`border${s}Color`])?.a === 0)) {
+        const plate = backdropOf(element.parentElement, ctx);
+        if (!plate.image && !staysLight(plate)) found[key] = colors.mapForeground(edge, 1);
         continue;
       }
       const border = colors.mapBorder(edge);
@@ -2336,12 +2381,30 @@
     return changed ? shade : null;
   }
 
-  function decideSvg(svg, ctx, out) {
-    if (preservesRobinhoodControl(svg, ctx)) {
-      out.push([svg, {}]);
-      for (const child of svg.querySelectorAll(`[${MARK}]`)) out.push([child, {}]);
-      return;
+  function layeredButtonInk(svg, rect, ctx) {
+    const control = svg.closest("button,[role=button]");
+    if (!control || control.childElementCount < 2 || control.childElementCount > 6 ||
+        parseFloat(ctx.style(control).width) > 80 || parseFloat(ctx.style(control).height) > 80) return false;
+    for (let layer = control.firstElementChild; layer && !layer.contains(svg); layer = layer.nextElementSibling) {
+      const style = ctx.style(layer);
+      if (style.position !== "absolute" || +style.opacity < .8 || style.visibility !== "visible") continue;
+      const shape = layer.querySelector("path,rect,circle");
+      if (!shape) continue;
+      const paint = ctx.style(shape), fill = colorsApi().parseColor(paint.fill);
+      if (!fill || fill.a * paint.fillOpacity * paint.opacity < .8 || colorsApi().luminance(fill) < .32) continue;
+      const box = shape.getBoundingClientRect();
+      if (box.left <= rect.left && box.right >= rect.right && box.top <= rect.top && box.bottom >= rect.bottom) return true;
     }
+    return false;
+  }
+
+  function clearSvgInk(svg, out) {
+    out.push([svg, {}]);
+    for (const child of svg.querySelectorAll(`[${MARK}]`)) out.push([child, {}]);
+  }
+
+  function decideSvg(svg, ctx, out) {
+    if (preservesRobinhoodControl(svg, ctx)) return clearSvgInk(svg, out);
     const mode = modeForElement(svg, ctx);
     // Read-only indicators (for example review stars) need the same neutral
     // ink repair as clickable icons. The compact/neutral checks below still
@@ -2350,6 +2413,7 @@
     if (mode !== "oled" && mode !== "soft" && !nativeIcon) return;
     const rect = svg.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
+    if (rect.width <= 48 && rect.height <= 48 && layeredButtonInk(svg, rect, ctx)) return clearSvgInk(svg, out);
     // Icons in an image creative share its authored light/dark ink.
     let svgBackdrop = backdropOf(svg, ctx);
     if (svgBackdrop.image && !isProductMedia(svg) && ctx.style(svg).backgroundImage === "none" &&
@@ -2376,6 +2440,7 @@
       }
     }
     if (svgBackdrop.image) {
+      if (rect.width <= 48 && rect.height <= 48 && svg.hasAttribute(MARK)) clearSvgInk(svg, out);
       if (rect.width <= 640 && rect.height <= 160 && wordmarkToken.test(`${svg.id} ${svg.getAttribute("class") || ""}`) &&
           ctx.style(svg).backgroundImage.startsWith("url(") && ctx.style(svg).filter === "none" && !isProductMedia(svg)) {
         const outside = backdropOf(svg.parentElement, ctx);
@@ -2685,23 +2750,23 @@
     add('feColorMatrix', {in:source, type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1.2756 -4.2912 -.4332 0 2', result:'dark'});
     add('feComposite', {in:'dark', in2:'neutralPaint', operator:'in', result:'ink'});
     add('feComposite', {in:'ink', in2:'sparse', operator:'in', result:'eligible'});
-    const ink = kind === "glyph" ? .96 : .72157;
+    const ink = kind === "glyph" ? .96 : .84;
     add('feColorMatrix', {in:'eligible', type:'matrix', values:`0 0 0 0 ${ink} 0 0 0 0 ${ink} 0 0 0 0 ${ink} 0 0 0 1 0`, result:'lift'});
     // Very dark blue/burgundy ink also needs light. Limit this curve by source
     // luminance, so bright brand accents retain their original painted pixels.
-    add('feColorMatrix', {in:source, type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1.7008 -5.7216 -.5776 0 2.5', result:'darkColor'});
+    add('feColorMatrix', {in:source, type:'matrix', values:`0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 ${kind === 'logo' ? '-1.063 -3.576 -.361 0 2.3' : '-1.7008 -5.7216 -.5776 0 2.5'}`, result:'darkColor'});
     const peaks = node('feComponentTransfer', {in:source, result:'peaks'});
-    for (const channel of ['R','G','B']) peaks.append(node('feFunc'+channel, {type:'gamma', amplitude:'1', exponent:'4', offset:'0'}));
+    for (const channel of ['R','G','B']) peaks.append(node('feFunc'+channel, {type:'gamma', amplitude:'1', exponent:kind === 'logo' ? '7' : '4', offset:'0'}));
     filter.append(peaks);
     add('feColorMatrix', {in:'peaks', type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -5 -5 -5 0 1.3', result:'lowPeak'});
     add('feComposite', {in:'darkColor', in2:'lowPeak', operator:'in', result:'darkInk'});
     add('feComposite', {in:'darkInk', in2:'sparse', operator:'in', result:'colorMask'});
     const brighter = node('feComponentTransfer', {in:source, result:'brighter'});
-    for (const channel of ['R','G','B']) brighter.append(node('feFunc'+channel, {type:'linear', slope:'.53', intercept:'.47'}));
+    for (const channel of ['R','G','B']) brighter.append(node('feFunc'+channel, {type:'linear', slope:kind === 'logo' ? '.36' : '.53', intercept:kind === 'logo' ? '.64' : '.47'}));
     filter.append(brighter);
     add('feComposite', {in:'brighter', in2:'colorMask', operator:'in', result:'colorLift'});
-    add('feComposite', {in:'colorLift', in2:'SourceGraphic', operator:'atop', result:'colorBase'});
-    add('feComposite', {in:'lift', in2:'colorBase', operator:'atop'});
+    add('feComposite', {in:'colorLift', in2:'SourceGraphic', operator:kind === "logo" ? 'over' : 'atop', result:'colorBase'});
+    add('feComposite', {in:'lift', in2:'colorBase', operator:kind === "logo" ? 'over' : 'atop'});
     svg.append(filter);
     (scope === document ? document.body || document.documentElement : scope).append(svg);
   }
@@ -2749,7 +2814,7 @@
     const context = canvas.getContext("2d", { willReadFrequently: true });
     context.drawImage(img, 0, 0, w, h);
     const data = context.getImageData(0, 0, w, h).data;
-    let clear = 0, solid = 0, light = 0, colorful = 0;
+    let clear = 0, solid = 0, light = 0, colorful = 0, muted = 0;
     for (let i = 0; i < data.length; i += 4) {
       const alpha = data[i + 3];
       if (alpha < 16) { clear++; continue; }
@@ -2759,9 +2824,10 @@
       if (max > 110 && (min > 90 || max > 200 ||
           colorsApi().luminance({r: data[i], g: data[i+1], b: data[i+2]}) >= .1)) light++;
       if (max - min > 60) colorful++;
+      if (max <= 175 && min < 90) muted++;
     }
     const total = w * h;
-    const sample = { clear, solid, light, colorful, total };
+    const sample = { clear, solid, light, colorful, muted, total };
     if (reusable) inlineLogoSamples.set(source, sample);
     return sample;
   }
@@ -2804,7 +2870,8 @@
       img.removeAttribute(LOGO); img.removeAttribute(LOGO_INK); return;
     }
     const logoBackdrop = backdropOf(img, ctx);
-    if (logoBackdrop.image || staysLight(logoBackdrop)) {
+    const onPattern = namedLogo && logoBackdrop.darkenedBase && wordmarkToken.test(`${img.alt} ${img.className}`);
+    if (logoBackdrop.image ? !onPattern : staysLight(logoBackdrop)) {
       logoChecked.delete(img);
       img.removeAttribute(LOGO);
       img.removeAttribute(LOGO_INK);
@@ -2815,7 +2882,7 @@
     if (logoChecked.get(img) === source) return;
     if (logoChecked.has(img)) { img.removeAttribute(LOGO); img.removeAttribute(LOGO_INK); }
     logoChecked.set(img, source);
-    if (namedLogo && svgImage(img) && img.width >= 7 * img.height && img.height >= 10) {
+    if (onPattern || namedLogo && svgImage(img) && img.width >= 7 * img.height && img.height >= 10) {
       ensureInkFilter(img.getRootNode(), "logo");
       img.setAttribute(LOGO_INK, "");
       return;
@@ -2846,7 +2913,7 @@
         const sparseInk = solid / total < (rowIcon || glyph ? 0.75 : 0.4);
         // Explicitly labelled brand assets keep their original color pixels.
         if (!labelledLogo && sparseInk && light / solid < 0.2 && colorful === 0) img.setAttribute(LOGO, "");
-        else if ((namedLogo || glyph && sparseInk) && light / solid < 0.7) { ensureInkFilter(img.getRootNode(), "logo"); img.setAttribute(LOGO_INK, ""); }
+        else if ((namedLogo || glyph && sparseInk) && (light / solid < 0.7 || namedLogo && sparseInk && sample.muted / solid > .5)) { ensureInkFilter(img.getRootNode(), "logo"); img.setAttribute(LOGO_INK, ""); }
       }
     } catch {
       // No extra request or canvas security bypass. Only assets explicitly
@@ -3077,13 +3144,27 @@
         wrapper.firstElementChild.matches("img, picture") && isMedia(wrapper)) list.images.add(wrapper);
   }
 
+  function deferFeedCard(node) {
+    if (!(node.localName === "article" || node.localName === "li") ||
+        node.parentElement?.childElementCount < 48 || node.childElementCount < 2 ||
+        node.getRootNode() !== document || applied.has(node) || deferredPaint.size >= MAX_DEFERRED_PAINT ||
+        node.shadowRoot || !node.querySelector("img,svg") ||
+        node.querySelector("input,textarea,select,dialog,iframe,video,canvas,[popover],[aria-live],[autofocus],[style*='fixed'],[style*='sticky']")) return false;
+    const box = node.getBoundingClientRect();
+    if (!box.width || box.height < 32 || box.height > innerHeight ||
+        box.top <= innerHeight + Math.max(innerWidth, innerHeight) && box.bottom >= -Math.max(innerWidth, innerHeight)) return false;
+    if (!observePaint(node)) return false;
+    deferredPaint.add(node);
+    return true;
+  }
+
   function walkChildren(root, list, seen) {
     list.images ||= new Set();
     const guard = root.querySelector(BOT_CHECK) ? PRESERVE : COLOR_CONTROL;
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, {
       acceptNode: (node) => {
         if (node.matches(guard) || node.matches(NON_RENDERED) || isExternalOverlay(node)) return NodeFilter.FILTER_REJECT;
-        if (deferHiddenBranch(node, list)) return NodeFilter.FILTER_REJECT;
+        if (deferHiddenBranch(node, list) || deferFeedCard(node)) return NodeFilter.FILTER_REJECT;
         if (!isMedia(node)) return NodeFilter.FILTER_ACCEPT;
         collectMedia(node, list);
         return NodeFilter.FILTER_REJECT;
@@ -4043,7 +4124,9 @@
           computed.filter === "none" && img.alt && img.closest('a, button, [role="button"]') &&
           !isProductMedia(img) && likelyGlyph(img, ctx) && !namedWordmark(img);
         if (matte) {
-          found.bg = "#e2e5e9";
+          if (matte === "seal")
+            found.img = "radial-gradient(closest-side, #eef0f2 96%, transparent 100%)";
+          else found.bg = "#e2e5e9";
         } else if (computed.maskImage?.startsWith("url(") && rect.width <= 64 && rect.height <= 64 && !isProductMedia(img)) {
           const behind = backdropOf(img.parentElement, ctx);
           const paint = !behind.image && !staysLight(behind) && colorsApi().mapIconPaint(colorsApi().parseColor(computed.backgroundColor));
