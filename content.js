@@ -2394,7 +2394,8 @@
     let compactLogo = false, wallLogo = false;
     if (rect.width > 64 && rect.width <= MAX_WORDMARK_WIDTH && rect.height <= 160 &&
         (rect.width <= 420 && rect.height <= 64 || rect.width >= 2 * rect.height ||
-          rect.width <= 120 && rect.height <= 120 && svg.matches('[itemprop~="logo"], [aria-label*="logo" i]'))) {
+          rect.width <= 120 && rect.height <= 120 && svg.matches('[itemprop~="logo"], [aria-label*="logo" i]') ||
+          rect.width <= 160 && svg.closest('header a[href], [role="banner"] a[href]'))) {
       let isolated = true;
       for (let owner = svg, depth = 0; owner && depth < 5; owner = owner.parentElement, depth++) {
         if (owner !== svg && owner.childElementCount !== 1) isolated = false;
