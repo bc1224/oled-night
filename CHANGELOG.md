@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.118
+
+- Dropdown menus show the site's own focus outline again when you click or tab into them.
+- No new permissions. The Chrome theme stays at 1.0.5.
+
 ## 0.6.117
 
 - Fixed wide white panels around dark forms on split pages. Columns that repeat the page background now blend into the black canvas.
