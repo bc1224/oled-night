@@ -2393,7 +2393,8 @@
     // named logos; unlabelled illustrations and larger artwork stay charts.
     let compactLogo = false, wallLogo = false;
     if (rect.width > 64 && rect.width <= MAX_WORDMARK_WIDTH && rect.height <= 160 &&
-        (rect.width <= 420 || rect.width >= 2 * rect.height)) {
+        (rect.width <= 420 && rect.height <= 64 || rect.width >= 2 * rect.height ||
+          rect.width <= 120 && rect.height <= 120 && svg.matches('[itemprop~="logo"], [aria-label*="logo" i]'))) {
       let isolated = true;
       for (let owner = svg, depth = 0; owner && depth < 5; owner = owner.parentElement, depth++) {
         if (owner !== svg && owner.childElementCount !== 1) isolated = false;
@@ -2559,13 +2560,15 @@
         if (part === svg) {
           mapSurface(computed, "", mode, found);
           if (use && href && !staysLight(svgBackdrop) && computed.filter === "none" &&
+              colors.parseColor(computed.backgroundColor)?.a === 0 && computed.backgroundImage === "none" &&
               computed.mixBlendMode === "normal" && !svg.querySelector("path, rect, circle, polygon, text, image")) {
             const wordmark = compactLogo && (!href.startsWith("#") || referenced && referenced.localName !== "symbol");
             const layered = !compactLogo && !marks && svg.querySelectorAll("use").length > 1 &&
               svg.closest('button, [role="button"]') && colors.luminance(svgBackdrop.color) > .5;
             const glyph = !compactLogo && !marks && !darkBackdrop && href.includes("#") &&
               !!svg.closest('nav, [role=navigation], a[href], button[aria-label], [role=button][aria-label]') &&
-              (href.startsWith("#") ? !!referenced : /\.svg(?:\?[^#]*)?#./i.test(href));
+              (href.startsWith("#") ? referenced && (referenced.localName !== "symbol" ||
+                !referenced.querySelector("[stroke], [fill]")) : /\.svg(?:\?[^#]*)?#./i.test(href));
             if (wordmark || layered || glyph) {
               const kind = wordmark ? "logo" : "glyph";
               found["sprite-ink"] = `url("#oled-night-${kind}-ink")`;
