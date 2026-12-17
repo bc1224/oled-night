@@ -1,6 +1,6 @@
 ---
 name: oled-night-design-audit
-description: Use when checking whether OLED Night renders pages correctly, proving a rendering fix, checking for regressions before a PR or release, or when the user reports grey or dim text, invisible icons, changed button colors, unreadable tooltips or popups, hard-to-see switches, a white flash while a page loads, or a page freezing when the extension is switched on or off.
+description: Use when checking whether OLED Night renders pages correctly or stays fast while someone types, hovers, moves the mouse, scrolls or opens menus, proving a rendering fix, checking for regressions before a PR or release, or when the user reports grey or dim text, invisible icons, changed button colors, unreadable tooltips or popups, hard-to-see switches, a white flash while a page loads, or a page freezing when the extension is switched on or off.
 ---
 
 # OLED Night design audit
@@ -16,9 +16,16 @@ Package first: `node tools/package.mjs` (the audit loads `dist/chrome`; `--packa
 | One page | `node tests/audit/design-audit.mjs --url <url> --out <dir>` |
 | Some fixtures | `node tests/audit/design-audit.mjs --fixtures --fixture pattern-cta.html --out <dir>` |
 | Everything (live list plus all fixtures, about 45 minutes) | `node tests/audit/design-audit.mjs --all --out <dir>` |
+| Interaction sweep (typing, hover, mouse, menus, focus, selection, scroll, resize) | add `--interact`, or `--interact-only` to skip the paint pass; `--rounds 3` and `--cpu 4` are the defaults |
 | Compare with an earlier run | add `--compare <old>/report.json`; add `--gate` to exit 1 on new findings |
 
 Write output to `C:\Projects\_work\oled-night\<task>-<yyyymmdd>\`, never into the repository. Open `report.html` for before and after crops; `report.json` holds the numbers.
+
+## Interaction sweep
+
+`--interact` loads each page fresh with OLED Night off, then on, for each round, and drives real mouse and keyboard input through CDP: idle, a mouse sweep across the page, hovering menus and tooltips, typing into the search field (with backspaces), opening collapsed menus and tabs, Tab focus, triple-click selection, wheel scrolling and a resize. Each scenario records Chrome's script, style and layout time at 4x CPU slowdown. It reports `slow <scenario>` when the median with OLED Night is at least 2x and 600 ms above the median without, and every run with OLED Night is slower than every run without. The first round also checks typed text, placeholders, hover popups, opened panels, focus rings and text selection against the native page.
+
+It never clicks links or submit buttons, never presses Enter, and skips sign-in, payment and cookie-banner fields. A scenario that changes the URL is dropped and the page reloads.
 
 ## Proving a fix
 
@@ -37,6 +44,9 @@ Write output to `C:\Projects\_work\oled-night\<task>-<yyyymmdd>\`, never into th
 | switch | track invisible themed, or the on-state color lost | track painted like the page |
 | popup | text revealed on hover under 4.5:1 (pixels) | tooltip text kept dark on a darkened flyout |
 | freeze | page blocked longer than 600 ms when switching on or off | long synchronous pass |
+| slow (scenario) | an interaction needs 2x the main-thread work and 600 ms more with OLED Night, with no overlap between runs | rechecking more of the page than the interaction changed |
+| typed text, placeholder, opened panel | typed text, placeholder or text revealed by opening a menu under 4.5:1 themed, readable natively | field or flyout ink not remapped |
+| focus ring, selection | focus or selected text visibly changes the page natively but not themed | outline or selection color matches the dark surface |
 | flash | over 30% of the screen bright while loading (4x CPU slowdown), dark once loaded | a frame painted before or between theme sheets |
 
 Text checks start from computed colors and are confirmed in the screenshot: a finding stays only when the painted text is also too faint themed and clearly painted natively. Elements covered by an opaque layer, or whose pixels change between two captures 400 ms apart (carousels, animations), are skipped in both passes.
