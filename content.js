@@ -432,6 +432,7 @@
   const unresolvedShadowHosts = new Set();
   let shadowDiscoveryFrame = null;
   let handledInteractions = new WeakSet();
+  let focusedSelects = new WeakSet();
   let shadowSheet = null;
   let layerOrder = null;
   let layerRepairs = 0;
@@ -3972,7 +3973,19 @@
     const nativeSelect = path.find(node => node.localName === "select");
     // The browser owns the open popup. Its static option rules are already
     // installed; synchronous select event restyles delay native opening.
-    if (nativeSelect) return;
+    // A real focus change still repaints the select's authored focus ring,
+    // read at the next frame after the popup has opened.
+    if (nativeSelect) {
+      if (/^focus(?:in|out)$/.test(event.type)) {
+        const focused = nativeSelect.matches(":focus");
+        if (focused !== focusedSelects.has(nativeSelect)) {
+          if (focused) focusedSelects.add(nativeSelect); else focusedSelects.delete(nativeSelect);
+          pendingSelf.add(nativeSelect);
+          schedule();
+        }
+      }
+      return;
+    }
     const found = path.find(node => node.matches(CONTROL) ||
       (node.hasAttribute('contenteditable') && node.isContentEditable));
     const control = found && found !== document.body && found !== document.documentElement ? found : null;
@@ -5818,6 +5831,7 @@
     styleViews.clear();
     inlineDraft = null;
     handledInteractions = new WeakSet();
+    focusedSelects = new WeakSet();
   }
 
   const clamp = (value, min, max) => Math.max(min, Math.min(max, Number(value) || 0));
