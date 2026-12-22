@@ -1,0 +1,10 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Pattern: background images behind text</title>
+<style>body{margin:0;background:#fff;color:#22223a;font:700 24px Arial,sans-serif}.r{height:64px;padding:14px 24px;box-sizing:border-box}p{margin:0;width:max-content}</style>
+<div class="r" style="background:url('') no-repeat 0 0/cover"><p id="empty">Text over an empty image address</p></div>
+<div class="r" style="background:url(missing-art.png) no-repeat 0 0/cover"><p id="missing">Text over an image that failed</p></div>
+<div class="r" style="background:url(photo-light.png) no-repeat 0 0/cover"><p id="cover">Text over a loaded photo</p></div>
+<div class="r" style="background-image:url(photo-light.png);background-size:cover"><p id="repeatCover">Text over a cover photo that may repeat</p></div>
+<div class="r" style="background:#fff url(dot-tile.png)"><p id="tile">Text over a see-through dot tile</p></div>
+<div class="r" style="background:#17465f url(canvas-strip.png) repeat-y 50% 0"><p id="strip">Text on a page column drawn as an image strip</p></div>
+<div class="r" id="lateBox"><p id="late">Text whose photo arrives later</p></div>
+</html>
