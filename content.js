@@ -1915,7 +1915,7 @@
     }
     // Full-width neutral navigation is page chrome, rather than a raised card.
     // Paint it opaque black so translucent flyouts cannot reveal a white page.
-    if (mode === "oled" && !paintsInk(computed, element) && computed.backgroundImage === "none") {
+    if (!face && mode === "oled" && !paintsInk(computed, element) && computed.backgroundImage === "none") {
       const bg = colors.parseColor(computed.backgroundColor);
       if (bg?.a >= 0.5 && colors.chroma(bg) <= 0.03) {
         const nav = element.closest('nav, [role="navigation"]');
@@ -2811,10 +2811,11 @@
               ctx.inkScopes[kind].add(svg.getRootNode());
             }
           }
-          if (referenceFg) found.fg = referenceFg;
+          if (referenceFg && !staysLight(svgBackdrop)) found.fg = referenceFg;
           if (outline) {
             const currentColor = colors.parseColor(computed.color);
-            if (currentColor) found.fg = colors.mapForeground(currentColor, 1);
+            const ink = staysLight(svgBackdrop) ? faceInk(currentColor) : currentColor && colors.mapForeground(currentColor, 1);
+            if (ink) found.fg = ink;
           }
         }
         const fillColor = colors.parseColor(computed.fill);

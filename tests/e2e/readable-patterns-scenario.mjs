@@ -27,8 +27,9 @@ export async function readablePatternsScenario({ send, page, site, check }) {
     check(`${label}: ${id} keeps its shape and label`, contrast(face, around) >= 3 && ink.ratio >= 4.5, `face ${show(face)} around ${show(around)}, label ${ink.ratio.toFixed(2)}:1`);
   };
   await page.go(site("127.0.0.1", "pattern-distinct-buttons.html"));
-  for (const id of ["lightLink", "innerFace", "nestedInk", "tall"]) await standsOut("distinct buttons", id);
+  for (const id of ["lightLink", "innerFace", "nestedInk", "tall", "navWide"]) await standsOut("distinct buttons", id);
   await readable("distinct buttons", "icon");
+  await readable("distinct buttons", "outlineIcon");
   const quiet = read(await shot(), inset(await rect("sameAsPage"), 4)).face;
   check("distinct buttons: a button that matched its page stays dark", contrast(quiet, black) < 1.6, show(quiet));
   await page.go(site("127.0.0.1", "pattern-distinct-buttons-dark.html"));

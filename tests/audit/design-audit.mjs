@@ -135,7 +135,7 @@ async function filledFields(tab,shot){
       const announce=value=>tab.eval(`(n=>{n.value=${JSON.stringify(value)};for(const type of ['input','change'])n.dispatchEvent(new Event(type,{bubbles:true}))})(__oledFields[${i}])`);
       await tab.eval(`__oledFields[${i}].scrollIntoView({block:'center'})`);
       await force(['autofill']);await announce('Sample 27');await wait(700);
-      const place=await tab.eval(`(n=>{const r=n.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,top=document.elementFromPoint(x,y);return{shown:n===top||n.contains(top)||n.getRootNode()!==document,what:n.localName+(n.id?'#'+n.id:n.name?'[name='+n.name+']':''),rect:{x:r.x+3,y:r.y+3,width:r.width-6,height:r.height-6}}})(__oledFields[${i}])`);
+      const place=await tab.eval(`(n=>{const r=n.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,top=document.elementFromPoint(x,y),s=getComputedStyle(n),left=parseFloat(s.paddingLeft)+parseFloat(s.borderLeftWidth),pen=document.createElement('canvas').getContext('2d');pen.font=s.font;return{shown:n===top||n.contains(top)||n.getRootNode()!==document,what:n.localName+(n.id?'#'+n.id:n.name?'[name='+n.name+']':''),rect:{x:r.x+left,y:r.y+3,width:Math.min(pen.measureText(n.value).width,r.width-left-3),height:r.height-6}}})(__oledFields[${i}])`);
       out[i]=place.shown?{...place,png:await shot()}:null;
       await force([]);await announce('');
     }catch{out[i]=null}
