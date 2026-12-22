@@ -709,10 +709,13 @@
   function backgroundLayers(computed) {
     const images = computed.backgroundImage.match(/(?:[^,(]|\((?:[^()"]|"(?:[^"\\]|\\.)*"|\([^()]*\))*\))+/g) || [];
     const sizes = computed.backgroundSize.split(","), repeats = computed.backgroundRepeat.split(",");
+    let washed = false;
     return images.map((image, index) => {
       const url = image.trim().match(/^url\("((?:[^"\\]|\\.)*)"\)$/i);
       const [across, down = across === "repeat-x" ? "no-repeat" : across === "repeat-y" ? "repeat" : across] = repeats[index % repeats.length].trim().split(/\s+/);
-      return { url: url ? url[1].replace(/\\(.)/g, "$1") : null, size: sizes[index % sizes.length].trim(),
+      const under = washed, stops = url ? [] : image.match(/rgba?\([^)]*\)/g) || [];
+      if (stops.length && stops.every(stop => colorsApi().parseColor(stop)?.a >= .8)) washed = true;
+      return { url: url ? url[1].replace(/\\(.)/g, "$1") : null, size: sizes[index % sizes.length].trim(), washed: under,
         across: across !== "no-repeat" && across !== "repeat-y", down: down !== "no-repeat" };
     });
   }
@@ -729,7 +732,8 @@
     if (picture && element && picture.users.size < 256 && !picture.settled) picture.users.add(element);
     const fills = layer.size === "cover" || layer.size === "100% 100%" || !layer.across && !layer.down && /contain|100%/.test(layer.size);
     if (!fills) {
-      if (!picture?.opaque) return null;
+      // A repeating tile under a nearly solid wash is only a faint texture.
+      if (!picture?.opaque || layer.washed) return null;
       const [x, y = "auto"] = layer.size.split(/\s+/), natural = picture.width / picture.height;
       const length = (value, box) => value === "auto" ? NaN : value.endsWith("%") ? parseFloat(value) * box / 100 : parseFloat(value);
       let tileWidth = length(x, width), tileHeight = length(y, height);

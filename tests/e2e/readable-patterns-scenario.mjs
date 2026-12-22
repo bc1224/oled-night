@@ -47,7 +47,7 @@ export async function readablePatternsScenario({ send, page, site, check }) {
     const force = states => Promise.all(nodes.map(nodeId => send("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: states }, page.sessionId)));
     const announce = async () => { await page.eval("for (const field of document.querySelectorAll('input')) for (const type of ['input', 'change']) field.dispatchEvent(new Event(type, { bubbles: true }))"); await sleep(700); };
     for (const id of ids) nodes.push((await send("DOM.querySelector", { nodeId: root, selector: "#" + id }, page.sessionId)).result.nodeId);
-    await page.eval("for (const field of document.querySelectorAll('input')) field.value = 'Sample'");
+    await page.eval("for (const field of document.querySelectorAll('input')) field.value = 'MEMBER NAME SAMPLE 27'");
     await announce();
     const before = {};
     for (const id of ids) before[id] = await readable(`${label} before filling`, id, 5);
