@@ -85,6 +85,7 @@
         "settings.js",
         "color-utils.js",
         "youtube-theme.js",
+        "light-invert.js",
         "content.js"
       ],
       "run_at": "document_start",

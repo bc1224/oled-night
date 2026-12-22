@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Light page with dark and photo regions</title>
+<style>
+  body { margin: 0; font: 16px/1.4 system-ui, sans-serif; background: #fff; color: #111; }
+  html.night body { background: #0b0b0c; color: #eee; }
+  p, h2 { margin: 0; padding: 10px; }
+  .big { font: 700 28px/1.2 system-ui, sans-serif; }
+  #bar { background: #161616; color: #fff; height: 56px; }
+  #barMenu { position: absolute; left: 20px; top: 48px; width: 180px; height: 60px; background: #262626; z-index: 30; }
+  #barBox { position: relative; width: 240px; }
+  #dock { position: fixed; right: 0; bottom: 0; width: 120px; height: 40px; background: #161616; }
+  #under { position: relative; z-index: 5; height: 70px; background: #fff; }
+  #intro { display: flex; gap: 12px; padding: 12px; align-items: center; }
+  .btn { border: 0; border-radius: 8px; height: 44px; width: 150px; font: 600 16px system-ui; }
+  #dark { background: #101418; color: #fff; padding: 12px; display: flex; gap: 12px; height: 130px; }
+  #panel { background: #fff; color: #111; width: 300px; height: 120px; }
+  #field { background: #fff; color: #111; border: 1px solid #999; width: 180px; height: 40px; box-sizing: border-box; font: 700 24px system-ui; }
+  #hero { background: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII=") center / cover no-repeat; color: #fff; height: 130px; }
+  #hero img { margin: 0 10px; }
+  #stack { position: relative; width: 460px; height: 130px; }
+  #stack img { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #stackText { position: absolute; left: 10px; top: 10px; width: 300px; color: #fff; }
+  #strip { position: relative; height: 70px; }
+  #stripPaint { position: absolute; inset: 0; background: #282828; }
+  #stripText { position: relative; color: #fff; }
+  #deep { position: relative; width: 460px; height: 130px; overflow: hidden; }
+  #deep > div, #deep > div div { position: absolute; inset: 0; }
+  #deep img { position: absolute; left: 0; top: -20px; width: 100%; height: 170px; }
+  #deepText { position: absolute; z-index: 2; left: 10px; top: 10px; width: 300px; color: #fff; }
+  #art { display: block; width: 160px; height: 100px; }
+  #ghost { position: relative; width: 460px; height: 130px; }
+  #ghostArt { position: absolute; inset: 0; opacity: 0; }
+  #ghostArt img { width: 100%; height: 100%; }
+  #ghostText { position: relative; margin: 0; padding: 10px; }
+  #covered { position: relative; }
+  #login { position: absolute; left: 10px; top: 10px; width: 260px; height: 110px; background: #fff; }
+  #banner { height: 130px; background: #101418; }
+  #badge { position: absolute; left: 0; top: 0; width: 60px; height: 24px; background: #fff; }
+  #shot { position: relative; width: 200px; }
+  #slow { width: 300px; height: 110px; background: #f1f8fa; transition: background-color .5s; }
+  #slow.dim { background: #101418; }
+  #veil { position: fixed; inset: 0; display: none; }
+  #veil::before { content: ""; position: fixed; inset: 0; background: rgba(0, 0, 0, .42); }
+  html.veiled #veil { display: block; }
+  html, body { background: transparent; }
+</style>
+</head>
+<body>
+  <div id="bar"><div id="barBox"><p>Store</p><div id="barMenu"><p>Menu item</p></div></div><div id="dock"></div></div>
+  <div id="under"></div>
+  <div id="intro">
+    <p id="copy" class="big">Plain copy</p>
+    <button id="ink" class="btn" style="background:#111;color:#fff">Sign up</button>
+    <button id="brand" class="btn" style="background:#e20074;color:#fff">Buy now</button>
+    <button id="gold" class="btn" style="background:#ffd814;color:#111">Add to cart</button>
+    <img id="photo" alt="" width="120" height="90" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII=">
+    <img id="mark" class="site-logo" alt="Example" width="120" height="40" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='40'%3E%3Cpath fill='%23111' d='M0 0h120v40H0z'/%3E%3C/svg%3E">
+  </div>
+  <section id="dark"><p id="darkText" class="big">Dark hero</p><div id="panel"><p id="panelText" class="big">Panel copy</p></div><img id="darkPhoto" alt="" width="120" height="90" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII="><input id="field" value="Field"><button id="plain" class="btn" style="background:#fff;color:#111">Learn more</button></section>
+  <section id="hero"><p id="heroText" class="big">Text on a photo</p><img id="heroPhoto" alt="" width="60" height="50" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII="></section>
+  <section id="stack"><img id="stackPhoto" alt="" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII="><p id="stackText" class="big">Text beside a photo</p></section>
+  <section id="strip"><div id="stripPaint"></div><p id="stripText" class="big">Text on a dark layer</p></section>
+  <section id="deep"><div><div><div><div><div><picture><img alt="" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII="></picture></div></div></div></div></div><p id="deepText" class="big">Text over a deep photo</p></section>
+  <section id="ghost"><div id="ghostArt"><img alt="" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII="></div><p id="ghostText" class="big">Text near a hidden photo</p></section>
+  <section id="covered"><div id="login"><p id="loginText" class="big">Sign on</p></div><div><div><div><div><div><div><div><div id="banner"></div></div></div></div></div></div></div></div></section>
+  <div id="slow"></div>
+  <div id="shot"><span id="badge"></span><img alt="" width="200" height="110" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII="></div>
+  <p><a id="violet" class="big" href="#violet" style="color:#533afd">Violet link</a></p>
+  <img id="art" alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='100'%3E%3Cpath fill='%23f2a36b' d='M0 0h160v100H0z'/%3E%3Cpath fill='%232a7f62' d='M0 0h30v20H0z'/%3E%3C/svg%3E">
+  <div id="veil"></div>
+  <shadow-card id="card"></shadow-card>
+  <div id="slot"></div>
+  <dialog id="dialog" style="border:0;padding:0;width:320px;height:160px;background:#fff;color:#111"><p id="dialogText" class="big">Dialog copy</p><img id="dialogPhoto" alt="" width="90" height="60" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII="></dialog>
+<script>
+  const photo = document.getElementById("photo").src;
+  document.getElementById("card").attachShadow({ mode: "open" }).innerHTML = `<div style="display:flex;gap:10px"><img id="shadowPhoto" alt="" width="120" height="80" src="${photo}"><p id="shadowText" style="font:700 28px system-ui;margin:0">Shadow copy</p></div>`;
+  window.addLate = () => {
+    document.getElementById("slot").innerHTML = `<section id="late" style="background:#101418;color:#fff;height:110px;display:flex;gap:12px"><p id="lateText" class="big">Late section</p><img id="latePhoto" alt="" width="120" height="90" src="${photo}"></section>`;
+  };
+</script>
+</body>
+</html>

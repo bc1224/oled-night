@@ -129,6 +129,7 @@
   let stopYouTubeTheme = null;
   let stopNativeChat = null;
   let stopInvertAssist = null;
+  let stopLightInvert = null;
   let earlyChatSheet = null;
   const EMPTY_CHAT = 'html:not(:has(main, [role="main"], form, [role="dialog"], #challenge-stage))';
   let challengeTimer = null;
@@ -5942,6 +5943,37 @@
     };
   }
 
+  // Firefox ignores SVG filters on the root element, so it keeps Automatic.
+  const filtersRoot = () => !CSS.supports("-moz-appearance", "none");
+  function invertsLightPage(site) {
+    return settings.lightInvert && filtersRoot() && !darkPage && (site === "global" || site === "on") && !colorsApi().usesNativeSafeMode(hostname());
+  }
+
+  function startLightInvert() {
+    const vector = (img) => /^data:image\/svg|\.svg(?:[?#]|$)|image\/svg/i.test(img.currentSrc || img.src);
+    const branded = (img) => /logo|wordmark|brand/i.test(`${img.id} ${img.className} ${img.alt} ${img.currentSrc || img.src}`) || !!img.closest('header, [role="banner"], a[href="/"]');
+    // A colorful drawing is a picture, not ink: it keeps its own colors. A
+    // logo does so only when it brings its own backdrop.
+    const drawings = new Map();
+    const illustrated = (img) => {
+      const source = img.currentSrc || img.src;
+      if (!drawings.has(source)) {
+        if (!img.complete) return false;
+        let sample = null;
+        try { sample = logoSample(img, source); } catch {}
+        drawings.set(source, !!sample?.solid && sample.colorful / sample.solid > .4 && (!branded(img) || sample.clear / sample.total < .1));
+      }
+      return drawings.get(source);
+    };
+    return globalThis.OledNightLightInvert.start({
+      colors: colorsApi(), layer: LAYER, preserve: COLOR_CONTROL, surfaceOf: surfaceInfo, writeInline,
+      staysFlipped: (img) => vector(img) && (branded(img) || img.height < 120) && !illustrated(img),
+      needsLift: (img) => !vector(img) && (homeArtwork(img) || namedWordmark(img) && img.width <= MAX_WORDMARK_WIDTH && img.height <= 160) && !isProductMedia(img),
+      addLiftFilter: () => ensureInkFilter(document, "logo"),
+      isDarkPage: detectDarkPage, onDarkPage: enable
+    });
+  }
+
   function startNativeChat() {
     // A sheet owned by the document survives ChatGPT replacing its root or
     // reconciling its head. Keep the app's authored light theme and controls.
@@ -6118,7 +6150,7 @@
         outline: 2px solid #66a3ff !important; outline-offset: 2px !important;
       }
       ${selectionRules(root)}
-      html[data-oled-night-root][data-oled-night-dim]:not([data-oled-night-invert]) :is(img, video) { filter: brightness(0.78) !important; }
+      html[data-oled-night-root][data-oled-night-dim]:not([data-oled-night-invert], [data-oled-night-light-invert]) :is(img, video) { filter: brightness(0.78) !important; }
       html[data-oled-night-root]:not([data-oled-night-invert]) canvas[data-oled-night-veil] { filter: brightness(0.3) !important; }
       html[data-oled-night-invert] { filter: invert(1) hue-rotate(180deg) !important; background: #fff !important; }
       html[data-oled-night-root]:not([data-oled-night-invert]) img[${LOGO}] { filter: invert(1) hue-rotate(180deg) !important; }
@@ -6303,6 +6335,8 @@
     stopNativeChat = null;
     stopInvertAssist?.();
     stopInvertAssist = null;
+    stopLightInvert?.();
+    stopLightInvert = null;
     stopYouTubeTheme?.();
     stopYouTubeTheme = null;
     document.removeEventListener("load", onSheetLoad, true);
@@ -6493,6 +6527,12 @@
       stopNativeChat = startNativeChat();
       return;
     }
+    if (invertsLightPage(site)) {
+      root.setAttribute('data-oled-night-mode', 'invert');
+      root.setAttribute("data-oled-night-page", "none");
+      stopLightInvert = startLightInvert();
+      return;
+    }
     const mode = modeFor();
     root.setAttribute('data-oled-night-mode', mode);
     if (mode === "none" || keepsNativePage(site)) root.setAttribute("data-oled-night-page", "none");
@@ -6550,7 +6590,7 @@
   }
 
   let scheduleTimer = null;
-  const structureKey = (config) => `${resolvedAppearance(config)}|${Settings.siteMode(config, hostname())}|${config.openClosedShadows}`;
+  const structureKey = (config) => `${resolvedAppearance(config)}|${Settings.siteMode(config, hostname())}|${config.openClosedShadows}|${config.lightInvert}`;
 
   function cancelTuning() {
     clearTimeout(tuningTimer);

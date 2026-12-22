@@ -12,7 +12,8 @@
     siteRules: {},                 // host -> site mode (see SITE_MODES)
     siteTuning: {},                // host -> { brightness?, contrast?, dimImages? }
     schedule: { enabled: false, start: "20:00", end: "07:00" },
-    openClosedShadows: false       // experimental: reach inside closed web components
+    openClosedShadows: false,      // experimental: reach inside closed web components
+    lightInvert: false             // experimental: invert light pages on Automatic
   };
 
   // "global" follows the main switch; "on" forces it on with automatic
@@ -39,6 +40,7 @@
       contrast: number(source.contrast, 0, 100, DEFAULTS.contrast),
       dimImages: boolean(source.dimImages, DEFAULTS.dimImages),
       openClosedShadows: boolean(source.openClosedShadows, DEFAULTS.openClosedShadows),
+      lightInvert: boolean(source.lightInvert, DEFAULTS.lightInvert),
       siteRules: Object.fromEntries(Object.entries(record(source.siteRules)).filter(([, mode]) => typeof mode === "string" && Object.hasOwn(SITE_MODES, mode))),
       siteTuning: {}
     };
