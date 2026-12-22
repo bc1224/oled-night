@@ -1637,6 +1637,24 @@
     return ctx.style(element).color;
   }
 
+  // A light face marks a main action only at rest. One that turns pale when
+  // hovered, focused, pressed or disabled is a state of a dark control, and a
+  // row of alike links is a menu: those surfaces darken with everything else.
+  const restingLightControls = new WeakSet();
+  const LIGHT_STATE = ':disabled, [aria-disabled="true"], [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"], [aria-current]:not([aria-current="false"])';
+  function isRestingLightControl(control, ctx) {
+    if (control.matches(LIGHT_STATE)) { restingLightControls.delete(control); return false; }
+    if (control.matches(":hover, :focus, :active")) return restingLightControls.has(control);
+    const paintOf = node => { const color = (originalSurface.has(node) ? originalSurface.get(node) : surfaceInfo(ctx.style(node)))?.color; return color ? `${color.r},${color.g},${color.b},${color.a}` : ""; };
+    const paint = paintOf(control);
+    let alike = 0;
+    if (paint) for (const next of ["previousElementSibling", "nextElementSibling"])
+      for (let node = control[next]; node && alike < 2 && node.localName === control.localName && paintOf(node) === paint; node = node[next]) alike++;
+    if (alike >= 2) { restingLightControls.delete(control); return false; }
+    restingLightControls.add(control);
+    return true;
+  }
+
   // The face a labelled button needs so it still stands out: a dark one on a
   // light page is lifted, a light one on dark surroundings or a photo that
   // keep their own paint stays light. Anything else is mapped as a surface.
@@ -1655,6 +1673,7 @@
     const outside = backdropOf(parentAcrossShadow(control), ctx);
     if (dark ? outside.image || !outside.color || colors.luminance(outside.color) <= .5 :
       !outside.image && (!outside.color || (lightness + .05) / (colors.luminance(outside.color) + .05) < 4)) return null;
+    if (!dark && !isRestingLightControl(control, ctx)) return null;
     const box = element.getBoundingClientRect();
     if (element.childElementCount && (element.querySelector("img,svg use") ||
         (box.width <= box.height * 1.25 || !element.innerText?.trim()) && element.querySelector("svg"))) return null;

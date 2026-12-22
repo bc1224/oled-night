@@ -34,6 +34,11 @@ export async function readablePatternsScenario({ send, page, site, check }) {
   check("distinct buttons: a button that matched its page stays dark", contrast(quiet, black) < 1.6, show(quiet));
   await page.go(site("127.0.0.1", "pattern-distinct-buttons-dark.html"));
   for (const id of ["lightLink", "innerFace"]) await standsOut("distinct buttons on a dark page", id);
+  await page.eval("document.getElementById('lightLink').focus()");
+  await sleep(400);
+  await standsOut("distinct buttons on a dark page, focused", "lightLink");
+  await page.eval("document.activeElement.blur()");
+  await sleep(200);
   await readable("distinct buttons on a dark page", "icon");
   const card = read(await shot(), inset(await rect("card"), 4)).face;
   check("distinct buttons: a light card on a dark page still darkens", contrast(card, black) < 1.6, show(card));
