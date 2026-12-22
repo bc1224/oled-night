@@ -44,14 +44,14 @@ export function controlFindings(on,off){
 const fmt=c=>`rgb(${Math.round(c.r)},${Math.round(c.g)},${Math.round(c.b)})`;
 
 export const readPng=bytes=>PNG.sync.read(Buffer.from(bytes));
-function pixels(png,rect){
+export function pixels(png,rect){
   const x0=Math.max(0,Math.floor(rect.x)),y0=Math.max(0,Math.floor(rect.y)),x1=Math.min(png.width,Math.ceil(rect.x+rect.width)),y1=Math.min(png.height,Math.ceil(rect.y+rect.height)),out=[];
   for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){const i=(y*png.width+x)*4;out.push({r:png.data[i],g:png.data[i+1],b:png.data[i+2],a:1})}
   return out;
 }
 const key=c=>`${c.r>>3},${c.g>>3},${c.b>>3}`;
 const distance=(a,b)=>Math.abs(a.r-b.r)+Math.abs(a.g-b.g)+Math.abs(a.b-b.b);
-function mode(list){const counts=new Map();for(const c of list){const k=key(c),e=counts.get(k);if(e)e.n++;else counts.set(k,{c,n:1})}let best=null;for(const e of counts.values())if(!best||e.n>best.n)best=e;return best}
+export function mode(list){const counts=new Map();for(const c of list){const k=key(c),e=counts.get(k);if(e)e.n++;else counts.set(k,{c,n:1})}let best=null;for(const e of counts.values())if(!best||e.n>best.n)best=e;return best}
 
 export function paintedContrast(png,rect,backdrop){
   const list=pixels(png,rect);if(list.length<4)return null;
@@ -79,6 +79,27 @@ export function strongestInk(png,rect,backdrop){
   const counts=new Map();for(const c of list){if(distance(c,backdrop)<48)continue;const k=key(c),e=counts.get(k);if(e)e.n++;else counts.set(k,{c,n:1})}
   let best=null;for(const e of counts.values())if(e.n>=Math.max(2,list.length*.02)){const ratio=contrast(e.c,backdrop);if(!best||ratio>best.ratio)best={ratio,ink:e.c}}
   return best||{ratio:1,ink:null};
+}
+const paintedLetters=(png,rect,face)=>{
+  const x0=Math.max(0,Math.floor(rect.x)),y0=Math.max(0,Math.floor(rect.y)),x1=Math.min(png.width,Math.ceil(rect.x+rect.width)),y1=Math.min(png.height,Math.ceil(rect.y+rect.height));
+  let left=x1,top=y1,right=-1,bottom=-1,count=0;
+  for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){const i=(y*png.width+x)*4;if(contrast({r:png.data[i],g:png.data[i+1],b:png.data[i+2]},face)<4.5)continue;count++;left=Math.min(left,x);top=Math.min(top,y);right=Math.max(right,x);bottom=Math.max(bottom,y)}
+  return count<12?null:{x:left-rect.x,y:top-rect.y,width:right-left+1,height:bottom-top+1};
+};
+const topInk=(png,rect)=>{const list=pixels(png,rect),face=mode(list)?.c;if(!face)return null;const ratios=list.map(c=>contrast(c,face)).sort((x,y)=>y-x);return{face,ratio:ratios[Math.floor(ratios.length*.04)]||1}};
+export function surfaceTextFindings(check,onPng,onRect,offPng,offRect){
+  const face=mode(pixels(offPng,offRect))?.c,letters=face&&paintedLetters(offPng,offRect,face);if(!letters)return[];
+  const at=r=>({x:r.x+letters.x,y:r.y+letters.y,width:letters.width,height:letters.height}),on=topInk(onPng,at(onRect)),off=topInk(offPng,at(offRect));
+  return on&&off&&off.ratio>=4.5&&on.ratio<3?[{check,detail:`${on.ratio.toFixed(2)}:1 on ${fmt(on.face)}, native ${off.ratio.toFixed(2)}:1 on ${fmt(off.face)}`}]:[];
+}
+const faceEdge=(png,rect)=>{
+  if(rect.width<24||rect.height<16||rect.width>500||rect.height>120)return null;
+  const face=mode(pixels(png,{x:rect.x+4,y:rect.y+4,width:rect.width-8,height:rect.height-8}))?.c,around=ringBackdrop(png,rect);
+  return face&&around?{face,ratio:contrast(face,around)}:null;
+};
+export function lostShapeFindings(onPng,onRect,offPng,offRect){
+  const on=faceEdge(onPng,onRect),off=faceEdge(offPng,offRect);
+  return on&&off&&off.ratio>=4&&on.ratio<1.5?[{check:'lost-shape',detail:`button face ${off.ratio.toFixed(1)}:1 against its surroundings became ${on.ratio.toFixed(2)}:1 (${fmt(off.face)} to ${fmt(on.face)})`}]:[];
 }
 export function iconFindings(onPng,onRect,offPng,offRect){
   if(Math.abs(onRect.width-offRect.width)<1&&Math.abs(onRect.height-offRect.height)<1&&pixelChange(onPng,onRect,offPng,offRect)<6)return[];

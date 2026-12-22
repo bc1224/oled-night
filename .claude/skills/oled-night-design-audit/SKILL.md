@@ -38,6 +38,9 @@ It never clicks links or submit buttons, never presses Enter, and skips sign-in,
 | Check | Fails when | Typical cause |
 |---|---|---|
 | readable | text under 4.5:1 (3:1 large) themed, but readable natively | measurement or mapping picked the wrong ink |
+| image-text | text over a background image under 3:1 themed, readable natively (pixels) | an unpainted image counted as a photo, or a painted one missed |
+| lost-shape | a button face at 4:1 or more against its surroundings natively falls under 1.5:1 | a button mapped to the same black as its surroundings |
+| filled-field | a field the browser autofilled is under 3:1 themed, readable natively | the browser's own fill measured as the site's color |
 | emphasis | main text natively, muted or secondary grey themed, on a dark neutral surface | backdrop measured after we painted it |
 | icon, graphic | strongest ink under 2:1 themed, 3:1 or more natively (pixels); graphic means over 48 px, such as a QR code | dark sprite, SVG, canvas or image left on a darkened surface |
 | brand-color | colored button loses hue or chroma, or is darkened heavily; black button turns light | button treated as a surface |

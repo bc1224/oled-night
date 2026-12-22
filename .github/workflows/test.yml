@@ -19,7 +19,7 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     outputs:
       cvs_stress: ${{ steps.cvs_stress.outcome }}
       cvs_live: ${{ steps.cvs_receipt.outputs.status }}

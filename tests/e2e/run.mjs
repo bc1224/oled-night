@@ -23,6 +23,7 @@ import { invertSafetyProbe, judgeInvertSafety } from './invert-safety-scenario.m
 import { surfaceDepthProbe, judgeSurfaceDepth } from './surface-depth-scenario.mjs';
 import { paintedInkContrast, paintedSample } from '../lab/painted-contrast.mjs';
 import { readPng, ringBackdrop, strongestInk } from '../audit/checks.mjs';
+import { readablePatternsScenario } from './readable-patterns-scenario.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 // EXT_PATH lets the suite run against an unzipped release instead of the source tree.
@@ -62,7 +63,9 @@ const port = server.address().port;
 const site = (host, file) => `http://${host}:${port}/${file}`;
 
 const profile = mkdtempSync(join(tmpdir(), "oled-night-e2e-"));
-const chrome = spawn(CHROME, chromeTestArgs(["--headless=new", "--remote-debugging-pipe", "--enable-unsafe-extension-debugging", `--user-data-dir=${profile}`,
+const softwareGL = process.env.GITHUB_ACTIONS === "true" && process.platform === "linux"
+  ? ["--use-gl=angle", "--use-angle=swiftshader", "--enable-webgl"] : [];
+const chrome = spawn(CHROME, chromeTestArgs(["--headless=new", ...softwareGL, "--remote-debugging-pipe", "--enable-unsafe-extension-debugging", `--user-data-dir=${profile}`,
   "--no-first-run", "--no-default-browser-check", "--window-size=1000,800",
   "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", "about:blank"]), { windowsHide:true, stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
 const toChrome = chrome.stdio[3], fromChrome = chrome.stdio[4];
@@ -269,7 +272,134 @@ try {
       switches.repeated < 64 && switches.current !== switches.old && lum(switches.last) < .05, JSON.stringify(switches));
   };
   if (process.env.OLED_TEST_SCOPE === "render-feedback") { await renderFeedback(); break suite; }
+  const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+  const toolbarInk = async () => {
+    await page.go(site("127.0.0.1", "pattern-toolbar-ink.html"));
+    const capture = async () => {
+      const points = await page.eval(`['tint','lit','brand','dim','masked','white','mark','reuse','badge','client','proxy','heading','painted','action','cutout','line','row','signal','bookmark','stat','navyLogo'].map(id=>{
+        const r=document.getElementById(id).getBoundingClientRect();
+        return [id,(r.x+r.width/2)*devicePixelRatio,(r.y+r.height/2)*devicePixelRatio];
+      })`);
+      const shot = await send("Page.captureScreenshot", {format:"png"}, page.sessionId);
+      const bytes = Buffer.from(shot.result.data,"base64");
+      return Object.fromEntries(points.map(([id,x,y]) => [id,paintedSample(bytes,x,y)]));
+    };
+    const pixels = await capture();
+    for (const id of ["tint","lit","dim","masked","mark","reuse","badge","client","proxy","heading","painted","cutout","line","row"]) {
+      check("toolbar: readable " + id, lum(pixels[id].join()) > .23, JSON.stringify(pixels[id]));
+    }
+    check("toolbar: muted blue logo lettering stays legible", lum(pixels.navyLogo.join()) > .3 && pixels.navyLogo[2] > pixels.navyLogo[0], JSON.stringify(pixels.navyLogo));
+    const [pointer, live, layer] = await page.eval(`['pointer','live','layerInk'].map((id,i)=>getComputedStyle(document.getElementById(id))[['borderTopColor','backgroundColor','fill'][i]])`);
+    check("toolbar: a dropdown arrow is painted as ink", lum(pointer) > .3 && !pointer.startsWith("rgba"), pointer);
+    check("toolbar: a colored live indicator stays visible", lum(live) > .12, live);
+    check("toolbar: dark strokes on a separate bright SVG layer keep their contrast", ratio(layer, "107,177,255") >= 3, layer);
+    const art = await page.eval("['download','fine'].map(id=>getComputedStyle(document.getElementById(id)).filter)");
+    check("toolbar: a faded action uses glyph contrast and a wide inscription keeps colored ink", art[0].includes("oled-night-glyph-ink") && art[1].includes("oled-night-logo-ink"), JSON.stringify(art));
+    const tiles = await page.eval("['author','square'].map(id=>getComputedStyle(document.getElementById(id)).backgroundColor)");
+    check("toolbar: small round bylines and square partner marks retain a light backing", tiles.every(c=>lum(c) > .55), JSON.stringify(tiles));
+    check("toolbar: inherited symbol paint stays readable", lum(pixels.bookmark.join()) > .23, JSON.stringify(pixels.bookmark));
+    check("toolbar: small glyph on a darkened patterned panel stays readable", lum(pixels.stat.join()) > .23, JSON.stringify(pixels.stat));
+    check("toolbar: saturated red stays red when lettering brightens", pixels.signal.join() === "255,0,0", JSON.stringify(pixels.signal));
+    const arrow = await page.eval("getComputedStyle(document.getElementById('arrow'),'::before').backgroundColor");
+    check("toolbar: generated diagonal strokes stay visible", lum(arrow) > .25, arrow);
+    check("toolbar: accent stays blue", pixels.brand[2] > pixels.brand[0] + 60, JSON.stringify(pixels.brand));
+    const link = await page.eval("getComputedStyle(document.getElementById('action').parentElement).backgroundColor");
+    check("toolbar: white glyph stays readable when a dark action turns light", ratio(link, pixels.action.join()) >= 3, JSON.stringify([link,pixels.action]));
+    const face = await page.eval("getComputedStyle(document.getElementById('white')).backgroundColor");
+    check("toolbar: glyph contrasts with mapped button face", ratio(face, pixels.white.join()) >= 3, JSON.stringify([face,pixels.white]));
+    await page.eval("document.getElementById('tint').style.filter = 'invert(1)'");
+    await sleep(350);
+    check("toolbar: live light filter is not doubled", await page.eval("getComputedStyle(document.getElementById('tint')).filter") === "invert(1)");
+    await page.eval("document.getElementById('line').parentElement.classList.add('ready')");
+    await sleep(500);
+    const updated = await capture();
+    check("toolbar: refreshing a link keeps its icon readable", lum(updated.line.join()) > .23, JSON.stringify(updated.line));
+    await page.go(site("127.0.0.1", "dark.html"));
+    await page.eval(`(() => {
+      const button = document.createElement("button");
+      button.style.cssText = "background:#f0ad05;color:#131214;border:none";
+      button.innerHTML = '<i style="display:block;width:20px;height:20px;background:currentColor;mask:url(dark-ui-icon.svg)"></i>';
+      document.body.append(button);
+    })()`);
+    await sleep(400);
+    const gold = await page.eval("[document.querySelector('button'), document.querySelector('button i')].map(el=>getComputedStyle(el).backgroundColor)");
+    check("toolbar: a mask keeps dark ink on an unchanged gold button", lum(gold[0]) > .3 && ratio(...gold) >= 3, JSON.stringify(gold));
+  };
+  if (process.env.OLED_TEST_SCOPE === "toolbar") { await toolbarInk(); break suite; }
+  const scoreGlyphs = async () => {
+    await page.go(site("127.0.0.1", "pattern-score.html"));
+    const samples = async () => {
+      const rows = await page.eval(`[...document.querySelectorAll('section')].map(row => {
+        const glyphs = [...row.querySelectorAll('path,span')].slice(0, 5);
+        return [row.querySelector('b').textContent, glyphs.map(e => {
+          const r = e.getBoundingClientRect();
+          return [(r.x + r.width / 2) * devicePixelRatio, (r.y + r.height / 2) * devicePixelRatio];
+        })];
+      })`);
+      const shot = await send("Page.captureScreenshot", {format:"png"}, page.sessionId);
+      const png = readPng(Buffer.from(shot.result.data, "base64"));
+      return rows.map(([label, points]) => [label, points.map(([x,y]) => png.data[4 * (Math.floor(y) * png.width + Math.floor(x))])]);
+    };
+    const rows = await samples();
+    check("score patterns rendered", rows.length === 6);
+    for (const [label, pixels] of rows)
+      check(label + ": four bright marks and a distinct empty mark", pixels.slice(0,4).every(p => p > 160 && p - pixels[4] >= 80) && pixels[4] >= 48, JSON.stringify(pixels));
+    await setSettings({globalEnabled:false});
+    await sleep(500);
+    for (const [label, pixels] of await samples())
+      check(label + ": disabling restores the native score", pixels.slice(0,4).every(p => p < 64) && pixels[4] > 200, JSON.stringify(pixels));
+    await setSettings({globalEnabled:true});
+    await sleep(400);
+    await page.eval(`(() => {
+      const shelf = document.createElement("div");
+      shelf.innerHTML = '<article style="height:90px;background:white"><b style="color:#111">Review</b><svg width="20" height="20"><path fill="#111" d="M2 2h16v16H2Z"/></svg></article>'.repeat(480);
+      document.body.append(shelf);
+    })()`);
+    await sleep(650);
+    const tileInk = () => page.eval(`[...document.querySelectorAll("article path")].map(n => getComputedStyle(n).fill)`);
+    const tiles = await tileInk();
+    check("large lists paint nearby icons without restyling hundreds of distant ones", tiles.length === 480 && lum(tiles[0]) > .5 && tiles.filter(c => lum(c) > .5).length < 100);
+    const cardPaint = () => page.eval(`[...document.querySelectorAll("article b")].map(n => [getComputedStyle(n).color, getComputedStyle(n.parentElement).backgroundColor])`);
+    const cards = await cardPaint();
+    check("large feeds defer distant card text along with their icons", cards.filter(([fg]) => lum(fg) > .5).length < 100 && ratio(...cards[0]) > 4.5 && lum(cards[0][1]) < .2);
+    await page.eval("document.querySelector('article:last-child').scrollIntoView()");
+    await sleep(550);
+    const last = (await cardPaint()).at(-1);
+    check("jumping to the end restores readable card text and surfaces", ratio(...last) > 4.5 && lum(last[1]) < .2, JSON.stringify(last));
+    check("jumping to the end restores readable icons", lum((await tileInk()).at(-1)) > .5);
+  };
+  if (process.env.OLED_TEST_SCOPE === "scores") { await scoreGlyphs(); break suite; }
   const wrappedWordmarks = async () => {
+    await page.go(site("127.0.0.1", "pattern-header-art.html"));
+    const header = await page.eval(`['nested','titled','large','accent','art'].map(id => getComputedStyle(document.getElementById(id)).fill)`);
+    check("home artwork behind wrappers and titles stays visible", header.slice(0,2).every(v => lum(v) > .3), JSON.stringify(header));
+    check("wide wordmark ink lifts while accents and ordinary artwork stay native", lum(header[2]) > .3 && header[3] === "rgb(255, 119, 0)" && lum(header[4]) < .05, JSON.stringify(header));
+    check("a home link containing separate emblem and lettering retains readable lettering", lum(await page.eval("getComputedStyle(document.getElementById('paired')).fill")) > .3);
+    const [blue, photo] = await page.eval(`[...document.images].map(e => {
+      const r = e.getBoundingClientRect();
+      return [(r.x + 9) * devicePixelRatio, (r.y + 20) * devicePixelRatio];
+    })`);
+    const capture = await send("Page.captureScreenshot", {format:"png"}, page.sessionId);
+    const bitmap = Buffer.from(capture.result.data, "base64");
+    const remote = await page.eval(`(() => {
+      const {x,y,width,height} = document.getElementById('external').getBoundingClientRect();
+      return {x:(x+46)*devicePixelRatio, y:y*devicePixelRatio, width:(width-46)*devicePixelRatio, height:height*devicePixelRatio};
+    })()`);
+    const word = paintedInkContrast(bitmap, remote, [0,0,0]);
+    check("a linked whole SVG has readable letters and keeps its orange accent", word.ok &&
+      paintedSample(bitmap, remote.x - 26 * remote.height / 48, remote.y + remote.height / 2).join() === "255,158,0", JSON.stringify(word));
+    check("a home wordmark alongside hidden text keeps its light ink", await page.eval("getComputedStyle(document.getElementById('sibling')).fill") === "rgb(255, 255, 255)");
+    for (const id of ["solo", "layers"]) {
+      const point = await page.eval(`(() => {
+        const r = document.getElementById("${id}").getBoundingClientRect();
+        return [(r.x+13)*devicePixelRatio, (r.y+13)*devicePixelRatio];
+      })()`);
+      const pixel = paintedSample(bitmap, ...point);
+      check(id + ": compact menu strokes contrast with the dark button", lum(pixel.join()) >= .25, JSON.stringify(pixel));
+    }
+    check("an image brightened by its button is not inverted again", await page.eval("getComputedStyle(document.getElementById('filtered')).filter") === "none");
+    const ink = paintedSample(bitmap, ...blue), original = paintedSample(bitmap, ...photo);
+    check("dark blue lettering lifts without changing the same pixels in a product image", lum(ink.join()) >= .1 && ink[2] > ink[1] && original.join() === "0,53,128", JSON.stringify({ink,original}));
     await page.go(site("127.0.0.1", "pattern-wrapped-wordmark.html"));
     const bounds = await page.eval(`['wide','compact','encoded'].map(id => {
       const img = document.getElementById(id);
@@ -375,8 +505,10 @@ try {
   check("light surface guard: a frame over a dark-mapped page stays transparent with light ink", framed[4].themed && framed[4].transparentFrame && lum(framed[4].ink) > .5 && framed[4].ratio >= 4.5, JSON.stringify(framed[4]));
   if (process.env.OLED_TEST_SCOPE === "guard") break suite;
 
+  if (process.env.OLED_TEST_SCOPE === "readable") { await readablePatternsScenario({ send, page, site, check }); break suite; }
   await generatedBackdrop();
   await renderFeedback();
+  await readablePatternsScenario({ send, page, site, check });
 
   await page.go(site("127.0.0.1", "pattern-text-clipped-field.html"));
   const pairRatio = (a, b) => (Math.max(lum(a), lum(b)) + .05) / (Math.min(lum(a), lum(b)) + .05);
@@ -703,7 +835,6 @@ try {
   const suggestionInk = await css("suggestionText", "color"), suggestionHint = await css("suggestionHint", "color"), searchInk = await css("mailSearchInput", "color");
   check("gmail: primary and secondary suggestions are readable", lum(suggestionInk) > 0.5 && lum(suggestionHint) > 0.3 && lum(searchInk) > 0.25, `${suggestionInk} / ${suggestionHint} / ${searchInk}`);
 
-  const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
   const noticeBg = await css("mailNotice", "backgroundColor");
   const noticeInk = [await css("mailNotice", "color"), await css("mailNoticeShow", "color"), await css("mailNoticeIgnore", "color")];
   check("gmail: tinted notice bar text and links stay readable", noticeInk.every(ink => ratio(ink, noticeBg) >= 4.5), `${noticeBg}: ${noticeInk.join(" / ")}`);
@@ -1316,7 +1447,9 @@ try {
   const card = await frameRead("cardFrame"), clear = await frameRead("clearFrame");
   check("survey frame: text inside a white iframe card stays readable", /^rgb/.test(card.backdrop) && ratio(card.ink, card.backdrop) >= 4.5, JSON.stringify(card));
   check("survey frame: a frame with no background of its own stays transparent", clear.transparent && lum(clear.ink) > .5, JSON.stringify(clear));
+  await scoreGlyphs();
   await wrappedWordmarks();
+  await toolbarInk();
   // Late logos: a placeholder swapped for a dark wordmark is sampled again.
   await page.go(site("127.0.0.1", "late-logos.html"));
   const hasLogoMark = id => page.eval(`(e => e.hasAttribute('data-oled-night-logo') || e.hasAttribute('data-oled-night-logo-ink'))(document.getElementById(${JSON.stringify(id)}))`);
@@ -1388,6 +1521,7 @@ try {
   check("layered card: a see-through canvas does not pin dark title ink", lum(await css("clearCanvasTitle", "color")) > 0.3, await css("clearCanvasTitle", "color"));
   check("layered card: an opaque painted canvas is not dimmed", !(await page.eval("document.getElementById('paintedCanvas').hasAttribute('data-oled-night-veil')")));
   await page.go(site("127.0.0.1", "webgl-hero.html"), 1800);
+  check("webgl hero: both scenes have working WebGL contexts", await page.eval("['lightScene','darkScene'].every(id => { const gl = document.getElementById(id).getContext('webgl'); return gl && !gl.isContextLost(); })"));
   const webgl = await page.eval("(() => { const read = id => { const c = document.createElement('canvas'); c.width = c.height = 2; const x = c.getContext('2d'); x.drawImage(document.getElementById(id), 0, 0, 2, 2); return x.getImageData(0, 0, 1, 1).data[3]; }; return { unread: read('lightScene'), light: getComputedStyle(document.getElementById('lightScene')).filter, dark: getComputedStyle(document.getElementById('darkScene')).filter }; })()");
   check("webgl hero: a light unreadable scene behind dark ink is dimmed under the lifted title", webgl.unread === 0 && /brightness\(0\.3\)/.test(webgl.light) && lum(await css("lightHeroTitle", "color")) > 0.3, JSON.stringify(webgl));
   check("webgl hero: a dark scene behind white ink is not dimmed", webgl.dark === "none" && lum(await css("darkHeroTitle", "color")) > 0.5, JSON.stringify(webgl));

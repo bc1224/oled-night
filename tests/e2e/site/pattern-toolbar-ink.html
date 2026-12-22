@@ -1,0 +1,74 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Toolbar and partner ink</title>
+<style>
+body{margin:30px;background:#fff;color:#111;font:16px system-ui}
+nav,section{display:flex;gap:15px;align-items:center;margin:24px}
+button{background:#e2e5e9;color:#111;border:0;padding:10px;border-radius:50%}
+i,b,span{display:block;width:24px;height:24px}
+i{background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='24'%3E%3Cpath d='M28 4h16v16H28z'/%3E%3C/svg%3E") -24px 0 no-repeat;filter:invert(9%) sepia(10%) saturate(450%) hue-rotate(172deg) brightness(104%) contrast(92%)}
+#lit{filter:invert(1)}
+#brand{filter:invert(48%) sepia(100%) saturate(4000%) hue-rotate(180deg)}
+#dim{filter:invert(.35) sepia(.2) saturate(2) hue-rotate(172deg) brightness(.94) contrast(.86)}
+#masked{background:#07182d;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3C/svg%3E")}
+#mark{background:url(dark-ui-icon.svg) no-repeat center/contain;width:90px;height:26px;display:block}
+#proxy::before{content:"";display:block;width:26px;height:26px;background:url(dark-ui-icon.svg) center/contain no-repeat}
+#proxy{display:block;width:26px;height:26px}
+#cutout{width:20px;height:20px;background:black;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Cpath d='M0 8h20v4H0z'/%3E%3C/svg%3E")}
+#arrow{position:relative;width:12px;height:12px}
+#arrow::before,#arrow::after{content:"";position:absolute;width:2px;height:9px;background:#222;top:1px}
+#arrow::before{left:3px;transform:rotate(-40deg)}
+#arrow::after{right:3px;transform:rotate(40deg)}
+#partners img{width:120px;height:60px}
+#white{color:white;background:#111}
+</style>
+<nav>
+<button aria-label="Tools"><i id="tint"></i></button>
+<button aria-label="Saved" style="background:#0762ff"><i id="lit"></i></button>
+<i id="brand"></i><i id="dim"></i>
+<button aria-label="Calendar"><span id="masked"></span></button>
+<button id="white" aria-label="Next"><svg width="24" height="24"><path fill="currentColor" d="M4 4h16v16H4z"/></svg></button>
+<a href="/account" aria-label="Options"><span id="proxy"></span></a>
+<a href="/go" style="display:block;color:white;background:#121212;padding:10px">Help <svg id="action" width="24" height="24"><path fill="white" d="M4 4h16v16H4z"/></svg></a>
+<img id="cutout" alt="" src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=">
+<button aria-label="Expand"><span id="arrow"></span></button>
+</nav>
+<section>
+<a class="wordmark" id="mark" href="/start" aria-label="Index"></a>
+<svg width="0" height="0"><g id="type"><path fill="#111" d="M0 8h120v8H0z"/><path fill="#ff8000" d="M130 8h16v8h-16z"/></g></svg>
+<svg class="logo" id="reuse" width="150" height="24"><use href="#type"/></svg>
+<svg id="badge" width="85" height="92" itemprop="logo"><path fill="#181818" d="M0 42h85v8H0z"/></svg>
+</section>
+<section>
+<h2><svg id="heading" width="156" height="26"><path fill="#123" d="M0 7h150v10H0z"/></svg></h2>
+<svg class="logo" style="background:url(dark-ui-icon.svg) center/100% 100% no-repeat" id="painted" width="100" height="26"></svg>
+</section>
+<section><a href="/details"><img id="line" src="dark-ui-icon.svg" width="104" height="82" alt=""></a>
+<svg width="130" height="24" id="row"></svg></section>
+<section id="partners" aria-label="Partner logos">
+<img id="client" alt="Example"><img id="signal" alt="Second"><img alt="Third">
+</section>
+<section>
+<svg width="0" height="0"><symbol id="outline" viewBox="0 0 24 24"><path d="M2 2h20v20H2Z"/></symbol></svg>
+<a href="/save"><svg width="24" height="24" id="bookmark"><use href="#outline"/></svg></a>
+<div style="background:#d9f5fa url(data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=) center/cover no-repeat;padding:8px">
+<svg id="stat" class="stat-icon" width="20" height="20"><path fill="#00557b" d="M2 2h16v16H2Z"/></svg>
+</div>
+<img id="author" class="byline__image" style="border-radius:50%" width="24" height="24" src="dark-ui-icon.svg" alt="Staff">
+<div class="logos"><img width="40" height="40" alt="" src="dark-ui-icon.svg"><img id="square" width="40" height="40" alt="" src="dark-ui-icon.svg"></div>
+</section>
+<section>
+<a style="background:#ffd133" href="/file"><img id="download" width="48" height="48" style="opacity:.7;padding:0 10px" alt="Download" src="dark-ui-icon.svg"></a>
+<img id="fine" alt="Club slogan" width="442" height="48" src="dark-ui-icon.svg">
+</section>
+<section>
+<button><span id="pointer" style="box-sizing:border-box;width:0;height:0;border:5px solid transparent;border-top-color:#333"></span></button>
+<span id="live" style="width:10px;height:10px;border-radius:50%;background:#a90000"></span>
+<button style="position:relative;background:none;width:52px;height:52px"><svg width="52" height="52" style="position:absolute;inset:0"><path fill="#6bb1ff" d="M0 0H52V52H0Z"/></svg><span style="position:relative"><svg width="24" height="24"><path id="layerInk" fill="#071a31" d="M4 4H20V20H4Z"/></svg></span></button>
+<img id="navyLogo" alt="Company logo" width="120" height="40" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='40'%3E%3Cpath fill='%230065a0' d='M10 15h100v10H10z'/%3E%3C/svg%3E">
+</section>
+<script>
+document.getElementById("row").innerHTML = Array.from({length:5}, (_,i) => '<path d="M'+(i*26)+' 4h20v16h-20z"/>').join("")
+for (const el of document.querySelectorAll('#partners img')) el.src="data:image/svg+xml,"+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60"><path fill="#222" d="M10 24h100v12H10z"/></svg>')
+document.getElementById('signal').src="data:image/svg+xml,"+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60"><path fill="#222" d="M5 24h45v12H5z"/><path fill="#ff0000" d="M50 24h20v12H50z"/></svg>')
+</script>

@@ -1,0 +1,31 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Repeated score glyphs</title>
+<style>
+  body { background: white; color: #222; font: 18px/1.5 system-ui; padding: 16px }
+  section { display: flex; align-items: center; gap: 5px; height: 48px }
+  b { width: 190px }
+  svg { width: 24px; height: 24px }
+  span { font-size: 26px }
+  .strip { width: 120px }
+  .layer { position: relative; display: flex; width: 120px }
+  .layer div { display: flex; position: absolute; top: 0; overflow: hidden; width: 80% }
+  .layer svg { flex: none }
+</style>
+<script>
+  const star = 'M12 1 15 9 23 9 17 14 19 22 12 17 5 22 7 14 1 9 9 9Z';
+  const path = (fill, x = 0) => `<path transform="translate(${x})" fill="${fill}" d="${star}"/>`;
+  const icon = body => `<svg viewBox="0 0 24 24">${body}</svg>`;
+  const row = render => Array.from({length:5}, (_,i) => render(i < 4 ? '#222' : '#ddd', i)).join('');
+</script>
+<body>
+<script>
+  for (const [label, body] of [
+    ['Separate fills', row(color => icon(path(color)))],
+    ['Inherited ink', row(color => `<svg style="color:${color}">${path('currentColor')}</svg>`)],
+    ['One vector', `<svg class="strip">${row((color,i) => path(color,24*i))}</svg>`],
+    ['Text symbols', row(color => `<span style="color:${color}">★</span>`)],
+    ['Overlapping rows', `<div class="layer">${row(()=>icon(path('#ddd')))}<div>${row(()=>icon(path('#222')))}</div></div>`],
+    ['Gradient', row((color,i)=>i<4?icon(path(color)):icon('<defs><linearGradient id="mix"><stop offset="0%" stop-color="#222"/><stop offset="0%" stop-color="#ddd"/></linearGradient></defs>'+path('url(#mix)')))]
+  ]) document.body.insertAdjacentHTML('beforeend',`<section><b>${label}</b>4 ${body}</section>`);
+</script>
