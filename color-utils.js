@@ -172,6 +172,13 @@
     return `rgb(${r} ${g} ${b})`;
   }
 
+  // A light control kept on dark surroundings, without full-white glare.
+  function softenControlFace(color) {
+    const { h, s, l } = rgbToHsl(color);
+    const { r, g, b } = hslToRgb(h, s, Math.min(.9, l));
+    return `rgb(${r} ${g} ${b})`;
+  }
+
   // Keep the source alpha so fades, scrims, and frosted surfaces stay translucent.
   function withAlpha(color, alpha) {
     if (alpha >= 1) return color;
@@ -496,5 +503,5 @@
     return "";
   }
 
-  scope.OledNightColors = { siteProfile, isAmazonStore, parseColor, luminance, chroma, textTier, mapBrandBand, mapIconPaint, mapDataPaint, mapBackground, mapForeground, mapBorder, mapGradient, mapShadow, liftShadow, liftControlFace, gradientBackdrop, provenDarkColor, provenDarkImage, isProtectedMediaTag, usesNativeSafeMode, usesNativeChatTheme };
+  scope.OledNightColors = { siteProfile, isAmazonStore, parseColor, luminance, chroma, textTier, mapBrandBand, mapIconPaint, mapDataPaint, mapBackground, mapForeground, mapBorder, mapGradient, mapShadow, liftShadow, liftControlFace, softenControlFace, gradientBackdrop, provenDarkColor, provenDarkImage, isProtectedMediaTag, usesNativeSafeMode, usesNativeChatTheme };
 })(globalThis);

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.122
+
+- Fields your browser fills in (email, name, address) stay readable instead of turning grey, on light and dark pages and over photos.
+- Text over background images is readable again: images that never loaded are no longer treated as photos, repeating cover photos are recognized, and flat pale image strips turn dark.
+- Main buttons keep a visible shape: light buttons on dark sections and photos stay light with dark labels, and buttons built from nested elements are recognized.
+- The design audit now checks text over images, buttons that vanish, and browser-filled fields.
+
 ## 0.6.121
 
 - Automatic waits to style distant cards in long feeds until they approach the screen, reducing work before the first paint.

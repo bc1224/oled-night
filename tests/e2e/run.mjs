@@ -23,6 +23,7 @@ import { invertSafetyProbe, judgeInvertSafety } from './invert-safety-scenario.m
 import { surfaceDepthProbe, judgeSurfaceDepth } from './surface-depth-scenario.mjs';
 import { paintedInkContrast, paintedSample } from '../lab/painted-contrast.mjs';
 import { readPng, ringBackdrop, strongestInk } from '../audit/checks.mjs';
+import { readablePatternsScenario } from './readable-patterns-scenario.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 // EXT_PATH lets the suite run against an unzipped release instead of the source tree.
@@ -504,8 +505,10 @@ try {
   check("light surface guard: a frame over a dark-mapped page stays transparent with light ink", framed[4].themed && framed[4].transparentFrame && lum(framed[4].ink) > .5 && framed[4].ratio >= 4.5, JSON.stringify(framed[4]));
   if (process.env.OLED_TEST_SCOPE === "guard") break suite;
 
+  if (process.env.OLED_TEST_SCOPE === "readable") { await readablePatternsScenario({ send, page, site, check }); break suite; }
   await generatedBackdrop();
   await renderFeedback();
+  await readablePatternsScenario({ send, page, site, check });
 
   await page.go(site("127.0.0.1", "pattern-text-clipped-field.html"));
   const pairRatio = (a, b) => (Math.max(lum(a), lum(b)) + .05) / (Math.min(lum(a), lum(b)) + .05);

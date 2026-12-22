@@ -2,7 +2,7 @@
   "use strict";
   const chrome = globalThis.browser || globalThis.chrome;
 
-  const VERSION = "0.6.121";
+  const VERSION = "0.6.122";
   const Settings = globalThis.OledNightSettings;
   const DEFAULTS = Settings.DEFAULTS;
   const MEDIA_SELECTOR = "img, picture, video, canvas, svg, iframe, object, embed, shreddit-player, shreddit-async-loader, shreddit-media-lightbox, zoomable-img";
@@ -51,7 +51,7 @@
   // "Multiply"-style blends hide a photo's white background on a light page;
   // over black they turn the whole photo black (Amazon product images).
   const DARKENING_BLENDS = /^(multiply|darken|color-burn|plus-darker)$/;
-  const PROPS = ["bg", "img", "shadow", "fg", "ink", "caret", "placeholder", "field", "bt", "br", "bb", "bl", "fill", "stroke", "stop", "blend", "faded-icon", "asset-icon", "icon-invert", "data", "tshadow",
+  const PROPS = ["bg", "img", "shadow", "fg", "ink", "caret", "placeholder", "field", "cover", "bt", "br", "bb", "bl", "fill", "stroke", "stop", "blend", "faded-icon", "asset-icon", "icon-invert", "data", "tshadow",
     "before-bg", "before-img", "before-shadow", "before-fg", "before-choice", "before-tick", "after-bg", "after-img", "after-shadow", "after-fg", "after-choice", "after-tick", "sprite-ink", "before-ink", "after-ink"];
   const SIDES = [["Top", "bt"], ["Right", "br"], ["Bottom", "bb"], ["Left", "bl"]];
   // Frames that are players, maps, ads or challenges are left exactly as they are.
@@ -651,9 +651,133 @@
     for (const root of shadowRoots) ensureShadowSheet(root);
   }
 
+  // Computed style names a background image whether or not it ever painted.
+  // Load it from the document's own cache to learn what is really on screen.
+  // Pixels are read only where the page itself may read them, off the main
+  // thread, to tell a see-through tile or a flat pale fill from a photo.
+  const pictures = new Map(), MAX_PICTURES = 512;
+  function readPicture(url) {
+    let picture = pictures.get(url);
+    if (picture) return picture;
+    if (pictures.size >= MAX_PICTURES) pictures.delete(pictures.keys().next().value);
+    picture = { state: "pending", settled: false, width: 0, height: 0, opaque: false, flat: null, users: new Set() };
+    pictures.set(url, picture);
+    const image = new Image();
+    image.onerror = () => { picture.state = "failed"; picture.settled = true; repaintPictureUsers(picture); };
+    image.onload = async () => {
+      Object.assign(picture, { state: "loaded", width: image.naturalWidth, height: image.naturalHeight });
+      try {
+        if (/^https?:/i.test(url) && new URL(url).origin !== location.origin) return;
+        const size = 24, bitmap = await createImageBitmap(image, { resizeWidth: size, resizeHeight: size });
+        const context = new OffscreenCanvas(size, size).getContext("2d", { willReadFrequently: true });
+        context.drawImage(bitmap, 0, 0);
+        bitmap.close();
+        Object.assign(picture, describePixels(context.getImageData(0, 0, size, size).data));
+        if (picture.opaque) repaintPictureUsers(picture);
+      } catch {} finally { picture.settled = true; picture.users.clear(); }
+    };
+    image.src = url;
+    return picture;
+  }
+
+  function describePixels(data) {
+    const colors = colorsApi(), total = data.length / 4, sum = [0, 0, 0], low = [255, 255, 255], high = [0, 0, 0];
+    let solid = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] >= 250) solid++;
+      for (let channel = 0; channel < 3; channel++) {
+        const value = data[i + channel];
+        sum[channel] += value;
+        low[channel] = Math.min(low[channel], value);
+        high[channel] = Math.max(high[channel], value);
+      }
+    }
+    const opaque = solid >= total * .98, [r, g, b] = sum.map(value => Math.round(value / total));
+    const average = { r, g, b, a: 1 };
+    const pale = opaque && colors.luminance(average) > .6 && colors.chroma(average) < .15 && high.every((value, channel) => value - low[channel] <= 72);
+    return { opaque, flat: pale ? average : null };
+  }
+
+  function repaintPictureUsers(picture) {
+    if (observer) {
+      for (const element of picture.users) if (element.isConnected) pendingTrees.add(element);
+      schedule();
+    }
+    picture.users.clear();
+  }
+
+  function backgroundLayers(computed) {
+    const images = computed.backgroundImage.match(/(?:[^,(]|\((?:[^()"]|"(?:[^"\\]|\\.)*"|\([^()]*\))*\))+/g) || [];
+    const sizes = computed.backgroundSize.split(","), repeats = computed.backgroundRepeat.split(",");
+    return images.map((image, index) => {
+      const url = image.trim().match(/^url\("((?:[^"\\]|\\.)*)"\)$/i);
+      const [across, down = across === "repeat-x" ? "no-repeat" : across === "repeat-y" ? "repeat" : across] = repeats[index % repeats.length].trim().split(/\s+/);
+      return { url: url ? url[1].replace(/\\(.)/g, "$1") : null, size: sizes[index % sizes.length].trim(),
+        across: across !== "no-repeat" && across !== "repeat-y", down: down !== "no-repeat" };
+    });
+  }
+
+  // How one layer paints its box: "void" when it shows nothing, "photo" when
+  // text on it needs the page's own ink, a color when it is only a flat fill.
+  function layerPaint(layer, computed, element) {
+    if (layer.url === null) return null;
+    if (!layer.url) return "void";
+    const width = parseFloat(computed.width), height = parseFloat(computed.height);
+    const readable = /^(?:https?|blob|data):/i.test(layer.url) && width > 0 && height > 0;
+    const picture = readable ? readPicture(layer.url) : null;
+    if (picture?.state === "failed") return "void";
+    if (picture && element && picture.users.size < 256 && !picture.settled) picture.users.add(element);
+    const fills = layer.size === "cover" || layer.size === "100% 100%" || !layer.across && !layer.down && /contain|100%/.test(layer.size);
+    if (!fills) {
+      if (!picture?.opaque) return null;
+      const [x, y = "auto"] = layer.size.split(/\s+/), natural = picture.width / picture.height;
+      const length = (value, box) => value === "auto" ? NaN : value.endsWith("%") ? parseFloat(value) * box / 100 : parseFloat(value);
+      let tileWidth = length(x, width), tileHeight = length(y, height);
+      if (layer.size === "contain") { tileWidth = Math.min(width, height * natural); tileHeight = tileWidth / natural; }
+      else if (Number.isNaN(tileWidth) && Number.isNaN(tileHeight)) { tileWidth = picture.width; tileHeight = picture.height; }
+      else if (Number.isNaN(tileWidth)) tileWidth = tileHeight * natural;
+      else if (Number.isNaN(tileHeight)) tileHeight = tileWidth / natural;
+      if (!(layer.across || tileWidth >= width * .9) || !(layer.down || tileHeight >= height * .9)) return null;
+    }
+    return picture?.flat || "photo";
+  }
+
+  function backgroundPaint(computed, element = null) {
+    if (!/url\(/i.test(computed.backgroundImage)) return { image: false, flat: null, blank: false };
+    const layers = backgroundLayers(computed).map(layer => layerPaint(layer, computed, element));
+    const flat = layers.find(paint => paint?.r !== undefined) || null;
+    return { image: layers.includes("photo"), flat: layers.includes("photo") ? null : flat, blank: layers.length > 0 && layers.every(paint => paint === "void") };
+  }
+
   function hasImageBackdrop(computed) {
-    return /url\(/i.test(computed.backgroundImage) && computed.backgroundRepeat.startsWith("no-repeat") &&
-      /cover|contain|100%/.test(computed.backgroundSize);
+    return backgroundPaint(computed).image;
+  }
+
+  // The browser paints a filled-in field over the site's own colors and
+  // reports that temporary tint as its computed style. Measure the paint the
+  // field had before, or an opaque form of the tint if it was filled first.
+  const authoredFields = new WeakMap(), FIELD_PAINT = ["backgroundColor", "backgroundImage", "color", "webkitTextFillColor"];
+  function isAutofilled(element) {
+    return /^(?:input|select|textarea)$/.test(element.localName) && element.matches(":autofill");
+  }
+
+  function withPaint(computed, paint) {
+    return new Proxy(computed, { get(target, key) {
+      if (Object.hasOwn(paint, key)) return paint[key];
+      const value = target[key];
+      return typeof value === "function" ? value.bind(target) : value;
+    } });
+  }
+
+  function nativeStyle(element) {
+    const computed = getComputedStyle(element);
+    if (isAutofilled(element)) {
+      const authored = authoredFields.get(element);
+      if (authored) return withPaint(computed, authored);
+      const tint = colorsApi().parseColor(computed.backgroundColor);
+      return tint && tint.a < .95 ? withPaint(computed, { backgroundColor: `rgb(${tint.r}, ${tint.g}, ${tint.b})` }) : computed;
+    }
+    return computed.backgroundImage.includes("url(") && backgroundPaint(computed, element).blank ? withPaint(computed, { backgroundImage: "none" }) : computed;
   }
 
   // What an element originally painted behind its children: real imagery,
@@ -665,7 +789,9 @@
       if (/url\(/i.test(image)) {
         // Only full-bleed photos/banners protect text; icons, sprites and
         // repeating patterns under text must not leave dark text on black.
-        if (hasImageBackdrop(computed)) return { image: true };
+        const paint = backgroundPaint(computed);
+        if (paint.image) return { image: true };
+        if (paint.flat) return { color: paint.flat };
       } else if (!thinBackgroundLayers(computed)) {
         const stop = colors.gradientBackdrop(image);
         if (stop) return { color: stop };
@@ -1488,20 +1614,48 @@
     return systemButtonFaces.get(scheme);
   }
 
-  function liftedControlFace(element, computed, ctx) {
-    if (darkPage || computed.backgroundImage !== "none" || !element.matches('a, button, [role="button"], input[type="submit"], input[type="button"]')) return null;
-    if (element.matches("button, input") && computed.backgroundColor === systemButtonFace(computed.colorScheme)) return null;
+  const LABELLED_CONTROL = 'a, button, [role="button"], input[type="submit"], input[type="button"]';
+  // A button can paint its face on an inner wrapper that fills it, and its
+  // label color on the text inside. Read both where the page put them.
+  function controlOfFace(element, ctx) {
+    if (element.matches(LABELLED_CONTROL)) return element;
+    const control = element.parentElement?.closest(LABELLED_CONTROL);
+    if (!control || surfaceInfo(ctx.style(control))) return null;
+    const face = element.getBoundingClientRect(), box = control.getBoundingClientRect();
+    return face.width >= box.width * .9 && face.height >= box.height * .9 ? control : null;
+  }
+
+  function labelInk(element, ctx) {
+    if (!element.childElementCount) return ctx.style(element).color;
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    for (let seen = 0; seen < 12 && walker.nextNode(); seen++)
+      if (walker.currentNode.data.trim() && walker.currentNode.parentElement.getClientRects().length) return ctx.style(walker.currentNode.parentElement).color;
+    return ctx.style(element).color;
+  }
+
+  // The face a labelled button needs so it still stands out: a dark one on a
+  // light page is lifted, a light one on dark surroundings or a photo that
+  // keep their own paint stays light. Anything else is mapped as a surface.
+  function distinctControlFace(element, computed, ctx) {
+    if (computed.backgroundImage !== "none") return null;
+    const colors = colorsApi(), face = colors.parseColor(computed.backgroundColor);
+    if (!face || face.a < .95) return null;
+    const lightness = colors.luminance(face), dark = lightness < .08 && !(colors.chroma(face) > .3 && lightness > .02);
+    if (!dark && !(lightness > .6 && colors.chroma(face) < .12) || dark && darkPage) return null;
     if (!element.textContent.trim() && !element.matches("input")) return null;
-    const colors = colorsApi(), face = colors.parseColor(computed.backgroundColor), ink = colors.parseColor(computed.color);
-    if (!face || face.a < .95 || colors.luminance(face) >= .08 || (colors.chroma(face) > .3 && colors.luminance(face) > .02) ||
-      !ink || ink.a < .5 || colors.luminance(ink) < .4 || paintsInk(computed, element)) return null;
-    const outside = backdropOf(parentAcrossShadow(element), ctx);
-    if (outside.image || !outside.color || colors.luminance(outside.color) <= .5) return null;
+    const control = controlOfFace(element, ctx);
+    if (!control || paintsInk(computed, element)) return null;
+    if (control.matches("button, input") && computed.backgroundColor === systemButtonFace(computed.colorScheme)) return null;
+    const ink = colors.parseColor(labelInk(element, ctx));
+    if (!ink || ink.a < .5 || (dark ? colors.luminance(ink) < .4 : colors.luminance(ink) > .18)) return null;
+    const outside = backdropOf(parentAcrossShadow(control), ctx);
+    if (dark ? outside.image || !outside.color || colors.luminance(outside.color) <= .5 :
+      !outside.image && (!outside.color || (lightness + .05) / (colors.luminance(outside.color) + .05) < 4)) return null;
     const box = element.getBoundingClientRect();
     if (element.childElementCount && (element.querySelector("img,svg use") ||
         (box.width <= box.height * 1.25 || !element.innerText?.trim()) && element.querySelector("svg"))) return null;
-    if (!(box.height >= 20 && box.height <= 72 && box.width >= 40 && box.width <= 480)) return null;
-    return colors.liftControlFace(face);
+    if (!(box.height >= 20 && box.height <= 88 && box.width >= 40 && box.width <= 480)) return null;
+    return dark ? colors.liftControlFace(face) : colors.softenControlFace(face);
   }
 
   function statusMark(element, computed, paint) {
@@ -1533,6 +1687,8 @@
     const found = {};
     originalSurface.set(element, surfaceInfo(computed));
     surfaceEpoch.set(element, refreshEpoch);
+    if (element.matches(TEXT_FIELD) && !isAutofilled(element))
+      authoredFields.set(element, Object.fromEntries(FIELD_PAINT.map(key => [key, computed[key]])));
     if (ctx.mode === "none" || preservesRobinhoodControl(element, ctx)) return found;
     if (embeddedGraphicFace(element, computed)) {
       originalSurface.set(element, {image:true});
@@ -1578,6 +1734,11 @@
       (maskPlate.dark || colors.luminance(maskPlate.color) < .15);
     const mode = lightIsland || recolorMask ? "oled" : localMode;
     mapSurface(computed, "", mode, found, element);
+    const flatFill = (mode === "oled" || mode === "soft") && computed.backgroundImage.includes("url(") && backgroundPaint(computed).flat;
+    if (flatFill) {
+      found.img = "none";
+      found.bg = colors.mapBackground(flatFill, mode);
+    }
     if (computed.backgroundRepeat === "repeat" && computed.backgroundImage.startsWith("url(") &&
         /[/_.-]pattern(?:ed)?[_.-]/i.test(computed.backgroundImage) &&
         parseFloat(computed.width) >= innerWidth * .7 && parseFloat(computed.height) >= innerHeight * .5 &&
@@ -1709,7 +1870,7 @@
         computed.backgroundImage === "none" && !paintsInk(computed, element))
       found.bg = computed.backgroundColor;
     if (mode === "oled" && isPageLayout(element, computed, colors.parseColor(computed.backgroundColor))) found.bg = "#000000";
-    const face = (mode === "oled" || mode === "soft") && liftedControlFace(element, computed, ctx);
+    const face = (mode === "oled" || mode === "soft") && distinctControlFace(element, computed, ctx);
     if (face) found.bg = face;
     // A light card on a light page is separated only by its dark drop shadow
     // (rewards interstitials, sign-in cards). Once both are dark the shadow is
@@ -1827,7 +1988,10 @@
     if (mode === "crush") {
       // The parent may have been recolored as a light UI island while this
       // descendant still sits over artwork. Pin its authored ink here too.
-      if (nativeBackdrop?.image) found.fg = computed.color;
+      if (nativeBackdrop?.image) {
+        found.fg = computed.color;
+        if (found.field && colors.luminance(colors.parseColor(computed.color) || ctx.pageColor) < .4) found.cover = "rgb(232 240 254)";
+      }
       const text = colors.parseColor(computed.color);
       // A dark panel inside a bright channel accent must keep its own
       // readable ink when the parent gets a darker foreground for contrast.
@@ -2040,6 +2204,7 @@
         // Pin original ink too: otherwise a transparent creative inherits
         // the light foreground we applied to its surrounding page container.
         found.fg = computed.color;
+        kept = true;
       } else if (backdrop.dark === false) {
         // Light surface guard: the surface behind this text stays light, so
         // lightened ink would vanish on it.
@@ -2074,6 +2239,7 @@
       const shade = darkTextShadow(computed.textShadow, colors);
       if (shade) found.tshadow = shade;
     }
+    if (found.field && kept && text && colors.luminance(text) < .4) found.cover = "rgb(232 240 254)";
     if (found.field && found.fg && !kept) {
       const ink = colors.parseColor(computed.webkitTextFillColor);
       if (ink && ink.a >= 0.08) found.ink = colors.mapForeground(ink, textTiers.get(element) ?? 1);
@@ -2525,7 +2691,7 @@
         const ink = referencedInk && colors.luminance(referencedInk);
         // Every bright backdrop becomes a dark surface, tinted ones included
         // (a yellow control maps to deep olive), so dark ink never survives it.
-        const unreadable = referenceFg && ((bg < .2 && (Math.max(bg, ink) + .05) / (Math.min(bg, ink) + .05) < 3) || bg > .6);
+        const unreadable = referenceFg && ((bg < .2 && (Math.max(bg, ink) + .05) / (Math.min(bg, ink) + .05) < 3) || bg > .6 && !staysLight(svgBackdrop));
         out.push([svg, unreadable ? {fg: referenceFg} : {}]);
         return;
       }
@@ -2566,7 +2732,7 @@
           // transformed to a dark surface. Its authored backdrop is still
           // light here, so a neutral dark icon also needs inversion.
           return (bg < .2 && (Math.max(bg, ink) + .05) / (Math.min(bg, ink) + .05) < 3) ||
-            (bg > .6 && ink < .2 && !logoLike);
+            (bg > .6 && ink < .2 && !logoLike && !staysLight(svgBackdrop));
         });
         // A lightened parent also lightens currentColor SVG paint. Inverting
         // that inherited ink a second time makes selected icons dark again.
@@ -3945,7 +4111,7 @@
     const transitionScopes = new Map(), styles = new Map();
     const computedStyle = node => {
       let computed = styles.get(node);
-      if (!computed) { computed = getComputedStyle(node); styles.set(node, computed); }
+      if (!computed) { computed = nativeStyle(node); styles.set(node, computed); }
       return computed;
     };
     const timedTransition = style => {
@@ -5516,7 +5682,7 @@
       select[${MARK}~="field"] option:checked:not([${MARK}~="bg"]):not([${MEASURE}], [${MEASURE}] *):not([${MEASURE_SELF}]) { background-color: #1b3c60 !important; }
       select[${MARK}~="field"] :is(option, optgroup):not([${MARK}~="fg"]):not([${MEASURE}], [${MEASURE}] *):not([${MEASURE_SELF}]) { color: hsl(0 0% var(--oln-light, 88%)) !important; }
       select[${MARK}~="field"] :is(option, optgroup):not([${MEASURE}], [${MEASURE}] *):not([${MEASURE_SELF}]) { -webkit-text-fill-color: currentColor !important; }
-      [${MARK}~="field"]${on}:is(:autofill, :-webkit-autofill) { -webkit-text-fill-color: var(--oln-fg, #ddd) !important; caret-color: var(--oln-fg, #ddd) !important; box-shadow: 0 0 0 1000px var(--oln-bg, #101014) inset !important; }
+      [${MARK}~="field"]${on}:is(:autofill, :-webkit-autofill) { -webkit-text-fill-color: var(--oln-fg, #ddd) !important; caret-color: var(--oln-fg, #ddd) !important; box-shadow: 0 0 0 1000px var(--oln-bg, transparent) inset, 0 0 0 1000px var(--oln-cover, #101014) inset !important; }
       [${MARK}~="bt"]${on} { border-top-color: var(--oln-bt) !important; }
       [${MARK}~="br"]${on} { border-right-color: var(--oln-br) !important; }
       [${MARK}~="bb"]${on} { border-bottom-color: var(--oln-bb) !important; }

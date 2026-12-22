@@ -2,7 +2,7 @@ import {createServer} from 'node:http';
 import {existsSync,mkdirSync,readFileSync,readdirSync,writeFileSync} from 'node:fs';
 import {extname,join,resolve} from 'node:path';
 import {launchChrome,wait} from '../lab/browser.mjs';
-import {parse,composite,inkContrast,pixelChange,textFindings,controlFindings,iconFindings,switchFindings,paintedTextFindings,freezeFindings,backdropFindings,readPng,crop} from './checks.mjs';
+import {parse,composite,inkContrast,pixelChange,textFindings,controlFindings,iconFindings,switchFindings,paintedTextFindings,freezeFindings,backdropFindings,surfaceTextFindings,lostShapeFindings,readPng,crop} from './checks.mjs';
 
 const root=resolve(import.meta.dirname,'../..');
 const args=process.argv.slice(2);
@@ -90,9 +90,9 @@ async function auditPage(url,settings){
       const native=offItems.get(item.id);if(!native||item.covered||native.covered||item.moving||native.moving)continue;
       const onShot=on.shots[item.screen],offShot=off.shots[native.screen],args=[onShot,offShot,item.rect,native.rect];
       page.checked[item.kind]=(page.checked[item.kind]||0)+1;
-      if(item.kind==='text')add(item,textFindings(norm(item),norm(native),{on:inkContrast(onShot,item.rect),off:inkContrast(offShot,native.rect)}),...args);
+      if(item.kind==='text')add(item,item.imageBackdrop||native.imageBackdrop?surfaceTextFindings('image-text',onShot,item.rect,offShot,native.rect):textFindings(norm(item),norm(native),{on:inkContrast(onShot,item.rect),off:inkContrast(offShot,native.rect)}),...args);
       else if(item.kind==='svgtext')add(item,paintedTextFindings('readable',onShot,item.rect,offShot,native.rect),...args);
-      else if(item.kind==='control')add(item,controlFindings(norm(item),norm(native)),...args);
+      else if(item.kind==='control')add(item,[...controlFindings(norm(item),norm(native)),...lostShapeFindings(onShot,item.rect,offShot,native.rect)],...args);
       else if(item.kind==='icon')add(item,iconFindings(onShot,item.rect,offShot,native.rect),...args);
       else if(item.kind==='switch')add(item,switchFindings(onShot,item.rect,offShot,native.rect,item.checked),...args);
     }
@@ -103,6 +103,14 @@ async function auditPage(url,settings){
         for(const f of paintedTextFindings('popup',shown.png,item.rect,native.png,match.rect))if(record({page:host,url,...f,what:item.what,text:item.text,key:`${host}|popup|${item.what}|${item.text}`,crops:{on:crop(shown.png,item.rect),off:crop(native.png,match.rect)}}))page.findings++;
       }
     }
+    const filledOn=await filledFields(tab,shot);
+    if(filledOn.length){
+      await settings({globalEnabled:false});await wait(1200);
+      const filledOff=await filledFields(tab,shot);
+      page.checked.field=filledOn.length;
+      for(const [index,shown] of filledOn.entries()){const native=filledOff[index];if(!shown||!native)continue;
+        for(const f of surfaceTextFindings('filled-field',shown.png,shown.rect,native.png,native.rect))if(record({page:host,url,...f,what:shown.what,text:'Sample 27',key:`${host}|filled-field|${shown.what}`,crops:{on:crop(shown.png,shown.rect),off:crop(native.png,native.rect)}}))page.findings++}
+    }
     for(const f of [...freezeFindings('turning off',offGap),...freezeFindings('turning on',onGap)])if(record({page:host,url,...f,what:'page',text:'',key:`${host}|freeze|${f.detail.split(':')[0]}`}))page.findings++;
     page.gaps={on:onGap,off:offGap};page.flash=flash.summary;
     const viewport={x:0,y:0,width,height};
@@ -112,6 +120,28 @@ async function auditPage(url,settings){
   finally{if(tab)await browser.send('Target.closeTarget',{targetId:tab.targetId}).catch(()=>{})}
   console.log(`${page.status==='checked'?(page.findings?'FIND':'OK  '):'SKIP'} ${host}: ${page.status==='checked'?page.findings+' findings':page.status}`);
   return page;
+}
+
+async function filledFields(tab,shot){
+  const send=(method,params={})=>browser.send(method,params,tab.sessionId),out=[];
+  const count=await tab.eval(`(()=>{const list=globalThis.__oledFields??=[...document.querySelectorAll('input:is([type=text],[type=email],[type=search],[type=tel],:not([type])),textarea')].filter(n=>{const r=n.getBoundingClientRect(),s=getComputedStyle(n);return r.width>=60&&r.height>=16&&s.visibility==='visible'&&+s.opacity>.5&&!n.disabled&&!n.readOnly&&!n.value}).slice(0,4);return list.length})()`);
+  if(!count)return out;
+  await send('DOM.enable');await send('CSS.enable');
+  for(let i=0;i<count;i++){
+    const {result}=await send('Runtime.evaluate',{expression:`__oledFields[${i}]`});
+    try{
+      await send('DOM.getDocument',{depth:0});
+      const {nodeId}=await send('DOM.requestNode',{objectId:result.objectId}),force=states=>send('CSS.forcePseudoState',{nodeId,forcedPseudoClasses:states});
+      const announce=value=>tab.eval(`(n=>{n.value=${JSON.stringify(value)};for(const type of ['input','change'])n.dispatchEvent(new Event(type,{bubbles:true}))})(__oledFields[${i}])`);
+      await tab.eval(`__oledFields[${i}].scrollIntoView({block:'center'})`);
+      await force(['autofill']);await announce('Sample 27');await wait(700);
+      const place=await tab.eval(`(n=>{const r=n.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,top=document.elementFromPoint(x,y);return{shown:n===top||n.contains(top)||n.getRootNode()!==document,what:n.localName+(n.id?'#'+n.id:n.name?'[name='+n.name+']':''),rect:{x:r.x+3,y:r.y+3,width:r.width-6,height:r.height-6}}})(__oledFields[${i}])`);
+      out[i]=place.shown?{...place,png:await shot()}:null;
+      await force([]);await announce('');
+    }catch{out[i]=null}
+  }
+  await send('CSS.disable');await send('DOM.disable');await tab.eval('scrollTo(0,0)');
+  return out;
 }
 
 async function loadFlash(tab,url){
