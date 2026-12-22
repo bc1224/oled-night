@@ -3,6 +3,7 @@ import { contrast, mode, pixels, readPng, strongestInk } from "../audit/checks.m
 const PHOTO = { r: 60, g: 90, b: 140 }, black = { r: 0, g: 0, b: 0 };
 const show = c => c ? `rgb(${c.r} ${c.g} ${c.b})` : "none";
 const sleep = ms => new Promise(done => setTimeout(done, ms));
+const hue = ({ r, g, b }) => { const max = Math.max(r, g, b), d = max - Math.min(r, g, b); if (!d) return -999; const h = max === r ? (g - b) / d : max === g ? 2 + (b - r) / d : 4 + (r - g) / d; return (h * 60 + 360) % 360; };
 const near = (a, b, by) => !!a && ["r", "g", "b"].every(channel => Math.abs(a[channel] - b[channel]) <= by);
 
 export async function lightInvertScenario({ send, page, site, check, setSettings }) {
@@ -60,6 +61,65 @@ export async function lightInvertScenario({ send, page, site, check, setSettings
   await keeps("a small dark button stands out on the black page", "ink", { r: 238, g: 238, b: 238 });
   const logo = (await look("mark")).face;
   check("light invert: a dark vector logo turns light", contrast(logo, black) > 9, show(logo));
+  const blue = { r: 10, g: 102, b: 194 };
+  await keeps("a brand icon keeps its real color", "brandIcon", blue, 4);
+  await keeps("a brand icon drawn from a shared symbol keeps its real color", "usedIcon", blue, 4);
+  await keeps("a colored logo image keeps its real color", "colorLogo", blue, 4);
+  await keeps("the colored part of a two-tone logo keeps its real color", "wordColor", { r: 255, g: 153, b: 0 }, 4);
+  for (const [label, id] of [["the black part of a two-tone logo", "wordInk"], ["a black icon", "plainIcon"]]) {
+    const { face } = await look(id);
+    check(`light invert: ${label} turns light`, contrast(face, black) > 9, show(face));
+  }
+  const navy = (await look("navyIcon")).face;
+  check("light invert: a brand icon too dark for black is lightened in its own hue", contrast(navy, black) >= 3 && Math.abs(hue(navy) - 219) <= 6, `${show(navy)} hue ${hue(navy).toFixed(0)}`);
+  const outline = (await look("outline")).ink.ink;
+  check("light invert: a blue link stays the same blue hue", Math.abs(hue(outline) - 210) <= 6, `${show(outline)} hue ${outline ? hue(outline).toFixed(0) : "none"}`);
+  const tint = (await look("tinted")).face;
+  check("light invert: an off-white section turns neutral, not brown", Math.max(tint.r, tint.g, tint.b) - Math.min(tint.r, tint.g, tint.b) <= 3 && contrast(tint, black) < 1.3, show(tint));
+  const inks = async id => { await reveal(id); const png = await shot(); return strongestInk(png, await rect(id), black) || { ratio: 0 }; };
+  for (const [label, id, least] of [["a black block logo", "blockLogo", 9], ["a navy logo image", "navyLogo", 3]]) {
+    const { ink, ratio } = await inks(id);
+    check(`light invert: ${label} can be seen on black`, ratio >= least, `${ratio.toFixed(2)}:1 ${show(ink)}`);
+  }
+  await reveal("lineIcon");
+  const icon = await rect("lineIcon"), line = mode(pixels(await shot(), { x: icon.x + icon.width * .06, y: icon.y + icon.height * .2, width: icon.width * .05, height: icon.height * .4 }))?.c;
+  check("light invert: the navy lines of a small picture icon can be seen on black", contrast(line, black) >= 4.5, show(line));
+  await reveal("farIcon");
+  const far = await rect("farIcon"), farLine = mode(pixels(await shot(), { x: far.x + far.width * .08, y: far.y + far.height * .2, width: far.width * .04, height: far.height * .5 }))?.c;
+  check("light invert: a dark line icon from another site can be seen on black", contrast(farLine, black) >= 4.5, show(farLine));
+  await reads("a white link over a dark hero stays readable", "overLink", true);
+  await keeps("a white icon over a dark hero stays white", "overIcon", { r: 255, g: 255, b: 255 });
+  await reveal("chevron");
+  const label = await rect("chevron"), arrow = mode(pixels(await shot(), { x: label.x + label.width - 16, y: label.y + 12, width: 10, height: 20 }))?.c;
+  check("light invert: an arrow drawn after a white label over a dark hero stays white", near(arrow, { r: 255, g: 255, b: 255 }, 8), show(arrow));
+  await keeps("a white button in a see-through header over a dark hero stays white", "overPill", { r: 255, g: 255, b: 255 });
+  for (const [where, id] of [[" over another photo", "photoCard"], ["", "lonePhotoCard"]]) {
+    await reads(`white text on a photo card${where} stays readable`, `${id}Text`);
+    await isPhoto(`a photo card${where}`, id);
+    await keeps(`a dark fade on a photo card${where} stays dark`, `${id}Fade`, black);
+  }
+  const wash = (await look("wash")).face;
+  check("light invert: an off-white wash drawn by a pseudo element turns neutral", Math.max(wash.r, wash.g, wash.b) - Math.min(wash.r, wash.g, wash.b) <= 3, show(wash));
+  await keeps("a small color swatch keeps its real color", "swatch", { r: 221, g: 160, b: 221 }, 4);
+  const promo = (await look("promo")).face, promoIcon = (await look("promoIcon")).face;
+  check("light invert: an icon beside its label can be seen like the label", contrast(promoIcon, promo) >= 3, `${show(promoIcon)} on ${show(promo)}`);
+  const promoText = strongestInk(await shot(), (box => ({ ...box, x: box.x + 60, width: 120 }))(await rect("promo")), promo);
+  check("light invert: a colored label on a pale colored band stays readable", promoText?.ratio >= 4, `${promoText?.ratio.toFixed(2)}:1 ${show(promoText?.ink)} on ${show(promo)}`);
+  const cream = (await look("cream")).face;
+  check("light invert: a cream section does not turn brown", Math.max(cream.r, cream.g, cream.b) - Math.min(cream.r, cream.g, cream.b) <= 16, show(cream));
+  await reads("a wide black button stands out on the black page", "wideButton", false);
+  await keeps("a brand button that cannot take a filter keeps its color", "pinned", { r: 0, g: 103, b: 184 }, 4);
+  await reads("its label stays readable", "pinned", false);
+  await reads("text on an off-white section is light on black", "tintedText", true);
+  await page.eval("document.getElementById('marks').classList.add('touched')");
+  await sleep(400);
+  await keeps("a brand icon keeps its real color after a recheck", "brandIcon", blue, 4);
+  await page.eval("document.querySelector('#brandIcon path').setAttribute('style', 'fill: #c2410a')");
+  await page.eval("document.getElementById('marks').classList.remove('touched')");
+  await sleep(400);
+  await keeps("a brand icon that changes color shows its new color", "brandIcon", { r: 194, g: 65, b: 10 }, 4);
+  const edge = await shot(), bar = mode(pixels(edge, { x: edge.width - 8, y: 40, width: 6, height: edge.height - 80 }))?.c;
+  check("light invert: the page scrollbar is dark", contrast(bar, black) < 3, show(bar));
   await isPhoto("a photo inside a web component", "shadowPhoto", "card");
   await reads("text inside a web component is light on black", "shadowText", true, "card");
 
@@ -79,6 +139,17 @@ export async function lightInvertScenario({ send, page, site, check, setSettings
   await sleep(400);
   await reads("a dark section added later stays dark with light text", "lateText", true);
   await isPhoto("a photo added later", "latePhoto");
+
+  await page.eval("const many = document.createElement('div'); many.id = 'many'; many.innerHTML = '<div><p><b>x</b></p></div>'.repeat(3000); document.body.append(many); window.ticks = 0; window.ticker = setInterval(() => { document.body.className = 'tick' + ticks++; }, 8); 1");
+  await sleep(300);
+  await page.eval(`(() => { document.getElementById("slot").insertAdjacentHTML("beforeend", '<button id="busy" class="btn" style="background:#e20074;color:#fff">Buy</button>'); return 1; })()`);
+  await sleep(900);
+  await keeps("a button added while the page keeps changing keeps its color", "busy", { r: 226, g: 0, b: 116 }, 4);
+  await page.eval("document.getElementById('copy').parentElement.style.backgroundColor = ''; document.styleSheets[0].insertRule('#under { background: #101418 !important }'); 1");
+  await sleep(1200);
+  await keeps("a full recheck finishes while the page keeps changing", "under", { r: 16, g: 20, b: 24 });
+  await page.eval("clearInterval(ticker); document.getElementById('many').remove(); document.body.className = ''; document.styleSheets[0].deleteRule(0); document.body.classList.add('calm'); 1");
+  await sleep(500);
 
   await page.eval("document.getElementById('slow').classList.add('dim')");
   await sleep(1000);
@@ -109,6 +180,10 @@ export async function lightInvertScenario({ send, page, site, check, setSettings
   await sleep(900);
   await reads("switching back to the light theme inverts again", "copy", true);
   check("light invert: the light theme uses invert again", (await state()).light, JSON.stringify(await state()));
+
+  await page.go(url("light-invert-short.html"));
+  const short = await shot(), below = mode(pixels(short, { x: 40, y: short.height - 60, width: 200, height: 40 }))?.c;
+  check("light invert: a short page is dark all the way down", near(below, black, 4), show(below));
 
   await page.go(url("light-invert-dark.html"));
   check("light invert: a dark page keeps the current engine", !(await state()).light, JSON.stringify(await state()));

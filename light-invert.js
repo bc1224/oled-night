@@ -15,9 +15,10 @@
   // and halves its color so that nothing leaves the range; FLIP then runs on
   // the whole page and brings it back exactly. invert() with hue-rotate() is
   // its own reverse but clips, which dulls saturated photos. Vivid page colors
-  // do overflow FLIP, and that overflow becomes brightness, so blue and violet
-  // links stay readable on black. Restored photos never overflow.
-  const WEIGHTS = [.34, .4, .26], FADE = .5, LIFT = .5;
+  // do overflow FLIP. They are pulled toward a middle grey by the size of that
+  // overflow, so a blue link stays the same blue and gets light enough to read
+  // on black. Restored photos never overflow.
+  const WEIGHTS = [.34, .4, .26], FADE = .5, PULL = 1.1, MIDDLE = .55;
   const rows = (own, share, offset) => [0, 1, 2].map(row => WEIGHTS.map((weight, i) => +((i === row ? own : 0) - share * weight).toFixed(4)).join(" ") + ` 0 ${offset}`).join(" ") + " 0 0 0 1 0";
   const recolor = ({ r, g, b, a }, change) => {
     const channels = [r, g, b].map(value => value / 255);
@@ -26,7 +27,7 @@
   const restoreColor = color => recolor(color, (channels, grey) => channels.map(value => 1 - grey + FADE * (value - grey)));
   const flipColor = color => recolor(color, (channels, grey) => {
     const raw = channels.map(value => 1 - grey + (value - grey) / FADE), over = raw.reduce((sum, value) => sum + Math.max(0, value - 1), 0);
-    return raw.map(value => Math.min(1, Math.max(0, value)) + LIFT * over);
+    return raw.map(value => Math.min(1, Math.max(0, value)) * Math.max(0, 1 - PULL * over) + PULL * MIDDLE * over + Math.max(0, value - 1));
   });
 
   function addFilter(scope) {
@@ -39,13 +40,17 @@
     };
     const matrix = (values, rest) => make("feColorMatrix", { type: "matrix", values, ...rest });
     const filter = (id, steps) => make("filter", { id, x: "0", y: "0", width: "1", height: "1", "color-interpolation-filters": "sRGB" }, steps);
-    const sum = `${LIFT} ${LIFT} ${LIFT} 0 0 `;
+    const opaque = values => values.replace(/0 0 0 1 0$/, "0 0 0 0 1");
+    const each = (own, shared, offset) => [0, 1, 2].map(row => [0, 1, 2].map(i => +((i === row ? own : 0) + shared).toFixed(4)).join(" ") + ` 0 ${offset}`).join(" ") + " 0 0 0 0 1";
     const svg = make("svg", { id: "oled-night-flip-svg", "aria-hidden": "true", width: "0", height: "0" }, [
       filter(FILTER, [
-        matrix(rows(1 / FADE, 1 + 1 / FADE, 1), { in: "SourceGraphic", result: "flipped" }),
-        matrix(rows(1 / FADE, 1 + 1 / FADE, 0), { in: "SourceGraphic" }),
-        matrix(sum.repeat(3) + "0 0 0 1 0", { result: "over" }),
-        make("feComposite", { operator: "arithmetic", in: "flipped", in2: "over", k1: "0", k2: "1", k3: "1", k4: "0" })
+        matrix(opaque(rows(1 / FADE, 1 + 1 / FADE, 1)), { in: "SourceGraphic", result: "flipped" }),
+        matrix(opaque(rows(1 / FADE, 1 + 1 / FADE, 0)), { in: "SourceGraphic", result: "over" }),
+        matrix(each(0, -PULL, 1), { in: "over", result: "keep" }),
+        matrix(each(1, PULL * MIDDLE, 0), { in: "over", result: "add" }),
+        make("feComposite", { operator: "arithmetic", in: "flipped", in2: "keep", k1: "1", k2: "0", k3: "0", k4: "0", result: "pulled" }),
+        make("feComposite", { operator: "arithmetic", in: "pulled", in2: "add", k1: "0", k2: "1", k3: "1", k4: "0", result: "light" }),
+        make("feComposite", { operator: "in", in: "light", in2: "SourceGraphic" })
       ]),
       filter(BACK, [matrix(rows(FADE, 1 + FADE, 1))])
     ]);
@@ -56,18 +61,28 @@
   const markRules = `
     [${TURN}="1"] { filter: var(--oln-own-filter, ) ${RESTORE} !important; }
     [${TURN}="2"] { filter: var(--oln-own-filter, ) ${FLIP} !important; }
-    [${TURN}="ink"] { filter: url("#oled-night-logo-ink") ${RESTORE} !important; }
+    [${TURN}="ink"] { filter: url("#oled-night-block-ink") ${RESTORE} !important; }
+    [${TURN}="line"] { filter: url("#oled-night-logo-ink") ${RESTORE} !important; }
     [${TURN}="0"]:is(${MEDIA}) { filter: none !important; }
     [${RAISE}] { z-index: var(--oln-raise) !important; }
     [${RAISE}="static"] { position: relative !important; }
+    [${PAINT}] { transition: none !important; }
+    [${PAINT}~="ink"] { color: var(--oln-ink) !important; }
+    [${PAINT}~="fill"] { fill: var(--oln-fill) !important; }
+    [${PAINT}~="stroke"] { stroke: var(--oln-stroke) !important; }
     [${PAINT}~="self"] { background-color: var(--oln-scrim) !important; }
     [${PAINT}~="before"]::before { background-color: var(--oln-scrim-before) !important; }
     [${PAINT}~="after"]::after { background-color: var(--oln-scrim-after) !important; }`;
 
+  // The filter covers the root's own box, so a short page needs a tall root. A
+  // frame may be sized to its content, so only the top page is stretched.
   const pageRules = layer => {
     const root = "html[data-oled-night-light-invert]", unread = `:not([${TURN}]):not([${TURN}] *)`;
     return `@layer ${layer} {
       ${root} { filter: ${FLIP} !important; color-scheme: light !important; }
+      ${window === top ? `${root} { min-height: 100vh !important; }` : ""}
+      ${root} { scrollbar-color: rgb(58 58 66) #000 !important; }
+      ${root} body { scrollbar-color: auto; }
       html[data-oled-night-light-invert="bare"]:not([data-oled-night-transparent-frame]) { background-color: #fff !important; }
       ${root} :is(${MEDIA})${unread} { filter: ${RESTORE} !important; }
       ${root} :is(:modal, :popover-open)${unread} { filter: ${FLIP} !important; }
@@ -76,7 +91,7 @@
     }`;
   };
 
-  function start({ colors, layer, preserve, surfaceOf, staysFlipped, needsLift, addLiftFilter, writeInline, isDarkPage, onDarkPage }) {
+  function start({ colors, layer, preserve, surfaceOf, staysFlipped, needsLift, needsLineLift, addLiftFilter, writeInline, isDarkPage, onDarkPage }) {
     const inside = new WeakMap(), authored = new WeakMap(), scopes = new Set(), waitingHosts = new Set(), queue = new Set();
     const sheet = document.createElement("style");
     sheet.id = "oled-night-light-invert-sheet";
@@ -157,7 +172,7 @@
         for (let node = photo, depth = 0; node.parentElement && node.parentElement !== document.body && depth < 8; node = node.parentElement, depth++) {
           const frame = node.parentElement.getBoundingClientRect();
           if (frame.width * frame.height > box.width * box.height * 3) break;
-          if (node.parentElement.childElementCount > 12) continue;
+          if ([...node.parentElement.children].filter(other => !SKIP.test(other.localName)).length > 12) continue;
           for (const other of node.parentElement.children) {
             if (other === node || SKIP.test(other.localName)) continue;
             const r = other.getBoundingClientRect(), area = r.width * r.height;
@@ -168,6 +183,18 @@
         }
       }
       return found;
+    }
+
+    // A card filled by its photo shows the photo, not its own background.
+    function filledByPhoto(element) {
+      const box = element.getBoundingClientRect();
+      if (box.width < 160 || box.height < 90) return false;
+      for (const photo of [...element.querySelectorAll("img, video")].slice(0, 3)) {
+        const r = photo.getBoundingClientRect();
+        const across = Math.min(r.right, box.right) - Math.max(r.left, box.left), down = Math.min(r.bottom, box.bottom) - Math.max(r.top, box.top);
+        if (across >= box.width * .95 && down >= box.height * .95 && shown(photo) && (photo.localName === "video" || photo.complete && photo.naturalWidth && !staysFlipped(photo))) return true;
+      }
+      return false;
     }
 
     // A dark layer placed behind its siblings holds no text itself, so the
@@ -199,18 +226,167 @@
       return color && color.a >= .25 && color.a < limit && dark(color) && colors.chroma(color) < .05 ? restoreColor(color) : null;
     }
 
-    const CLEAR = "rgba(0, 0, 0, 0)";
+    const CLEAR = "rgba(0, 0, 0, 0)", BUTTON = 'button, a, [role="button"], input[type="submit"], input[type="button"]';
     function wantsOwnColors(element, style, own) {
       if (style.backgroundColor === CLEAR && style.backgroundImage === "none") return { own };
       const surface = surfaceOf(style);
       if (!surface) return { own };
       const box = element.getBoundingClientRect(), unknown = !box.width;
-      const small = unknown ? !element.childElementCount : box.height <= 88 && box.width <= 480;
-      if (surface.image) return { own: own || unknown || box.width >= 120 && box.height >= 60 };
+      const small = unknown ? !element.childElementCount : box.height <= 88 && box.width <= (element.matches(BUTTON) ? 960 : 480);
+      if (surface.image) return { image: true, own: own || unknown || box.width >= 120 && box.height >= 60 };
       const color = surface.color;
       const field = () => element.matches("input, textarea, select") || small && !!element.querySelector("input:not([type=hidden]), textarea");
       if (own) return { own: vivid(color) || colors.luminance(color) <= .45 || small && !field(), color };
-      return { own: vivid(color) || dark(color) && !small, color };
+      // A small empty block of color is a key or a choice of color.
+      const swatch = !unknown && box.width <= 40 && box.height <= 40 && colors.chroma(color) > .15 && !element.childElementCount && !element.textContent.trim();
+      return { own: swatch || vivid(color) || dark(color) && !small, color };
+    }
+
+    // An off-white tint doubles in strength when flipped and turns brown or
+    // navy. A large surface with a barely visible tint becomes a plain grey,
+    // and one with a pale color stays dark enough for its text.
+    function plainTint(element, style, color, box = element.getBoundingClientRect()) {
+      if (!color || color.a < .95 || style.backgroundImage !== "none" || colors.luminance(color) < .6) return null;
+      const tint = colors.chroma(color);
+      if (!tint || vivid(color)) return null;
+      if (box.height <= 88 && box.width <= 480 && (tint <= .15 || element.closest(BUTTON))) return null;
+      const grey = Math.round(color.r * WEIGHTS[0] + color.g * WEIGHTS[1] + color.b * WEIGHTS[2]);
+      const kept = tint > .045 ? .25 : 0;
+      return `rgb(${[color.r, color.g, color.b].map(value => Math.round(grey + (value - grey) * kept)).join(", ")})`;
+    }
+
+    // A brand color stays as it is on black, unless it is too dark to see.
+    function brandColor(color) {
+      let seen = color;
+      for (let step = 1; step <= 40 && colors.luminance(seen) < .1; step++) {
+        const top = Math.max(color.r, color.g, color.b), low = Math.min(color.r, color.g, color.b), lift = step / 40;
+        const scale = (top + (255 - top) * lift) / top, floor = 160 * Math.max(0, lift - .5);
+        seen = { a: color.a, r: Math.min(255, color.r * scale), g: Math.min(255, color.g * scale), b: Math.min(255, color.b * scale) };
+        if (floor > low) for (const key of ["r", "g", "b"]) seen[key] = floor + seen[key] * (255 - floor) / 255;
+      }
+      return seen;
+    }
+
+    // Near-white ink on a light page has something dark behind it that is not
+    // an ancestor, such as a hero under a see-through header, so it keeps its
+    // color. A small plate behind it, drawn by a pseudo element, a neighbor or
+    // a canvas, is flipped together with its label instead.
+    const pale = color => color && color.a >= .5 && colors.luminance(color) > .7;
+    function onPlate(element, canvases) {
+      const box = element.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2;
+      if (canvases.some(canvas => { const r = canvas.getBoundingClientRect(); return r.width >= box.width && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; })) return true;
+      const paints = style => { const color = colors.parseColor(style.backgroundColor); return color?.a >= .3 || style.backgroundImage !== "none"; };
+      for (let node = element, depth = 0; node && node !== document.body && depth < 5; node = flatParent(node), depth++) {
+        for (const side of ["::before", "::after"]) {
+          const style = getComputedStyle(node, side);
+          if (style.content !== "none" && paints(style) && parseFloat(style.width) >= box.width * .6) return true;
+        }
+        const row = node.parentElement?.childElementCount <= 6 ? node.parentElement.children : [];
+        for (const other of row) {
+          if (other === node || SKIP.test(other.localName)) continue;
+          const style = getComputedStyle(other);
+          if (style.position !== "absolute" && style.position !== "fixed" || !paints(style)) continue;
+          const r = other.getBoundingClientRect();
+          if (r.height <= 88 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return true;
+        }
+      }
+      return false;
+    }
+
+    // A see-through header is laid over a hero. When most of its labels are
+    // near white the hero is dark, and the header keeps all its colors.
+    function overDark(element, style, canvases) {
+      if (!/absolute|fixed|sticky/.test(style.position) || style.backgroundImage !== "none" || (colors.parseColor(style.backgroundColor)?.a ?? 0) >= .3) return false;
+      const box = element.getBoundingClientRect();
+      if (box.width < 480 || !box.height || box.height > 220) return false;
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      let light = 0, all = 0;
+      for (let seen = 0; seen < 400 && all < 16 && walker.nextNode(); seen++) {
+        const holder = walker.currentNode.parentElement;
+        if (!walker.currentNode.data.trim() || !holder || SKIP.test(holder.localName)) continue;
+        const r = holder.getBoundingClientRect();
+        if (r.width <= 2 || r.height <= 2 || r.top < box.top - 1 || r.bottom > box.bottom + 1 || !shown(holder)) continue;
+        all++;
+        if (pale(colors.parseColor(getComputedStyle(holder).color)) && !onPlate(holder, canvases)) light++;
+      }
+      return all >= 2 && light >= all * .6;
+    }
+
+    // An icon painted in its label's color goes with the label.
+    function besideLabel(svg) {
+      const home = svg.closest(BUTTON) || svg.parentElement;
+      if (!home) return false;
+      const walker = document.createTreeWalker(home, NodeFilter.SHOW_TEXT);
+      for (let seen = 0; seen < 12 && walker.nextNode(); seen++) {
+        const holder = walker.currentNode.parentElement;
+        if (!walker.currentNode.data.trim() || !holder || svg.contains(holder)) continue;
+        const box = holder.getBoundingClientRect();
+        if (box.width > 2 && box.height > 2) return true;
+      }
+      return false;
+    }
+
+    // Icons and drawings in the page's code. Brand colors keep their paint and
+    // black ink flips to white, part by part. A white mark on a colored plate
+    // keeps its own color with the plate.
+    const SHAPES = "path, circle, rect, ellipse, polygon, polyline, line, text, use";
+    const brand = color => color && color.a >= .08 && colors.chroma(color) > .2;
+    function paintDrawing(svg, writes, state, canvases) {
+      const parts = [...svg.querySelectorAll(SHAPES)].filter(part => !part.closest("symbol, defs, mask, clipPath, pattern, marker"));
+      let whole = !!svg.querySelector("image"), inked = false;
+      const read = [], ink = getComputedStyle(svg).color;
+      let companion = null;
+      for (const part of parts.slice(0, 60)) {
+        const marked = part.getAttribute(PAINT);
+        if (marked !== null) part.setAttribute(PAINT, "read");
+        const style = getComputedStyle(part), paints = { fill: style.fill, stroke: style.stroke };
+        if (marked !== null) part.setAttribute(PAINT, marked);
+        const seen = { part, marked };
+        for (const kind of ["fill", "stroke"]) {
+          if (paints[kind].startsWith("url(")) whole = true;
+          else if (paints[kind] !== "none") {
+            seen[kind] = colors.parseColor(paints[kind]);
+            if (paints[kind] === ink && brand(seen[kind]) && (companion ??= besideLabel(svg))) seen[kind] = null;
+          }
+        }
+        read.push(seen);
+        const link = part.localName === "use" ? part.getAttribute("href") : null;
+        if (link?.startsWith("#")) {
+          const shared = svg.getRootNode().getElementById?.(link.slice(1));
+          for (const shape of shared ? [...shared.matches(SHAPES) ? [shared] : [], ...shared.querySelectorAll(SHAPES)].slice(0, 20) : []) {
+            const paint = getComputedStyle(shape).fill, color = paint === "none" ? null : colors.parseColor(paint);
+            if (paint.startsWith("url(") || brand(color) && colors.luminance(color) >= .1) whole = true;
+            else if (color?.a >= .5 && dark(color) && shape.hasAttribute("fill")) inked = true;
+          }
+        }
+      }
+      const vividParts = read.filter(({ fill, stroke }) => brand(fill) || brand(stroke)).length;
+      inked ||= read.some(({ part, fill, stroke }) => part.localName !== "use" && [fill, stroke].some(color => color?.a >= .5 && dark(color) && !brand(color)));
+      if (parts.length > 60) whole = vividParts > 24;
+      whole &&= !inked;
+      const inks = read.flatMap(({ fill, stroke }) => [fill, stroke]).filter(color => color?.a >= .08);
+      const light = !whole && !state.dim && inks.length > 0 && inks.every(pale) && svg.getBoundingClientRect().width <= 64 && !onPlate(svg, canvases);
+      const plates = [];
+      for (const { part, marked, fill, stroke } of read) {
+        const marks = {};
+        if (!whole && parts.length <= 60 && (vividParts || light)) {
+          let own = light;
+          if (plates.length && !brand(fill)) {
+            const r = part.getBoundingClientRect();
+            own = r.width > 0 && plates.some(p => r.left >= p.left - 1 && r.right <= p.right + 1 && r.top >= p.top - 1 && r.bottom <= p.bottom + 1);
+          }
+          for (const [kind, color] of [["fill", fill], ["stroke", stroke]]) if (color?.a >= .08 && (own || brand(color))) marks[kind] = restoreColor(own ? color : brandColor(color));
+          if (brand(fill) && fill.a >= .9) plates.push(part.getBoundingClientRect());
+        }
+        if (marks.fill || marks.stroke || marked !== null) writes.push([part, marks]);
+      }
+      const facts = whole ? layering(svg, getComputedStyle(svg)) : null;
+      if (facts && !facts.stacks && facts.position === "static") uncover(svg);
+      if (whole || svg.hasAttribute(TURN)) writes.push([svg, whole ? { turn: "1", filter: facts.filter } : {}]);
+    }
+    function clearDrawing(svg, writes) {
+      for (const part of svg.querySelectorAll(`[${PAINT}]`)) writes.push([part, {}]);
+      if (svg.hasAttribute(TURN)) writes.push([svg, {}]);
     }
 
     const hasText = element => { for (const node of element.childNodes) if (node.nodeType === 3 && node.data.trim()) return true; return false; };
@@ -219,7 +395,8 @@
       if (state.own) return state.flipped ? "1" : "0";
       if (element.localName === "img") {
         if (staysFlipped(element)) return state.flipped ? "0" : "2";
-        if (state.flipped && needsLift(element)) { addLiftFilter(); return "ink"; }
+        if (state.flipped && needsLift(element)) { addLiftFilter("block"); return "ink"; }
+        if (state.flipped && needsLineLift(element)) { addLiftFilter("logo"); return "line"; }
       }
       return state.flipped ? "1" : "0";
     }
@@ -227,7 +404,7 @@
     const gather = (root, selector) => new Set([...root.matches(selector) ? [root] : [], ...root.querySelectorAll(selector)]);
 
     // Returns false when the time runs out with elements left to read.
-    function walk({ pending, writes, overlays, kept, raised }, deadline = Infinity) {
+    function walk({ pending, writes, overlays, kept, raised, canvases }, deadline = Infinity) {
       for (let read = 1; pending.length; read++) {
         if (read % 32 === 0 && performance.now() > deadline) return false;
         const [element, state] = pending.pop();
@@ -238,16 +415,19 @@
           writes.push([element, { turn, filter: turn === "0" ? null : facts.filter }]);
           continue;
         }
-        if (element.localName === "svg" || element.localName === "canvas") continue;
+        if (element.localName === "svg") { (state.flipped && !state.own ? paintDrawing : clearDrawing)(element, writes, state, canvases); continue; }
+        if (element.localName === "canvas") continue;
         if (element.localName.includes("-")) { if (element.shadowRoot) watch(element.shadowRoot); else waitingHosts.add(element); }
-        if (element.hasAttribute(PAINT)) element.removeAttribute(PAINT);
+        const painted = element.hasAttribute(PAINT);
+        if (painted) element.setAttribute(PAINT, "read");
         const style = getComputedStyle(element);
         const above = raised.has(element);
         if (overlays.has(element)) drawnOver.add(element); else drawnOver.delete(element);
         const flipped = above ? false : state.flipped;
-        const base = element.matches(":fullscreen") || (above ? false : state.own || overlays.has(element));
-        const { own, color } = kept.has(element) ? { own: true } : wantsOwnColors(element, style, base);
-        const marks = {};
+        const base = element.matches(":fullscreen") || (above ? false : state.own || overlays.has(element) || flipped && !state.dim && overDark(element, style, canvases));
+        let { own, color, image } = kept.has(element) ? { own: true } : wantsOwnColors(element, style, base);
+        if (!own && color && filledByPhoto(element)) own = image = true;
+        const marks = {}, dim = image || (color ? colors.luminance(color) < .5 : !!state.dim);
         let next = { flipped, own };
         if (own === flipped && (own !== base || above || color || base !== state.own || own)) {
           const facts = layering(element, style), { moves, raise } = reach(element, facts);
@@ -258,17 +438,26 @@
             marks.filter = facts.filter;
             next = { flipped: !flipped, own };
           } else if (color && style.backgroundImage === "none" && !hasText(element)) marks.paint = (flipped ? restoreColor : flipColor)(color);
-          else if (hasText(element)) next = { flipped, own: !flipped };
+          else if (color && style.backgroundImage === "none" && ![...element.children].some(child => child.textContent.trim())) {
+            marks.paint = (flipped ? restoreColor : flipColor)(color);
+            marks.ink = (flipped ? restoreColor : flipColor)(colors.parseColor(style.color));
+          } else if (hasText(element)) next = { flipped, own: !flipped };
         } else if (above) marks.turn = "0";
         if (!marks.turn && !marks.paint && flipped && !own) {
-          marks.paint = scrimOf(style, .5);
-          if (style.position === "fixed") for (const side of ["before", "after"]) {
+          marks.paint = scrimOf(style, .5) || plainTint(element, style, color);
+          const cover = style.position === "fixed";
+          if (cover || element.childElementCount < 40 && element.offsetHeight > 88 && element.offsetWidth > 480) for (const side of ["before", "after"]) {
             const pseudo = getComputedStyle(element, `::${side}`);
-            if (pseudo.content !== "none") marks[side] = scrimOf(pseudo, 1.01);
+            if (pseudo.content !== "none") marks[side] = cover && scrimOf(pseudo, 1.01) || plainTint(element, pseudo, colors.parseColor(pseudo.backgroundColor), { width: parseFloat(pseudo.width) || 0, height: parseFloat(pseudo.height) || 0 });
           }
         }
+        next.dim = dim;
+        if (!marks.turn && !marks.ink && next.flipped && !next.own && !dim && hasText(element)) {
+          const color = colors.parseColor(style.color);
+          if (pale(color) && !/text/.test(style.webkitBackgroundClip) && !onPlate(element, canvases)) marks.ink = restoreColor(color);
+        }
         if (lifts.has(element) && !marks.raise) marks.raise = ["", lifts.get(element)];
-        if (Object.values(marks).some(Boolean) || element.hasAttribute(TURN) || element.hasAttribute(RAISE)) writes.push([element, marks]);
+        if (Object.values(marks).some(Boolean) || element.hasAttribute(TURN) || element.hasAttribute(RAISE) || painted) writes.push([element, marks]);
         inside.set(element, next);
         const children = [...flatChildren(element)];
         if (next.flipped && !next.own) findLayered(children, overlays);
@@ -278,9 +467,18 @@
     }
 
     function plan(root, writes) {
-      const job = { pending: [], writes, overlays: findOverlays(root), kept: gather(root, preserve), raised: gather(root, ":modal, :popover-open, :fullscreen") };
+      const job = { pending: [], writes, canvases: [...document.querySelectorAll("canvas")].slice(0, 12), overlays: findOverlays(root), kept: gather(root, preserve), raised: gather(root, ":modal, :popover-open, :fullscreen") };
       const state = root === document.body ? { flipped: true, own: false } : inside.get(flatParent(root)) || { flipped: true, own: false };
-      if (root === document.body) { inside.set(root, state); for (const child of flatChildren(root)) job.pending.push([child, state]); }
+      if (root === document.body) {
+        inside.set(root, state);
+        for (const element of [document.documentElement, root]) {
+          const painted = element.hasAttribute(PAINT);
+          if (painted) element.setAttribute(PAINT, "read");
+          const style = getComputedStyle(element), paint = plainTint(element, style, colors.parseColor(style.backgroundColor));
+          if (paint || painted) writes.push([element, { paint }]);
+        }
+        for (const child of flatChildren(root)) job.pending.push([child, state]);
+      }
       else {
         // The layer or photo behind this root may lie outside it.
         if (drawnOver.has(root)) job.overlays.add(root);
@@ -292,14 +490,32 @@
 
     // The first reading happens before the page shows. Later readings of the
     // whole page are spread over frames, so typing and scrolling stay smooth.
-    let recheck = null, recheckFrame = 0;
+    // Some pages change their body on every frame, so a running recheck always
+    // finishes, and the next one starts a little later.
+    let recheck = null, recheckFrame = 0, recheckTimer = 0, recheckAgain = false, recheckDone = -Infinity;
+    const newer = new Set();
+    function askRecheck() {
+      if (recheck) { recheckAgain = true; return; }
+      if (!recheckTimer) recheckTimer = setTimeout(beginRecheck, Math.max(0, recheckDone + 300 - performance.now()));
+    }
+    function beginRecheck() {
+      recheckTimer = 0;
+      if (stopped || !document.body) return;
+      if (!backed) { backed = true; backPage(); }
+      newer.clear();
+      recheck = plan(document.body, []);
+      continueRecheck();
+    }
     function continueRecheck() {
       recheckFrame = 0;
       if (stopped || !recheck) return;
       if (!walk(recheck, performance.now() + 6)) { recheckFrame = requestAnimationFrame(continueRecheck); return; }
-      apply(recheck.writes.filter(([element]) => element.isConnected));
+      const { writes } = recheck;
       recheck = null;
+      recheckDone = performance.now();
+      apply(writes.filter(([element]) => element.isConnected && !newer.has(element)));
       for (const observer of observers) onMutations(observer.takeRecords().filter(record => !/^(?:style|data-oled)/.test(record.attributeName || "")));
+      if (recheckAgain) { recheckAgain = false; askRecheck(); }
     }
 
     const setMark = (element, name, value) => {
@@ -311,9 +527,9 @@
       for (const [element, marks] of writes) {
         setMark(element, TURN, marks.turn);
         setMark(element, RAISE, marks.raise?.[0]);
-        setMark(element, PAINT, [marks.paint && "self", marks.before && "before", marks.after && "after"].filter(Boolean).join(" ") || null);
+        setMark(element, PAINT, [marks.ink && "ink", marks.fill && "fill", marks.stroke && "stroke", marks.paint && "self", marks.before && "before", marks.after && "after"].filter(Boolean).join(" ") || null);
         const styles = new Map();
-        for (const [name, value] of [["--oln-own-filter", marks.filter || null], ["--oln-raise", marks.raise ? String(marks.raise[1]) : null], ["--oln-scrim", marks.paint || null], ["--oln-scrim-before", marks.before || null], ["--oln-scrim-after", marks.after || null]])
+        for (const [name, value] of [["--oln-own-filter", marks.filter || null], ["--oln-raise", marks.raise ? String(marks.raise[1]) : null], ["--oln-ink", marks.ink || null], ["--oln-fill", marks.fill || null], ["--oln-stroke", marks.stroke || null], ["--oln-scrim", marks.paint || null], ["--oln-scrim-before", marks.before || null], ["--oln-scrim-after", marks.after || null]])
           if (value !== null || element.style.getPropertyValue(name)) styles.set(name, value);
         writeInline(element, styles);
       }
@@ -358,20 +574,20 @@
       queue.clear();
       const writes = [];
       if (roots.has(document.body)) {
-        if (!backed) { backed = true; backPage(); }
-        const job = plan(document.body, writes);
-        if (settled) {
-          cancelAnimationFrame(recheckFrame);
-          recheck = job;
-          recheckFrame = requestAnimationFrame(continueRecheck);
-        } else walk(job);
-        settled = document.readyState === "complete";
-      } else for (const root of roots) {
+        if (settled) { askRecheck(); roots.delete(document.body); }
+        else {
+          if (!backed) { backed = true; backPage(); }
+          walk(plan(document.body, writes));
+          settled = document.readyState === "complete";
+        }
+      }
+      if (!roots.has(document.body)) for (const root of roots) {
         let covered = false;
         for (let parent = flatParent(root); parent && !covered; parent = flatParent(parent)) covered = roots.has(parent);
         if (!covered) walk(plan(root, writes));
       }
       apply(writes);
+      if (recheck) for (const [element] of writes) newer.add(element);
       for (const observer of observers) observer.takeRecords();
     }
 
@@ -451,6 +667,7 @@
       cancelAnimationFrame(frame);
       clearTimeout(timer);
       cancelAnimationFrame(recheckFrame);
+      clearTimeout(recheckTimer);
       hostTimers.forEach(clearTimeout);
       themes.disconnect();
       for (const observer of observers) observer.disconnect();
@@ -463,7 +680,7 @@
       for (const scope of [document, ...scopes]) {
         for (const element of scope.querySelectorAll(`[${TURN}], [${RAISE}], [${PAINT}]`)) {
           for (const name of [TURN, RAISE, PAINT]) element.removeAttribute(name);
-          writeInline(element, new Map([["--oln-own-filter", null], ["--oln-raise", null], ["--oln-scrim", null], ["--oln-scrim-before", null], ["--oln-scrim-after", null]]));
+          writeInline(element, new Map([["--oln-own-filter", null], ["--oln-raise", null], ["--oln-ink", null], ["--oln-fill", null], ["--oln-stroke", null], ["--oln-scrim", null], ["--oln-scrim-before", null], ["--oln-scrim-after", null]]));
           if (element.getAttribute("style") === "") element.removeAttribute("style");
         }
         scope.getElementById("oled-night-flip-svg")?.remove();

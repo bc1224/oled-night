@@ -2901,6 +2901,7 @@
   // All output stays inside SourceGraphic's alpha, so there is no outside glow.
   function ensureInkFilter(scope, kind) {
     if (scope.querySelector(`[data-oled-night-logo-filter="${kind}"]`)) return;
+    const logo = kind === "logo" || kind === "block";
     const ns = 'http://www.w3.org/2000/svg';
     const node = (name, attrs) => {
       const element = document.createElementNS(ns, name);
@@ -2911,7 +2912,7 @@
     svg.style.cssText = 'position:absolute;top:0;left:0;pointer-events:none;overflow:hidden';
     const filter = node('filter', {id:`oled-night-${kind}-ink`, x:'0', y:'0', width:'1', height:'1', primitiveUnits:'objectBoundingBox', 'color-interpolation-filters':'sRGB'});
     const add = (name, attrs) => filter.append(node(name, attrs));
-    const source = kind === "logo" ? "SourceGraphic" : "opaque";
+    const source = logo ? "SourceGraphic" : "opaque";
     if (source === "opaque") add('feColorMatrix', {in:'SourceGraphic', type:'matrix', values:'1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 1', result:'opaque'});
     add('feColorMatrix', {in:source, type:'saturate', values:'0', result:'gray'});
     add('feBlend', {in:source, in2:'gray', mode:'difference', result:'chroma'});
@@ -2928,9 +2929,17 @@
     add('feComposite', {in:'neutral', in2:source, operator:'in', result:'neutralPaint'});
     // A filled icon/photographic plate has a broad neutral interior. Thin ink
     // has none. Expand any surviving interior to veto the entire image lift.
-    if (kind === "logo") {
+    if (logo) {
       add('feMorphology', {in:'neutralPaint', operator:'erode', radius:'.04 .24', result:'plateCore'});
       add('feMorphology', {in:'plateCore', operator:'dilate', radius:'1', result:'plate'});
+      // A "block" logo is a black plate with see-through lettering. It is
+      // lifted too, unless the lettering is painted in a light color.
+      if (kind === "block") {
+        add('feColorMatrix', {in:source, type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1.063 3.576 .361 0 -3', result:'light'});
+        add('feComposite', {in:'light', in2:source, operator:'in', result:'lightInk'});
+        add('feMorphology', {in:'lightInk', operator:'dilate', radius:'1', result:'lit'});
+        add('feComposite', {in:'plate', in2:'lit', operator:'in', result:'plate'});
+      }
       add('feColorMatrix', {in:'plate', type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1 1', result:'noPlate'});
     }
     // An opaque illustration carries its own background, including when its
@@ -2945,19 +2954,19 @@
     add('feColorMatrix', {in:'eligible', type:'matrix', values:`0 0 0 0 ${ink} 0 0 0 0 ${ink} 0 0 0 0 ${ink} 0 0 0 1 0`, result:'lift'});
     // Very dark blue/burgundy ink also needs light. Limit this curve by source
     // luminance, so bright brand accents retain their original painted pixels.
-    add('feColorMatrix', {in:source, type:'matrix', values:`0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 ${kind === 'logo' ? '-1.063 -3.576 -.361 0 2.3' : '-1.7008 -5.7216 -.5776 0 2.5'}`, result:'darkColor'});
+    add('feColorMatrix', {in:source, type:'matrix', values:`0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 ${logo ? '-1.063 -3.576 -.361 0 2.3' : '-1.7008 -5.7216 -.5776 0 2.5'}`, result:'darkColor'});
     const peaks = node('feComponentTransfer', {in:source, result:'peaks'});
-    for (const channel of ['R','G','B']) peaks.append(node('feFunc'+channel, {type:'gamma', amplitude:'1', exponent:kind === 'logo' ? '7' : '4', offset:'0'}));
+    for (const channel of ['R','G','B']) peaks.append(node('feFunc'+channel, {type:'gamma', amplitude:'1', exponent:logo ? '7' : '4', offset:'0'}));
     filter.append(peaks);
     add('feColorMatrix', {in:'peaks', type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -5 -5 -5 0 1.3', result:'lowPeak'});
     add('feComposite', {in:'darkColor', in2:'lowPeak', operator:'in', result:'darkInk'});
     add('feComposite', {in:'darkInk', in2:'sparse', operator:'in', result:'colorMask'});
     const brighter = node('feComponentTransfer', {in:source, result:'brighter'});
-    for (const channel of ['R','G','B']) brighter.append(node('feFunc'+channel, {type:'linear', slope:kind === 'logo' ? '.36' : '.53', intercept:kind === 'logo' ? '.64' : '.47'}));
+    for (const channel of ['R','G','B']) brighter.append(node('feFunc'+channel, {type:'linear', slope:logo ? '.36' : '.53', intercept:logo ? '.64' : '.47'}));
     filter.append(brighter);
     add('feComposite', {in:'brighter', in2:'colorMask', operator:'in', result:'colorLift'});
-    add('feComposite', {in:'colorLift', in2:'SourceGraphic', operator:kind === "logo" ? 'over' : 'atop', result:'colorBase'});
-    add('feComposite', {in:'lift', in2:'colorBase', operator:kind === "logo" ? 'over' : 'atop'});
+    add('feComposite', {in:'colorLift', in2:'SourceGraphic', operator:logo ? 'over' : 'atop', result:'colorBase'});
+    add('feComposite', {in:'lift', in2:'colorBase', operator:logo ? 'over' : 'atop'});
     svg.append(filter);
     (scope === document ? document.body || document.documentElement : scope).append(svg);
   }
@@ -3005,7 +3014,7 @@
     const context = canvas.getContext("2d", { willReadFrequently: true });
     context.drawImage(img, 0, 0, w, h);
     const data = context.getImageData(0, 0, w, h).data;
-    let clear = 0, solid = 0, light = 0, colorful = 0, muted = 0;
+    let clear = 0, solid = 0, light = 0, colorful = 0, muted = 0, black = 0;
     for (let i = 0; i < data.length; i += 4) {
       const alpha = data[i + 3];
       if (alpha < 16) { clear++; continue; }
@@ -3016,9 +3025,10 @@
           colorsApi().luminance({r: data[i], g: data[i+1], b: data[i+2]}) >= .1)) light++;
       if (max - min > 60) colorful++;
       if (max <= 175 && min < 90) muted++;
+      if (max < 110 && colorsApi().luminance({r: data[i], g: data[i+1], b: data[i+2]}) < .04) black++;
     }
     const total = w * h;
-    const sample = { clear, solid, light, colorful, muted, total };
+    const sample = { clear, solid, light, colorful, muted, black, total };
     if (reusable) inlineLogoSamples.set(source, sample);
     return sample;
   }
@@ -5952,24 +5962,43 @@
   function startLightInvert() {
     const vector = (img) => /^data:image\/svg|\.svg(?:[?#]|$)|image\/svg/i.test(img.currentSrc || img.src);
     const branded = (img) => /logo|wordmark|brand/i.test(`${img.id} ${img.className} ${img.alt} ${img.currentSrc || img.src}`) || !!img.closest('header, [role="banner"], a[href="/"]');
-    // A colorful drawing is a picture, not ink: it keeps its own colors. A
-    // logo does so only when it brings its own backdrop.
+    // A colorful drawing is a picture, not ink: it keeps its own colors. So
+    // does a colored logo, except that its black lettering is lifted.
     const drawings = new Map();
-    const illustrated = (img) => {
+    const kindOf = (img) => {
       const source = img.currentSrc || img.src;
       if (!drawings.has(source)) {
-        if (!img.complete) return false;
+        if (!img.complete) return "ink";
         let sample = null;
         try { sample = logoSample(img, source); } catch {}
-        drawings.set(source, !!sample?.solid && sample.colorful / sample.solid > .4 && (!branded(img) || sample.clear / sample.total < .1));
+        const colorful = sample?.solid ? sample.colorful / sample.solid : 0;
+        drawings.set(source, colorful <= (branded(img) ? .05 : .4) ? "ink" : sample.black / sample.solid > .02 ? "mixed" : "picture");
       }
       return drawings.get(source);
     };
+    const foreign = (img) => { try { return !img.crossOrigin && /^https?:/.test(img.currentSrc) && new URL(img.currentSrc).origin !== location.origin; } catch { return false; } };
+    // A small see-through picture with thin dark lines is an icon. The pixels
+    // of another site's picture cannot be read, so for a small one in a
+    // labelled link the filter itself looks for thin dark lines.
+    const lineIcons = new Map();
+    const lineIcon = (img) => {
+      const source = img.currentSrc || img.src;
+      if (!img.complete || img.width < 12 || img.height < 12 || img.width > 96 || img.height > 96 || foreign(img)) return false;
+      if (!lineIcons.has(source)) {
+        let sample = null;
+        try { sample = logoSample(img, source); } catch {}
+        lineIcons.set(source, !!sample?.solid && sample.solid / sample.total < .5 && sample.black / sample.solid > .1);
+      }
+      return lineIcons.get(source);
+    };
+    const mark = (img) => vector(img) && (branded(img) || img.height < 120);
     return globalThis.OledNightLightInvert.start({
       colors: colorsApi(), layer: LAYER, preserve: COLOR_CONTROL, surfaceOf: surfaceInfo, writeInline,
-      staysFlipped: (img) => vector(img) && (branded(img) || img.height < 120) && !illustrated(img),
-      needsLift: (img) => !vector(img) && (homeArtwork(img) || namedWordmark(img) && img.width <= MAX_WORDMARK_WIDTH && img.height <= 160) && !isProductMedia(img),
-      addLiftFilter: () => ensureInkFilter(document, "logo"),
+      staysFlipped: (img) => mark(img) && kindOf(img) === "ink",
+      needsLift: (img) => mark(img) && kindOf(img) === "mixed" || !vector(img) && (homeArtwork(img) || namedWordmark(img) && img.width <= MAX_WORDMARK_WIDTH && img.height <= 160 || lineIcon(img)) && !isProductMedia(img),
+      needsLineLift: (img) => !vector(img) && foreign(img) && img.width >= 12 && img.height >= 12 && img.width <= 160 && img.height <= 160 &&
+        !/\.jpe?g/i.test(img.currentSrc) && !!img.closest('a, button, [role="button"]')?.textContent.trim() && !isProductMedia(img),
+      addLiftFilter: (kind) => ensureInkFilter(document, kind),
       isDarkPage: detectDarkPage, onDarkPage: enable
     });
   }

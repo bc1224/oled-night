@@ -70,11 +70,47 @@
   <div id="shot"><span id="badge"></span><img alt="" width="200" height="110" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII="></div>
   <p><a id="violet" class="big" href="#violet" style="color:#533afd">Violet link</a></p>
   <img id="art" alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='100'%3E%3Cpath fill='%23f2a36b' d='M0 0h160v100H0z'/%3E%3Cpath fill='%232a7f62' d='M0 0h30v20H0z'/%3E%3C/svg%3E">
+  <div id="marks" style="display:flex;gap:12px;padding:12px;align-items:center">
+    <svg id="brandIcon" width="48" height="40"><path fill="#0a66c2" d="M0 0h48v40H0z"/></svg>
+    <svg id="navyIcon" width="48" height="40"><path fill="#00205b" d="M0 0h48v40H0z"/></svg>
+    <svg id="plainIcon" width="48" height="40"><path fill="#222" d="M0 0h48v40H0z"/></svg>
+    <svg width="96" height="40"><path id="wordInk" fill="#111" d="M0 0h48v40H0z"/><path id="wordColor" fill="#ff9900" d="M48 0h48v40H48z"/></svg>
+    <svg width="0" height="0" style="position:absolute"><symbol id="shape" viewBox="0 0 48 40"><path fill="#0a66c2" d="M0 0h48v40H0z"/></symbol></svg>
+    <svg id="usedIcon" width="48" height="40"><use href="#shape"/></svg>
+    <img id="colorLogo" class="site-logo" alt="Example" width="160" height="40" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='40'%3E%3Cpath fill='%230a66c2' d='M0 0h110v40H0z'/%3E%3C/svg%3E">
+    <a id="outline" href="#outline" style="color:#0a66c2;font:900 40px system-ui">Join</a>
+  </div>
+  <div style="display:flex;gap:12px;padding:12px">
+    <img id="lineIcon" alt="" width="80" height="80" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFAAAABQCAYAAACOEfKtAAAArElEQVR42u3bvQ1AUBSA0UsMoZdYw0LGsZA1JHpbUJNI/Ba885XKk/uCKyIkKd2y7YWqamYs+41jvzLLkdwLIECAAFOuuHr3+XtHn0ZMoCMMECBAAQQIEKAAAgQIUPHKNuapprZ+/ZtL2Q2ZCXSEAQogQIAABRAgQIACCBAgQAEECDCs9OMj63YTCBCgAAIECFAAAQJM/FXOn+wmECBAgAIoSZIkSZIkSZKk0y2s0A+D8HrAtQAAAABJRU5ErkJggg==">
+    <img id="blockLogo" class="site-logo" alt="Example" width="180" height="51" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAALMAAAAzCAYAAADcpDkrAAAAm0lEQVR42u3csQ3AIAxFwU/E/is7G4QOkHPXUhk9IQrESFLpa3ysmbuZJyBmEDOIGcSMmEHMIGYQM4gZMYOYQcywMLP3xdZKNX2pZu4NczuZcc0AMYOYQcyIGcQMYgYxg5gRM4gZxAxiRswgZhAziBnEjJhBzCBmyKGvBuqne2luJzOIGcSMmEHMIGYQM2IGMYOYQcwgZsQMt3sB7usJZrlLlGMAAAAASUVORK5CYII=">
+    <img id="navyLogo" class="site-logo" alt="Example" width="160" height="40" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='40'%3E%3Cpath fill='%23003256' d='M0 0h20v40H0zM40 0h20v40H40zM80 0h20v40H80z'/%3E%3C/svg%3E">
+  </div>
+  <button id="wideButton" style="display:block;width:900px;height:44px;border:0;background:#000;color:#fff;font:700 24px system-ui">Accept and continue</button>
+  <a id="pinned" href="#pinned" style="display:block;width:200px;height:44px;background:#0067b8;color:#fff;font:700 24px system-ui">Shop deals<i style="position:absolute;left:4px;top:4px;width:6px;height:6px"></i></a>
+  <div id="overlay" style="position:relative">
+    <nav style="position:absolute;left:0;right:0;top:0;height:60px;display:flex;gap:12px;padding:10px;color:#fff"><a id="overLink" href="#over" class="big" style="color:inherit"><span>Sign in</span></a><svg id="overIcon" width="40" height="40"><path fill="currentColor" d="M0 0h40v40H0z"/></svg></nav>
+    <section style="background:#101a4a;height:120px"><p style="margin:0;padding:70px 10px 0;color:#fff">Hero copy</p></section>
+  </div>
+  <style>#chevron::after{content:"";display:inline-block;width:20px;height:40px;background-image:linear-gradient(#fff,#fff)}#wash{position:relative}#wash::after{content:"";position:absolute;inset:0;background:#f4f2ee;z-index:-1}</style>
+  <div style="position:relative">
+    <header style="position:absolute;z-index:5;left:0;right:0;top:0;height:60px;display:flex;gap:20px;padding:10px;color:#003"><a href="#a" class="big" style="color:#fff">Plans</a><button id="chevron" class="big" style="border:0;background:none;color:#fff;padding:0">Menu </button><a href="#b" class="big" style="color:#fff">Help</a><a id="overPill" href="#c" style="width:150px;height:44px;background:#fff;color:#003;font:700 20px system-ui">Contact</a><div hidden><a href="#d">Hidden one</a><a href="#e">Hidden two</a><a href="#f">Hidden three</a><a href="#g">Hidden four</a></div></header>
+    <section style="background:#101a4a;height:120px"></section>
+  </div>
+  <style>.media::after{content:"";position:absolute;left:0;right:0;bottom:0;height:60px;background-image:linear-gradient(#000,#000)}</style>
+  <section style="position:relative;height:200px"><img alt="" style="position:absolute;inset:0;width:100%;height:100%" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII="><div style="position:relative;padding:10px"><div id="photoCard" style="position:relative;width:400px;height:170px;background:#fff"><div class="media" style="position:absolute;inset:0"><img alt="" style="width:100%;height:100%" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII="></div><template></template><template></template><template></template><template></template><template></template><template></template><template></template><template></template><template></template><template></template><template></template><template></template><template></template><p id="photoCardText" class="big" style="position:relative;color:#fff">Card on a photo</p><i id="photoCardFade" style="position:absolute;left:0;right:0;bottom:0;height:50px"></i></div></div></section>
+  <section style="position:relative;height:200px"><div style="position:relative;padding:10px"><div id="lonePhotoCard" style="position:relative;width:400px;height:170px;background:#fff"><div class="media" style="position:absolute;inset:0"><img alt="" style="width:100%;height:100%" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII="></div><template></template><template></template><template></template><template></template><template></template><template></template><template></template><template></template><template></template><template></template><template></template><template></template><template></template><p id="lonePhotoCardText" class="big" style="position:relative;color:#fff">Card on a photo</p><i id="lonePhotoCardFade" style="position:absolute;left:0;right:0;bottom:0;height:50px"></i></div></div></section>
+  <section id="wash" style="height:110px"></section>
+  <div><i id="swatch" style="display:inline-block;width:30px;height:30px;background:#dda0dd">&nbsp;</i> Gale warning</div>
+  <a id="promo" href="#promo" style="display:flex;gap:12px;align-items:center;padding:10px;background:#e2f5a0;color:#0061fe;font:700 28px system-ui"><svg id="promoIcon" width="40" height="40"><path fill="currentColor" d="M0 0h40v40H0z"/></svg>Offer</a>
+  <a id="tile" href="#tile" style="display:block;width:120px"><img id="farIcon" alt="" width="96" height="96"><span>Top deals</span></a>
+  <section id="cream" style="background:#f3ece4;height:110px"></section>
+  <section id="tinted" style="background:#f4f2ee;height:110px"><p id="tintedText" class="big">Tinted section</p></section>
   <div id="veil"></div>
   <shadow-card id="card"></shadow-card>
   <div id="slot"></div>
   <dialog id="dialog" style="border:0;padding:0;width:320px;height:160px;background:#fff;color:#111"><p id="dialogText" class="big">Dialog copy</p><img id="dialogPhoto" alt="" width="90" height="60" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII="></dialog>
 <script>
+  document.getElementById("farIcon").src = `http://localhost:${location.port}/line-icon.png`;
   const photo = document.getElementById("photo").src;
   document.getElementById("card").attachShadow({ mode: "open" }).innerHTML = `<div style="display:flex;gap:10px"><img id="shadowPhoto" alt="" width="120" height="80" src="${photo}"><p id="shadowText" style="font:700 28px system-ui;margin:0">Shadow copy</p></div>`;
   window.addLate = () => {
