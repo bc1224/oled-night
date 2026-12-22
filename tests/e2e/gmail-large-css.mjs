@@ -23,11 +23,10 @@ try{
  const {id}=await browser.send('Extensions.loadUnpacked',{path:resolve(process.env.EXT_PATH||root)});
  const options=await browser.open(`chrome-extension://${id}/options.html`),page=await browser.open();
  await browser.send('Fetch.enable',{patterns:[{urlPattern:'*'}]},page.sessionId);
- await browser.send('Performance.enable',{},page.sessionId);
  const metrics=async()=>Object.fromEntries((await browser.send('Performance.getMetrics',{},page.sessionId)).metrics.map(m=>[m.name,m.value]));
  for(const enabled of [false,true,false,true]){
   await options.eval(`chrome.storage.sync.set({extensionEnabled:${enabled},globalEnabled:true,appearance:'oled',brightness:88,siteRules:{'mail.google.com':'global'}})`);
-  await page.go('https://mail.google.com/oled-night-synthetic-large-css');await wait(1200);
+  await page.go('https://mail.google.com/oled-night-synthetic-large-css');await wait(1200);await browser.send('Performance.enable',{},page.sessionId);
   assert.equal(await page.eval(`document.documentElement.hasAttribute('data-oled-night-root')`),enabled);
   await page.eval(`document.getElementById('search').focus()`);await wait(500);
   if(enabled&&process.env.OLED_GMAIL_DIAGNOSTIC){await browser.send('Profiler.enable',{},page.sessionId);await browser.send('Profiler.start',{},page.sessionId)}
