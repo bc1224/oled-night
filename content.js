@@ -3509,7 +3509,7 @@
   }
 
   function recheckFrameHost() {
-    if (!active || !frameDocumentClear || !document.documentElement.hasAttribute("data-oled-night-root")) return;
+    if (!active || !frameDocumentClear || !document.documentElement.matches("[data-oled-night-root], [data-oled-night-light-invert]")) return;
     try { document.documentElement.toggleAttribute("data-oled-night-transparent-frame", frameHostDark()); } catch {}
   }
 
@@ -6567,6 +6567,9 @@
       return;
     }
     if (invertsLightPage(site)) {
+      // Some pages have rules of their own for our recoloring, keyed to this
+      // name. An inverted page is not recolored, so those would be flipped.
+      root.removeAttribute("data-oled-night-root");
       root.setAttribute('data-oled-night-mode', 'invert');
       root.setAttribute("data-oled-night-page", "none");
       stopLightInvert = startLightInvert();
@@ -6745,7 +6748,7 @@
         try { origin = new URL(frame.src || "about:blank", location.href).origin; } catch {}
         try {
           const root = frame.contentDocument?.documentElement;
-          if (root) { reachable = true; darkened = root.hasAttribute("data-oled-night-root"); }
+          if (root) { reachable = true; darkened = root.matches("[data-oled-night-root], [data-oled-night-light-invert]"); }
         } catch {}
         return { origin, size: `${Math.round(rect.width)}x${Math.round(rect.height)}`, reachable, darkened };
       }),

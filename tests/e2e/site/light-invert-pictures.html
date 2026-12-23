@@ -13,6 +13,10 @@
   #replaced { content: url(grain-photo.png); }
   #sets { background: image-set(url(grain-photo.png) 1x) 0 0 / 100% 100%; }
   #copy { width: 220px; }
+  #ready { width: 220px; background: #fff; color: #1e2824; padding: 8px; font: 700 22px sans-serif; }
+  html[data-oled-night-root] #ready { background: #1d3a2c; color: #c9d3ce; }
+  #chip { display: inline-block; width: 38px; height: 38px; background: #25634b; color: #fff; font: 700 22px/38px sans-serif; text-align: center; }
+  #bar { width: 200px; height: 12px; background: #25634b; }
   #thumb { width: 56px; height: 56px; background: url(grain-photo.png) center / cover; }
   #emoji { display: inline-block; font-size: 90px; line-height: 120px; }
   #caption, #glText { position: absolute; left: 10px; top: 10px; margin: 0; font-size: 22px; color: #fff; }
@@ -20,6 +24,10 @@
 </head>
 <body>
   <p id="copy">Plain copy on a light page.</p>
+  <p id="ready">A page with its own fixes for OLED Night</p>
+  <span id="chip">G</span>
+  <div id="bar"></div>
+  <svg id="trend" width="300" height="120" style="display:block"><polyline points="10,60 290,60" fill="none" stroke="#25634b" stroke-width="6"/></svg>
   <input id="button" class="box" type="image" src="grain-photo.png" alt="Pay" style="display:block">
   <div id="edged" class="box"></div>
   <div id="before" class="box"></div>

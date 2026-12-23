@@ -117,6 +117,7 @@ export async function lightInvertScenario({ send, page, site, check, setSettings
   await reveal("studioText");
   await sleep(1200);
   await reads("a strip that animates from blue to white turns dark", "animated", true);
+  await reads("a dark title beside a long soft paragraph on a pale photo turns light", "paleMixText", true);
   await reads("dark text on a studio photo turns light", "studioText", true);
   await keeps("the backdrop of a studio photo turns black", "studioWall", black, 24);
   await keeps("a dark product on a pale backdrop keeps its color", "studioCard", { r: 24, g: 34, b: 92 }, 6);
@@ -219,6 +220,14 @@ export async function lightInvertScenario({ send, page, site, check, setSettings
 
   await page.go(url("light-invert-pictures.html"));
   await sleep(2600);
+  await reads("a page's own fixes for the recolored look stay off", "ready", true);
+  check("light invert: a page is not told that it is recolored", !await page.eval("document.documentElement.hasAttribute('data-oled-night-root')"));
+  for (const [id, label] of [["chip", "a small dark brand plate"], ["bar", "a dark brand bar"]]) {
+    const { face } = await look(id);
+    check(`light invert: ${label} keeps its brand color`, near(face, { r: 37, g: 99, b: 75 }, 22) && face.g > face.r + 40, show(face));
+  }
+  const trend = await look("trend");
+  check("light invert: a dark brand line in a chart is easy to see on black", trend.ink.ratio >= 4.5 && trend.ink.ink.g > trend.ink.ink.r + 40, `${trend.ink.ratio.toFixed(2)}:1, ${show(trend.ink.ink)}`);
   const grain = async (label, id) => { const { face } = await look(id); check(`light invert: ${label} keeps its real colors`, near(face, PHOTO, 9), show(face)); };
   for (const [id, label] of [["button", "a picture button"], ["before", "a picture on a pseudo element"], ["generated", "a generated picture"], ["replaced", "an element replaced by a picture"], ["sets", "a picture from an image set"], ["thumb", "a small background picture"],
     ["photo2d", "a photo on a canvas"], ["scene3d", "a 3D scene"], ["worker", "a canvas drawn by a worker"], ["rare", "a 3D view that rests after it has loaded"], ["late", "a canvas that turns from blank into a picture"]]) await grain(label, id);

@@ -12,23 +12,50 @@
   const SKIP = /^(?:script|style|link|meta|head|title|template|noscript|br|wbr|source|track|param|option|optgroup|col|colgroup)$/;
 
   // Two color changes that undo each other. RESTORE runs first, on a photo,
-  // and halves its color so that nothing leaves the range; FLIP then runs on
+  // and takes half of its color away so that nothing leaves the range; FLIP then runs on
   // the whole page and brings it back exactly. invert() with hue-rotate() is
   // its own reverse but clips, which dulls saturated photos. Vivid page colors
   // do overflow FLIP. They are pulled toward a middle grey by the size of that
   // overflow, so a blue link stays the same blue and gets light enough to read
   // on black. Restored photos never overflow.
-  const WEIGHTS = [.34, .4, .26], FADE = .5, PULL = 1.1, MIDDLE = .55;
-  const rows = (own, share, offset) => [0, 1, 2].map(row => WEIGHTS.map((weight, i) => +((i === row ? own : 0) - share * weight).toFixed(4)).join(" ") + ` 0 ${offset}`).join(" ") + " 0 0 0 1 0";
-  const recolor = ({ r, g, b, a }, change) => {
-    const channels = [r, g, b].map(value => value / 255);
-    return `rgba(${change(channels, channels.reduce((sum, value, i) => sum + value * WEIGHTS[i], 0)).map(value => Math.round(255 * Math.min(1, Math.max(0, value)))).join(", ")}, ${a})`;
-  };
-  const restoreColor = color => recolor(color, (channels, grey) => channels.map(value => 1 - grey + FADE * (value - grey)));
-  const flipColor = color => recolor(color, (channels, grey) => {
-    const raw = channels.map(value => 1 - grey + (value - grey) / FADE), over = raw.reduce((sum, value) => sum + Math.max(0, value - 1), 0);
-    return raw.map(value => Math.min(1, Math.max(0, value)) * Math.max(0, 1 - PULL * over) + PULL * MIDDLE * over + Math.max(0, value - 1));
+  //
+  // Doubling the color again would turn every faint tint of a light page, such
+  // as grey-green text or a pale card, into a strong one. So FLIP first weakens
+  // the faint colors, and RESTORE strengthens them to match. Near black, small
+  // steps between greys are hard to see, so FLIP lifts them a little and
+  // RESTORE takes that off again. Lines and cards stand out as before.
+  const WEIGHTS = [.34, .4, .26], FADE = .48, PULL = 1.1, MIDDLE = .55, FAINT = .3, LIFT = .05, NONE = 128 / 255, SPAN = .67;
+  const tableOf = change => Array.from({ length: 256 }, (_, i) => +Math.min(1, Math.max(0, change(i / 255))).toFixed(5));
+  const readTable = (table, value) => { const at = Math.min(1, Math.max(0, value)) * 255, i = Math.min(254, Math.floor(at)); return table[i] + (table[i + 1] - table[i]) * (at - i); };
+  const signed = change => value => NONE + SPAN * Math.sign(value - NONE) * change(Math.abs(value - NONE) / SPAN);
+  const CALM = tableOf(signed(size => size >= FAINT ? size : size * (.5 + .5 * size / FAINT)));
+  const REVIVE = tableOf(signed(size => size >= FAINT ? size : FAINT * (Math.sqrt(1 + 8 * size / FAINT) - 1) / 2));
+  const LIGHTEN = tableOf(tone => { const at = Math.min(1, Math.max(0, (tone - .015) / .345)); return tone + LIFT * Math.sin(Math.PI * at) ** 2 * (1 - at) ** .6; });
+  const LOWER = tableOf(tone => { let i = 0; while (i < 254 && LIGHTEN[i + 1] < tone) i++; return (i + (tone - LIGHTEN[i]) / (LIGHTEN[i + 1] - LIGHTEN[i])) / 255; });
+
+  // Both filters split a color into its grey and how far red and blue are from
+  // that grey. Green follows from the other two. A filter step holds 256
+  // values, so "no color" has to be exactly one of them or greys get a tint.
+  const greyOf = channels => channels.reduce((sum, value, i) => sum + value * WEIGHTS[i], 0);
+  const joined = (red, blue) => [red, -(WEIGHTS[0] * red + WEIGHTS[2] * blue) / WEIGHTS[1], blue];
+  const recolor = ({ r, g, b, a }, change) => `rgba(${change([r, g, b].map(value => value / 255)).map(value => Math.round(255 * Math.min(1, Math.max(0, value)))).join(", ")}, ${a})`;
+  const eased = (table, value) => (readTable(table, value * SPAN + NONE) - NONE) / SPAN;
+  const restoreColor = color => recolor(color, channels => {
+    const plain = channels.map(value => readTable(LOWER, value)), grey = greyOf(plain);
+    return joined(...[plain[0], plain[2]].map(value => eased(REVIVE, FADE * (value - grey)))).map(value => 1 - grey + value);
   });
+  const flipColor = color => recolor(color, channels => {
+    const grey = greyOf(channels), raw = joined(...[channels[0], channels[2]].map(value => eased(CALM, value - grey))).map(value => 1 - grey + value / FADE);
+    const over = raw.reduce((sum, value) => sum + Math.max(0, value - 1), 0);
+    return raw.map(value => readTable(LIGHTEN, Math.min(1, Math.max(0, value)) * Math.max(0, 1 - PULL * over) + PULL * MIDDLE * over + Math.max(0, value - 1)));
+  });
+  const line = values => values.map(value => +value.toFixed(5)).join(" ");
+  const splitRows = (turned, share) => [
+    line([...WEIGHTS.map(weight => turned ? -weight : weight), 0, turned ? 1 : 0]),
+    ...[0, 2].map(channel => line([...WEIGHTS.map((weight, i) => ((i === channel ? 1 : 0) - weight) * share * SPAN), 0, NONE]))
+  ].join(" ") + " 0 0 0 1 0";
+  const joinRows = (turned, share, offset) => [[1, 0], [-WEIGHTS[0] / WEIGHTS[1], -WEIGHTS[2] / WEIGHTS[1]], [0, 1]].map(([red, blue]) =>
+    line([turned ? -1 : 1, red * share / SPAN, blue * share / SPAN, 0, offset - (red + blue) * share * NONE / SPAN])).join(" ") + " 0 0 0 1 0";
 
   // A pale photo behind text would light up the page. In its backdrop, dark
   // tones stay, and the lighter a tone is above the middle, the darker it gets,
@@ -52,7 +79,10 @@
     make("feComponentTransfer", { in: "grey", result: `${result}Share` }, ["R", "G", "B"].map(channel => make(`feFunc${channel}`, { type: "table", tableValues: shares }))),
     make("feComposite", { operator: "arithmetic", in: "SourceGraphic", in2: `${result}Share`, k1: "1", k2: "0", k3: "0", k4: "0", result })
   ];
-  const greyStep = () => matrix(opaque(rows(0, -1, 0)), { in: "SourceGraphic", result: "grey" });
+  const greyStep = () => matrix(`${Array(3).fill(line([...WEIGHTS, 0, 0])).join(" ")} 0 0 0 0 1`, { in: "SourceGraphic", result: "grey" });
+  // Chrome cuts a table's values down to whole steps, so round them up front.
+  const steps = table => table.map(value => +Math.min(1, (Math.round(value * 255) + .2) / 255).toFixed(5)).join(" ");
+  const byTable = (table, channels, rest = {}) => make("feComponentTransfer", rest, [...channels].map(channel => make(`feFunc${channel}`, { type: "table", tableValues: steps(table) })));
 
   // The map is opaque: red where the backdrop is, black elsewhere. A page that
   // blocks the map leaves both cuts empty, which leaves the even dimming.
@@ -114,15 +144,18 @@
     const each = (own, shared, offset) => [0, 1, 2].map(row => [0, 1, 2].map(i => +((i === row ? own : 0) + shared).toFixed(4)).join(" ") + ` 0 ${offset}`).join(" ") + " 0 0 0 0 1";
     const svg = make("svg", { id: "oled-night-flip-svg", "aria-hidden": "true", width: "0", height: "0" }, [
       makeFilter(FILTER, [
-        matrix(opaque(rows(1 / FADE, 1 + 1 / FADE, 1)), { in: "SourceGraphic", result: "flipped" }),
-        matrix(opaque(rows(1 / FADE, 1 + 1 / FADE, 0)), { in: "SourceGraphic", result: "over" }),
+        matrix(opaque(splitRows(false, 1)), { in: "SourceGraphic" }),
+        byTable(CALM, "GB", { result: "calm" }),
+        matrix(joinRows(true, 1 / FADE, 1), { in: "calm", result: "flipped" }),
+        matrix(joinRows(true, 1 / FADE, 0), { in: "calm", result: "over" }),
         matrix(each(0, -PULL, 1), { in: "over", result: "keep" }),
         matrix(each(1, PULL * MIDDLE, 0), { in: "over", result: "add" }),
         make("feComposite", { operator: "arithmetic", in: "flipped", in2: "keep", k1: "1", k2: "0", k3: "0", k4: "0", result: "pulled" }),
-        make("feComposite", { operator: "arithmetic", in: "pulled", in2: "add", k1: "0", k2: "1", k3: "1", k4: "0", result: "light" }),
+        make("feComposite", { operator: "arithmetic", in: "pulled", in2: "add", k1: "0", k2: "1", k3: "1", k4: "0" }),
+        byTable(LIGHTEN, "RGB", { result: "light" }),
         make("feComposite", { operator: "in", in: "light", in2: "SourceGraphic" })
       ]),
-      makeFilter(BACK, [matrix(rows(FADE, 1 + FADE, 1))]),
+      makeFilter(BACK, [byTable(LOWER, "RGB", { in: "SourceGraphic" }), matrix(splitRows(true, FADE)), byTable(REVIVE, "GB"), matrix(joinRows(false, 1, 0))]),
       makeFilter(DEEPEN, [greyStep(), ...darken(DIM, "dim")])
     ]);
     svg.style.cssText = "position:absolute;width:0;height:0;pointer-events:none";
@@ -255,17 +288,19 @@
             plate = style.backgroundImage !== "none" || (colors.parseColor(style.backgroundColor)?.a ?? 0) >= .5;
           }
           if (plate) continue;
-          all += length;
-          const color = colors.parseColor(getComputedStyle(holder).color);
-          if (!color || !inky(color) || holder.closest(`[${PAINT}~="ink"]`)) continue;
-          ink += length;
+          // Text in a middle tone fits a pale and a dark photo, so it does not
+          // decide, but it is part of where the text is.
+          const color = colors.parseColor(getComputedStyle(holder).color), counts = !color || inky(color) || colors.luminance(color) >= .45;
+          if (counts) all += length;
+          if (!color || counts && !inky(color) || holder.closest(`[${PAINT}~="ink"]`)) continue;
+          if (counts) ink += length;
           if (places.length >= 24) continue;
           range.selectNodeContents(walker.currentNode);
           const line = range.getBoundingClientRect();
           if (line.width && line.height) places.push([(line.left - box.left) / box.width, (line.top - box.top) / box.height, line.width / box.width, line.height / box.height]);
         }
       }
-      return all >= 12 && ink >= all * .7 ? places : null;
+      return all >= 8 && ink >= all * .7 ? places : null;
     }
 
     // Text placed beside a photo in the page but drawn on top of it.
@@ -540,7 +575,10 @@
       if (own) return { own: vivid(color) || colors.luminance(color) <= .45 || small && !field(), color };
       // A small empty block of color is a key or a choice of color.
       const swatch = !unknown && box.width <= 40 && box.height <= 40 && colors.chroma(color) > .15 && !element.childElementCount && !element.textContent.trim();
-      return { own: swatch || vivid(color) || dark(color) && !small, color };
+      // A dark brand color, such as a green logo plate or a bar, stays as it is
+      // while it is light enough to see on black.
+      const tinted = dark(color) && colors.chroma(color) > .2 && colors.luminance(color) >= .06;
+      return { own: swatch || tinted || vivid(color) || dark(color) && !small, color };
     }
 
     // An off-white tint doubles in strength when flipped and turns brown or
@@ -557,9 +595,9 @@
     }
 
     // A brand color stays as it is on black, unless it is too dark to see.
-    function brandColor(color) {
+    function brandColor(color, least = .1) {
       let seen = color;
-      for (let step = 1; step <= 40 && colors.luminance(seen) < .1; step++) {
+      for (let step = 1; step <= 40 && colors.luminance(seen) < least; step++) {
         const top = Math.max(color.r, color.g, color.b), low = Math.min(color.r, color.g, color.b), lift = step / 40;
         const scale = (top + (255 - top) * lift) / top, floor = 160 * Math.max(0, lift - .5);
         seen = { a: color.a, r: Math.min(255, color.r * scale), g: Math.min(255, color.g * scale), b: Math.min(255, color.b * scale) };
@@ -667,7 +705,9 @@
       whole &&= !inked;
       const inks = read.flatMap(({ fill, stroke }) => [fill, stroke]).filter(color => color?.a >= .08);
       const light = !whole && !state.dim && inks.length > 0 && inks.every(pale) && svg.getBoundingClientRect().width <= 64 && !onPlate(svg, canvases);
-      const plates = [];
+      // Thin lines and dots in a chart need more light than a solid shape.
+      const plates = [], room = svg.getBoundingClientRect(), chart = room.width >= 240 && room.height >= 80;
+      const thin = (part, kind) => { if (!chart || kind === "stroke") return chart; const r = part.getBoundingClientRect(); return r.width <= 16 && r.height <= 16; };
       for (const { part, marked, fill, stroke } of read) {
         const marks = {};
         if (!whole && parts.length <= 60 && (vividParts || light)) {
@@ -676,7 +716,7 @@
             const r = part.getBoundingClientRect();
             own = r.width > 0 && plates.some(p => r.left >= p.left - 1 && r.right <= p.right + 1 && r.top >= p.top - 1 && r.bottom <= p.bottom + 1);
           }
-          for (const [kind, color] of [["fill", fill], ["stroke", stroke]]) if (color?.a >= .08 && (own || brand(color))) marks[kind] = restoreColor(own ? color : brandColor(color));
+          for (const [kind, color] of [["fill", fill], ["stroke", stroke]]) if (color?.a >= .08 && (own || brand(color))) marks[kind] = restoreColor(own ? color : brandColor(color, thin(part, kind) ? .2 : .1));
           if (brand(fill) && fill.a >= .9) plates.push(part.getBoundingClientRect());
         }
         if (marks.fill || marks.stroke || marked !== null) writes.push([part, marks]);
