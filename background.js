@@ -1,4 +1,4 @@
-if (typeof importScripts === "function") importScripts("settings.js");
+if (typeof importScripts === "function") importScripts("settings.js", "photo-map.js");
 const chrome = globalThis.browser || globalThis.chrome;
 
 const Settings = globalThis.OledNightSettings;
@@ -127,6 +127,58 @@ async function fetchSheetText(href) {
   } catch { return null; }
   finally { clearTimeout(timer); }
 }
+// Inverted light pages: finds the pale backdrop of a photo that has page text on
+// it. The page gets the outline of that backdrop and never the photo's pixels,
+// and a public page cannot use it to look at pictures on the local network.
+const PHOTO_LIMIT = 8388608, PHOTO_PAGE_BYTES = 33554432, PHOTO_CELLS = 700000;
+const photoBudgets = new Map();
+const isLocalHost = host => /^(?:localhost|.*\.(?:localhost|local|internal|lan|home|arpa)|[^.:]+|\[.*\]|0\..*|10\..*|127\..*|169\.254\..*|192\.168\..*|172\.(?:1[6-9]|2\d|3[01])\..*|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\..*)$/i.test(host);
+async function mapPhoto(src, places, from, budget, side = 640) {
+  let url, page;
+  try { url = new URL(src); page = new URL(from); } catch { return null; }
+  if (!/^(?:https?|data):$/.test(url.protocol) || url.username || url.password) return null;
+  if (url.protocol !== "data:" && isLocalHost(url.hostname) && url.origin !== page.origin) return null;
+  const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch(url.href, {credentials: "omit", redirect: "error", cache: "force-cache", referrerPolicy: "no-referrer", signal: controller.signal});
+    if (!response.ok || !/^image\/(?!svg)/i.test(response.headers.get("content-type") || "")) return null;
+    if (Number(response.headers.get("content-length")) > PHOTO_LIMIT) return null;
+    const blob = await response.blob();
+    budget.bytes += blob.size;
+    if (blob.size > PHOTO_LIMIT) return null;
+    const photo = await createImageBitmap(blob), scale = Math.min(1, side / Math.max(photo.width, photo.height), Math.sqrt(PHOTO_CELLS / (photo.width * photo.height)));
+    const width = Math.max(1, Math.round(photo.width * scale)), height = Math.max(1, Math.round(photo.height * scale));
+    const canvas = new OffscreenCanvas(width, height), context = canvas.getContext("2d", {willReadFrequently: true});
+    context.imageSmoothingQuality = "high";
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, width, height);
+    context.drawImage(photo, 0, 0, width, height);
+    photo.close();
+    const image = context.getImageData(0, 0, width, height), map = globalThis.OledNightPhotoMap.findBackdrop(image, places);
+    if (!map) return null;
+    for (let i = 0; i < map.backdrop.length; i++) image.data.set([map.backdrop[i], 0, 0, 255 - (map.plates?.[i] || 0)], i * 4);
+    context.putImageData(image, 0, 0);
+    const bytes = new Uint8Array(await (await canvas.convertToBlob({type: "image/png"})).arrayBuffer());
+    let text = "";
+    for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    return `data:image/png;base64,${btoa(text)}`;
+  } catch { return null; }
+  finally { clearTimeout(timer); }
+}
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type !== "oled-night-photo-map") return;
+  const places = Array.isArray(message.places) && message.places.length <= 40 && message.places.every(place => Array.isArray(place) && place.length === 4 && place.every(Number.isFinite)) ? message.places : null;
+  if (sender.id !== chrome.runtime.id || !sender.tab || typeof message.src !== "string" || !places) { sendResponse(null); return; }
+  const key = `${sender.tab.id}:${sender.frameId}:${sender.url}`;
+  const budget = photoBudgets.get(key) || {count: 0, bytes: 0};
+  if (budget.count >= 32 || budget.bytes >= PHOTO_PAGE_BYTES) { sendResponse(null); return; }
+  if (photoBudgets.size > 256) photoBudgets.clear();
+  budget.count++;
+  photoBudgets.set(key, budget);
+  mapPhoto(message.src, places, sender.url, budget, Math.min(1600, Math.max(320, Number(message.side) || 640))).then(sendResponse, () => sendResponse(null));
+  return true;
+});
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type !== "oled-night-sheet-text") return;
   if (sender.id !== chrome.runtime.id || !sender.tab || typeof message.href !== "string") { sendResponse(null); return; }

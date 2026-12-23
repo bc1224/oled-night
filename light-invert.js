@@ -8,7 +8,7 @@
   const TURN = "data-oled-night-turn", RAISE = "data-oled-night-raise", PAINT = "data-oled-night-scrim";
   const FILTER = "oled-night-flip", BACK = "oled-night-restore", DEEPEN = "oled-night-deepen";
   const FLIP = `url("#${FILTER}")`, RESTORE = `url("#${BACK}")`;
-  const MEDIA = "img, video, iframe, embed, object";
+  const MEDIA = "img, video, iframe, embed, object, input[type=image]";
   const SKIP = /^(?:script|style|link|meta|head|title|template|noscript|br|wbr|source|track|param|option|optgroup|col|colgroup)$/;
 
   // Two color changes that undo each other. RESTORE runs first, on a photo,
@@ -30,25 +30,90 @@
     return raw.map(value => Math.min(1, Math.max(0, value)) * Math.max(0, 1 - PULL * over) + PULL * MIDDLE * over + Math.max(0, value - 1));
   });
 
-  // A pale photo behind text would light up the page. Dark tones stay, and the
-  // lighter a tone is above the middle, the darker it gets, so white turns
-  // black. Each entry is the share of its light that a tone keeps.
-  const DEEP = Array.from({ length: 41 }, (_, i) => i / 40).map(tone => +(tone <= .4 ? 1 : .4 * (1 - tone) / (.6 * tone)).toFixed(4)).join(" ");
+  // A pale photo behind text would light up the page. In its backdrop, dark
+  // tones stay, and the lighter a tone is above the middle, the darker it gets,
+  // so white turns black. That would leave black patches on faces, so the rest
+  // of the photo keeps its colors. Until the backdrop is known, or when there
+  // is no clear one, the whole photo is dimmed evenly instead. Each entry is
+  // the share of its light that a tone keeps.
+  const curve = share => Array.from({ length: 41 }, (_, i) => +share(i / 40).toFixed(4)).join(" ");
+  const DEEP = curve(tone => tone <= .4 ? 1 : .4 * (1 - tone) / (.6 * tone)), DIM = curve(tone => tone <= .2 ? 1 : (.2 + (tone - .2) * .2) / tone);
+
+  const make = (name, attributes, children = []) => {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", name);
+    for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+    node.append(...children);
+    return node;
+  };
+  const matrix = (values, rest) => make("feColorMatrix", { type: "matrix", values, ...rest });
+  const makeFilter = (id, steps, rest) => make("filter", { id, x: "0", y: "0", width: "1", height: "1", "color-interpolation-filters": "sRGB", ...rest }, steps);
+  const opaque = values => values.replace(/0 0 0 1 0$/, "0 0 0 0 1");
+  const darken = (shares, result) => [
+    make("feComponentTransfer", { in: "grey", result: `${result}Share` }, ["R", "G", "B"].map(channel => make(`feFunc${channel}`, { type: "table", tableValues: shares }))),
+    make("feComposite", { operator: "arithmetic", in: "SourceGraphic", in2: `${result}Share`, k1: "1", k2: "0", k3: "0", k4: "0", result })
+  ];
+  const greyStep = () => matrix(opaque(rows(0, -1, 0)), { in: "SourceGraphic", result: "grey" });
+
+  // The map is opaque: red where the backdrop is, black elsewhere. A page that
+  // blocks the map leaves both cuts empty, which leaves the even dimming.
+  const makePhotoFilter = id => makeFilter(id, [
+    greyStep(), ...darken(DIM, "dim"), ...darken(DEEP, "dark"),
+    make("feImage", { preserveAspectRatio: "none", result: "map" }),
+    matrix("0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1 0 0 1 0", { in: "map", result: "subject" }),
+    matrix("0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0", { in: "map", result: "backdrop" }),
+    make("feComposite", { operator: "in", in: "SourceGraphic", in2: "subject", result: "kept" }),
+    make("feComposite", { operator: "in", in: "dark", in2: "backdrop", result: "darkened" }),
+    make("feComposite", { operator: "over", in: "kept", in2: "dim", result: "base" }),
+    make("feComposite", { operator: "over", in: "darkened", in2: "base" })
+  ], { primitiveUnits: "objectBoundingBox" });
+
+  // A canvas may hold a game, a photo, a chart or a sheet of text, and only its
+  // pixels tell which. Charts and text are drawn in a few exact colors, while a
+  // photo or a 3D scene hardly repeats one. Pictures and dark drawings keep
+  // their colors; ink on white, or on nothing, is flipped with the page.
+  function judgeCanvas(data, colors) {
+    const total = data.length / 4, counts = new Map();
+    let solid = 0, bright = 0, ink = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] < 230) continue;
+      const color = { r: data[i], g: data[i + 1], b: data[i + 2], a: 1 }, key = color.r << 16 | color.g << 8 | color.b;
+      solid++;
+      counts.set(key, (counts.get(key) || 0) + 1);
+      if (colors.chroma(color) > .15) bright++;
+      else if (colors.luminance(color) < .35) ink++;
+    }
+    if (solid < total * .01) return null;
+    const usual = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 5), filled = solid >= total * .6;
+    if (usual.reduce((sum, entry) => sum + entry[1], 0) < solid * .5) return { own: true, filled };
+    if (!filled) return { own: bright > solid * .4 && ink < solid * .005, filled };
+    const key = usual[0][0], ground = { r: key >> 16, g: key >> 8 & 255, b: key & 255, a: 1 };
+    return { own: colors.luminance(ground) < .2 || colors.chroma(ground) > .45, filled };
+  }
+
+  // A shaded object on a flat ground also has few colors. Its neighboring dots
+  // differ a little, while text, bars and map lines change at once.
+  function shadedCanvas(data, width) {
+    let all = 0, steps = 0, soft = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] < 230) continue;
+      all++;
+      if ((i / 4 + 1) % width === 0 || data[i + 7] < 230) continue;
+      const change = Math.abs(data[i] - data[i + 4]) + Math.abs(data[i + 1] - data[i + 5]) + Math.abs(data[i + 2] - data[i + 6]);
+      if (change) steps++;
+      if (change && change <= 24) soft++;
+    }
+    return soft >= all * .03 && soft > steps * .5;
+  }
+
+  let emoji = null;
+  try { emoji = new RegExp("^(?:\\p{RGI_Emoji}|\\s)+$", "v"); } catch {}
+  const onlyEmoji = text => !!emoji && text.length <= 60 && /[^\x00-\xff]/.test(text) && emoji.test(text);
 
   function addFilter(scope) {
     if (scope.getElementById(FILTER)) return;
-    const make = (name, attributes, children = []) => {
-      const node = document.createElementNS("http://www.w3.org/2000/svg", name);
-      for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
-      node.append(...children);
-      return node;
-    };
-    const matrix = (values, rest) => make("feColorMatrix", { type: "matrix", values, ...rest });
-    const filter = (id, steps) => make("filter", { id, x: "0", y: "0", width: "1", height: "1", "color-interpolation-filters": "sRGB" }, steps);
-    const opaque = values => values.replace(/0 0 0 1 0$/, "0 0 0 0 1");
     const each = (own, shared, offset) => [0, 1, 2].map(row => [0, 1, 2].map(i => +((i === row ? own : 0) + shared).toFixed(4)).join(" ") + ` 0 ${offset}`).join(" ") + " 0 0 0 0 1";
     const svg = make("svg", { id: "oled-night-flip-svg", "aria-hidden": "true", width: "0", height: "0" }, [
-      filter(FILTER, [
+      makeFilter(FILTER, [
         matrix(opaque(rows(1 / FADE, 1 + 1 / FADE, 1)), { in: "SourceGraphic", result: "flipped" }),
         matrix(opaque(rows(1 / FADE, 1 + 1 / FADE, 0)), { in: "SourceGraphic", result: "over" }),
         matrix(each(0, -PULL, 1), { in: "over", result: "keep" }),
@@ -57,12 +122,8 @@
         make("feComposite", { operator: "arithmetic", in: "pulled", in2: "add", k1: "0", k2: "1", k3: "1", k4: "0", result: "light" }),
         make("feComposite", { operator: "in", in: "light", in2: "SourceGraphic" })
       ]),
-      filter(BACK, [matrix(rows(FADE, 1 + FADE, 1))]),
-      filter(DEEPEN, [
-        matrix(opaque(rows(0, -1, 0)), { in: "SourceGraphic", result: "grey" }),
-        make("feComponentTransfer", { in: "grey", result: "scale" }, ["R", "G", "B"].map(channel => make(`feFunc${channel}`, { type: "table", tableValues: DEEP }))),
-        make("feComposite", { operator: "arithmetic", in: "SourceGraphic", in2: "scale", k1: "1", k2: "0", k3: "0", k4: "0" })
-      ])
+      makeFilter(BACK, [matrix(rows(FADE, 1 + FADE, 1))]),
+      makeFilter(DEEPEN, [greyStep(), ...darken(DIM, "dim")])
     ]);
     svg.style.cssText = "position:absolute;width:0;height:0;pointer-events:none";
     (scope === document ? document.documentElement : scope).append(svg);
@@ -71,7 +132,7 @@
   const markRules = `
     [${TURN}="1"] { filter: var(--oln-own-filter, ) ${RESTORE} !important; }
     [${TURN}="2"] { filter: var(--oln-own-filter, ) ${FLIP} !important; }
-    [${TURN}="deep"] { filter: var(--oln-own-filter, ) url("#${DEEPEN}") ${RESTORE} !important; }
+    [${TURN}="deep"] { filter: var(--oln-own-filter, ) var(--oln-photo, url("#${DEEPEN}")) ${RESTORE} !important; }
     [${TURN}="ink"] { filter: url("#oled-night-block-ink") ${RESTORE} !important; }
     [${TURN}="line"] { filter: url("#oled-night-logo-ink") ${RESTORE} !important; }
     [${TURN}="0"]:is(${MEDIA}) { filter: none !important; }
@@ -103,7 +164,7 @@
     }`;
   };
 
-  function start({ colors, layer, preserve, surfaceOf, staysFlipped, needsLift, needsLineLift, addLiftFilter, writeInline, isDarkPage, onDarkPage }) {
+  function start({ colors, layer, preserve, surfaceOf, staysFlipped, needsLift, needsLineLift, addLiftFilter, writeInline, isDarkPage, onDarkPage, onScene }) {
     const inside = new WeakMap(), authored = new WeakMap(), scopes = new Set(), waitingHosts = new Set(), queue = new Set();
     const sheet = document.createElement("style");
     sheet.id = "oled-night-light-invert-sheet";
@@ -123,7 +184,7 @@
     // shows our filter and order, so the first reading is kept.
     function layering(element, style) {
       if (authored.has(element) && (element.hasAttribute(TURN) || element.hasAttribute(RAISE))) return authored.get(element);
-      const filter = style.filter === "none" || /#oled-night-(?:flip|restore|deepen)/.test(style.filter) ? null : style.filter;
+      const filter = style.filter === "none" || /#oled-night-(?:flip|restore|deepen|photo)/.test(style.filter) ? null : style.filter;
       const holds = style.transform !== "none" || !!filter || style.perspective !== "none" || /paint|layout|strict|content/.test(style.contain) || /transform|filter/.test(style.willChange);
       const stacks = holds || style.zIndex !== "auto" && style.position !== "static" || style.opacity !== "1" || style.isolation === "isolate" || /fixed|sticky/.test(style.position);
       const facts = { filter, holds, stacks, position: style.position };
@@ -175,9 +236,11 @@
     const shown = element => element.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) ?? true;
 
     // Dark text set straight on a photo means that the photo is pale there.
-    // Its pixels often cannot be read, because it comes from another site.
-    function hasDarkText(layers, photo, box) {
-      if (box.width < 240 || box.height < 140) return false;
+    // Its pixels often cannot be read here, because it comes from another site.
+    // Returns where that text is, as shares of the photo's box.
+    function darkText(layers, photo, box, inky = dark) {
+      if (box.width < 240 || box.height < 140) return null;
+      const places = [], range = document.createRange();
       let ink = 0, all = 0;
       for (const layer of layers) {
         const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
@@ -194,20 +257,25 @@
           if (plate) continue;
           all += length;
           const color = colors.parseColor(getComputedStyle(holder).color);
-          if (color && dark(color) && !holder.closest(`[${PAINT}~="ink"]`)) ink += length;
+          if (!color || !inky(color) || holder.closest(`[${PAINT}~="ink"]`)) continue;
+          ink += length;
+          if (places.length >= 24) continue;
+          range.selectNodeContents(walker.currentNode);
+          const line = range.getBoundingClientRect();
+          if (line.width && line.height) places.push([(line.left - box.left) / box.width, (line.top - box.top) / box.height, line.width / box.width, line.height / box.height]);
         }
       }
-      return all >= 12 && ink >= all * .7;
+      return all >= 12 && ink >= all * .7 ? places : null;
     }
 
     // Text placed beside a photo in the page but drawn on top of it.
     function findOverlays(root, backdrops) {
       const found = new Set();
-      const photos = root.matches?.("img, video") ? [root] : [...root.querySelectorAll("img, video")];
+      const photos = root.matches?.("img, video, canvas") ? [root] : [...root.querySelectorAll("img, video, canvas")];
       for (const photo of photos.slice(0, 400)) {
         const box = photo.getBoundingClientRect();
-        if (box.width < 160 || box.height < 90 || !shown(photo) || photo.localName === "img" && staysFlipped(photo)) continue;
-        const over = [];
+        if (box.width < 160 || box.height < 90 || !shown(photo) || photo.localName === "img" && staysFlipped(photo) || photo.localName === "canvas" && !canvasKinds.get(photo)?.own) continue;
+        const over = [], near = [];
         for (let node = photo, depth = 0; node.parentElement && node.parentElement !== document.body && depth < 8; node = node.parentElement, depth++) {
           const frame = node.parentElement.getBoundingClientRect();
           if (frame.width * frame.height > box.width * box.height * 3) break;
@@ -217,24 +285,215 @@
             const r = other.getBoundingClientRect(), area = r.width * r.height;
             if (!area) continue;
             const across = Math.min(r.right, box.right) - Math.max(r.left, box.left), down = Math.min(r.bottom, box.bottom) - Math.max(r.top, box.top);
-            if (across > 0 && down > 0 && across * down >= area * .8 && getComputedStyle(other).position !== "fixed") over.push(other);
+            if (!(across > 0 && down > 0) || getComputedStyle(other).position === "fixed") continue;
+            near.push(other);
+            if (across * down >= area * .8) over.push(other);
           }
         }
-        if (hasDarkText(over, photo, box)) backdrops.add(photo);
+        // A canvas can be read, so text counts only where something is drawn.
+        const canvas = photo.localName === "canvas";
+        const places = canvas ? darkText(near, photo, box, color => colors.luminance(color) < .5)?.filter(place => isDrawn(photo, place)) : darkText(over, photo, box);
+        if (canvas ? places?.length : places) backdrops.set(photo, places);
+        else if (canvas && !isScene(photo)) continue;
         else for (const other of over) found.add(other);
       }
       return found;
+    }
+
+    // Where the picture itself is drawn, as shares of the element's box.
+    function drawnAt(photo) {
+      const style = getComputedStyle(photo), width = photo.offsetWidth, height = photo.offsetHeight, naturalWidth = photo.naturalWidth || photo.videoWidth, naturalHeight = photo.naturalHeight || photo.videoHeight;
+      const side = name => (parseFloat(style[`border${name}Width`]) || 0) + (parseFloat(style[`padding${name}`]) || 0);
+      const left = side("Left"), top = side("Top"), across = width - left - side("Right"), down = height - top - side("Bottom");
+      if (!(across > 0 && down > 0 && naturalWidth && naturalHeight)) return null;
+      const fit = style.objectFit, scales = [across / naturalWidth, down / naturalHeight];
+      const scale = fit === "cover" ? Math.max(...scales) : fit === "contain" ? Math.min(...scales) : fit === "none" ? 1 : fit === "scale-down" ? Math.min(1, ...scales) : 0;
+      const drawn = scale ? [naturalWidth * scale, naturalHeight * scale] : [across, down], place = style.objectPosition.split(" ");
+      const start = [across, down].map((room, axis) => /^-?[\d.]+%$/.test(place[axis]) ? (room - drawn[axis]) * parseFloat(place[axis]) / 100 : /^-?[\d.]+px$/.test(place[axis]) ? parseFloat(place[axis]) : NaN);
+      return start.some(Number.isNaN) ? null : [(left + start[0]) / width, (top + start[1]) / height, drawn[0] / width, drawn[1] / height];
+    }
+
+    // The background script reads the photo and answers with a map of its pale
+    // backdrop. A map stays in use while the text keeps to the places it was
+    // made for, so a carousel or a countdown does not ask again and again.
+    const maps = new Map(), fitted = new Map();
+    let photoCount = 0;
+    const covers = (known, place) => place[0] >= known[0] - .04 && place[1] >= known[1] - .04 && place[0] + place[2] <= known[0] + known[2] + .04 && place[1] + place[3] <= known[1] + known[3] + .04;
+    function askMap(src, places, photo, side) {
+      let entry = maps.get(src);
+      if (!entry) maps.set(src, entry = { places: [], url: null, tries: 0, photos: new Set() });
+      entry.photos.add(photo);
+      const fresh = places.filter(place => !entry.places.some(known => covers(known, place)));
+      if (!fresh.length && entry.tries) return entry;
+      if (entry.tries >= 4) return { url: null };
+      entry.places = [...entry.places, ...fresh].slice(-40);
+      const turn = ++entry.tries;
+      const done = url => {
+        if (stopped || turn !== entry.tries || entry.url === (url || null)) return;
+        entry.url = url || null;
+        for (const user of entry.photos) if (user.isConnected) schedule(user);
+      };
+      try { chrome.runtime.sendMessage({ type: "oled-night-photo-map", src, places: entry.places, side }, url => { void chrome.runtime.lastError; done(url); }); } catch {}
+      return entry;
+    }
+    function placeMap(photo) {
+      const image = fitted.get(photo)?.image, at = image && drawnAt(photo);
+      if (at) ["x", "y", "width", "height"].forEach((name, i) => { const value = String(+at[i].toFixed(5)); if (image.getAttribute(name) !== value) image.setAttribute(name, value); });
+      return !!at;
+    }
+    const sizes = new ResizeObserver(entries => { for (const { target } of entries) if (target.isConnected) placeMap(target); });
+    // A running video moves, so its map only tells whether it has a clear pale
+    // backdrop. All of it is then darkened, until it stops on a last picture.
+    const frames = new WeakMap(), EVERYWHERE = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
+    const stood = video => video.paused || video.ended;
+    function frameOf(video) {
+      if (video.readyState < 2 || !video.videoWidth) return null;
+      const known = frames.get(video), name = `${video.currentSrc} ${stood(video) && video.currentTime}`;
+      if (known?.name === name) return known.url;
+      let url = null;
+      try {
+        const scale = Math.min(1, Math.max(640, Math.min(1600, video.offsetWidth / 2)) / Math.max(video.videoWidth, video.videoHeight)), canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+        canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+        canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+        url = canvas.toDataURL("image/webp", .92);
+      } catch {}
+      frames.set(video, { name, url });
+      return url;
+    }
+    function photoFilter(photo, places) {
+      const video = photo.localName === "video", src = video ? frameOf(photo) : photo.complete && photo.naturalWidth >= 32 && photo.currentSrc, at = src && drawnAt(photo);
+      if (!at || !/^(?:https?|data):/.test(src)) return null;
+      let url = askMap(src, places.map(([x, y, width, height]) => [(x - at[0]) / at[2], (y - at[1]) / at[3], width / at[2], height / at[3]].map(value => +value.toFixed(3))), photo, Math.ceil(Math.max(at[2] * photo.offsetWidth, at[3] * photo.offsetHeight) / 2)).url;
+      if (!url) return null;
+      if (video && !stood(photo)) url = EVERYWHERE;
+      let own = fitted.get(photo);
+      if (!own?.filter.isConnected) {
+        for (const [other, { filter }] of fitted) if (!other.isConnected || other === photo) { filter.remove(); fitted.delete(other); sizes.unobserve(other); }
+        const scope = photo.getRootNode(), filter = makePhotoFilter(`oled-night-photo-${++photoCount}`);
+        addFilter(scope);
+        scope.getElementById("oled-night-flip-svg").append(filter);
+        fitted.set(photo, own = { filter, image: filter.querySelector("feImage") });
+        sizes.observe(photo);
+      }
+      if (own.image.getAttribute("href") !== url) own.image.setAttribute("href", url);
+      placeMap(photo);
+      return `url("#${own.filter.id}")`;
+    }
+
+    // Reads each canvas on the screen until it shows something, and then now
+    // and again, because a game starts with a blank or a loading screen. A 3D
+    // canvas can only be read in the frame that drew it, so the reading waits
+    // its turn behind the page's own drawing.
+    const canvasKinds = new WeakMap(), inSight = new Map(), probe = document.createElement("canvas");
+    probe.width = 256;
+    probe.height = 80;
+    const isDrawn = (canvas, [x, y, width, height]) => {
+      const { drawn } = canvasKinds.get(canvas);
+      if (!drawn) return true;
+      let all = 0, solid = 0;
+      for (let row = Math.max(0, Math.floor(y * 40)); row < Math.min(40, (y + height) * 40); row++) for (let column = Math.max(0, Math.floor(x * 64)); column < Math.min(64, (x + width) * 64); column++) { all++; solid += drawn[row * 64 + column]; }
+      return solid > all * .1;
+    };
+    const isScene = canvas => { const kind = canvasKinds.get(canvas); return !!kind?.own && kind.filled; };
+    const sight = new IntersectionObserver(entries => {
+      for (const { target, isIntersecting } of entries) {
+        const known = inSight.get(target);
+        if (isIntersecting) { if (!known) { const look = { tries: 0, timer: 0, other: 0 }; inSight.set(target, look); lookAgain(target, look); } }
+        else if (known) { clearTimeout(known.timer); inSight.delete(target); }
+      }
+    });
+    function lookAgain(canvas, look) {
+      const large = canvas.clientWidth * canvas.clientHeight >= innerWidth * innerHeight * .25;
+      const delay = look.tries < 20 ? 0 : look.tries < 100 && !canvasKinds.get(canvas)?.own ? 40 : Math.min(large ? 1000 : 4000, 60 * 1.4 ** Math.min(20, Math.abs(look.tries - 100)));
+      look.tries++;
+      look.timer = setTimeout(() => requestAnimationFrame(() => readCanvas(canvas, look)), delay);
+    }
+    function readCanvas(canvas, look) {
+      if (stopped || inSight.get(canvas) !== look) return;
+      if (!canvas.isConnected) { sight.unobserve(canvas); inSight.delete(canvas); return; }
+      let kind = null, sealed = false;
+      if (canvas.width && canvas.height) try {
+        const context = probe.getContext("2d", { willReadFrequently: true });
+        context.imageSmoothingEnabled = false;
+        context.clearRect(0, 0, 256, 80);
+        context.drawImage(canvas, 0, 0, 64, 40);
+        const { data } = context.getImageData(0, 0, 64, 40);
+        kind = judgeCanvas(data, colors);
+        if (kind) kind.drawn = Uint8Array.from({ length: 2560 }, (_, i) => data[i * 4 + 3] >= 128 ? 1 : 0);
+        if (kind && !kind.own) {
+          const width = Math.min(256, canvas.width);
+          context.clearRect(0, 0, 256, 80);
+          for (const [row, share] of [[0, .33], [40, .67]]) context.drawImage(canvas, Math.round((canvas.width - width) * share), 0, width, canvas.height, 0, row, width, 40);
+          kind.own = shadedCanvas(context.getImageData(0, 0, 256, 80).data, 256);
+        }
+      } catch {
+        // Only a canvas with a picture from another site refuses to be read.
+        kind = { own: true, filled: true };
+        sealed = true;
+        probe.width = 256;
+      }
+      const known = canvasKinds.get(canvas);
+      if (kind && (kind.own !== known?.own || kind.filled !== known?.filled)) {
+        // A picture can pass through a flat moment, such as a fade.
+        if (!known || kind.own && !known.own || ++look.other >= 3) {
+          look.other = 0;
+          canvasKinds.set(canvas, kind);
+          if (fillsWindow(canvas, kind)) { onScene(canvas); return; }
+          schedule(canvas);
+        }
+      } else if (kind) {
+        look.other = 0;
+        if (look.tries % 4 === 0 && fillsWindow(canvas, kind)) { onScene(canvas); return; }
+      }
+      if (sealed) { sight.unobserve(canvas); inSight.delete(canvas); } else lookAgain(canvas, look);
+    }
+    // A click can start a game, and moving a map draws it again.
+    const onTouch = () => { for (const [canvas, look] of inSight) if (!canvasKinds.get(canvas)?.own && look.tries >= 100) { clearTimeout(look.timer); look.tries = 60; lookAgain(canvas, look); } };
+    // A picture as large as the window is an app or a game, not a light page.
+    // On a page that scrolls it may be a pale backdrop for dark text instead.
+    function fillsWindow(canvas, kind) {
+      if (!kind.own || !kind.filled) return false;
+      const box = canvas.getBoundingClientRect();
+      const across = Math.min(box.right, innerWidth) - Math.max(box.left, 0), down = Math.min(box.bottom, innerHeight) - Math.max(box.top, 0);
+      if (across < innerWidth * .8 || down < innerHeight * .8) return false;
+      if (document.scrollingElement.scrollHeight <= innerHeight * 1.2) return true;
+      return getComputedStyle(canvas).position === "fixed" && !darkText([document.body], canvas, box);
+    }
+
+    // Pictures that are not the background of their element: a border, a
+    // pseudo element, generated content, or a small background picture.
+    const URL_PAINT = /url\(/;
+    function holdsPicture(element, style) {
+      const box = element.getBoundingClientRect();
+      if (URL_PAINT.test(style.content) && !/\.svg|image\/svg/i.test(style.content)) return box.width >= 60 && box.height >= 40;
+      if (box.width < 24 || box.height < 24) return false;
+      const bare = !element.textContent.trim(), large = box.width >= 120 && box.height >= 60;
+      if (URL_PAINT.test(style.backgroundImage) && !/\.svg|image\/svg/i.test(style.backgroundImage)) {
+        if (large && style.backgroundImage.includes("image-set(")) return bare || !darkText([element], element, box);
+        if (bare && (style.backgroundSize === "cover" || /\.(?:jpe?g|webp|avif)\b/i.test(style.backgroundImage))) return true;
+      }
+      if (!large) return false;
+      if (bare && URL_PAINT.test(style.borderImageSource)) return true;
+      if (element.childElementCount > 12) return false;
+      for (const side of ["::before", "::after"]) {
+        const pseudo = getComputedStyle(element, side);
+        if (pseudo.content === "none" || pseudo.content === "normal") continue;
+        if (bare && URL_PAINT.test(pseudo.content) && !/\.svg|image\/svg/i.test(pseudo.content)) return true;
+        if (URL_PAINT.test(pseudo.backgroundImage) && surfaceOf(pseudo)?.image && parseFloat(pseudo.width) >= box.width * .95 && parseFloat(pseudo.height) >= box.height * .95 && +pseudo.opacity >= .5) return !darkText([element], element, box);
+      }
+      return false;
     }
 
     // A card filled by its photo shows the photo, not its own background.
     function filledByPhoto(element, backdrops) {
       const box = element.getBoundingClientRect();
       if (box.width < 160 || box.height < 90) return false;
-      for (const photo of [...element.querySelectorAll("img, video")].slice(0, 3)) {
+      for (const photo of [...element.querySelectorAll("img, video, canvas")].slice(0, 3)) {
         if (backdrops.has(photo)) continue;
         const r = photo.getBoundingClientRect();
         const across = Math.min(r.right, box.right) - Math.max(r.left, box.left), down = Math.min(r.bottom, box.bottom) - Math.max(r.top, box.top);
-        if (across >= box.width * .95 && down >= box.height * .95 && shown(photo) && (photo.localName === "video" || photo.complete && photo.naturalWidth && !staysFlipped(photo))) return true;
+        if (across >= box.width * .95 && down >= box.height * .95 && shown(photo) && (photo.localName === "video" || photo.localName === "canvas" && isScene(photo) || photo.complete && photo.naturalWidth && !staysFlipped(photo))) return true;
       }
       return false;
     }
@@ -436,6 +695,8 @@
     function decideMedia(element, state, backdrops) {
       if (state.own) return state.flipped ? "1" : "0";
       if (state.flipped && backdrops.has(element)) return "deep";
+      // A small picture button may be a dark icon drawn on nothing.
+      if (element.localName === "input" && element.getBoundingClientRect().width < 60) return state.flipped ? "0" : "2";
       if (element.localName === "img") {
         if (staysFlipped(element)) return state.flipped ? "0" : "2";
         if (state.flipped && needsLift(element)) { addLiftFilter("block"); return "ink"; }
@@ -455,11 +716,18 @@
         if (element.matches(MEDIA)) {
           const turn = decideMedia(element, state, backdrops), facts = turn === "0" ? null : layering(element, getComputedStyle(element));
           if (facts && !facts.stacks && facts.position === "static") uncover(element);
-          writes.push([element, { turn, filter: turn === "0" ? null : facts.filter }]);
+          writes.push([element, { turn, filter: turn === "0" ? null : facts.filter, photo: turn === "deep" ? photoFilter(element, backdrops.get(element)) : null }]);
           continue;
         }
         if (element.localName === "svg") { (state.flipped && !state.own ? paintDrawing : clearDrawing)(element, writes, state, canvases); continue; }
-        if (element.localName === "canvas") continue;
+        if (element.localName === "canvas") {
+          sight.observe(element);
+          const turn = !state.flipped ? null : backdrops.has(element) ? "deep" : state.own || canvasKinds.get(element)?.own ? "1" : null;
+          const facts = turn ? layering(element, getComputedStyle(element)) : null;
+          if (facts && !facts.stacks && facts.position === "static") uncover(element);
+          if (turn || element.hasAttribute(TURN)) writes.push([element, turn ? { turn, filter: facts.filter } : {}]);
+          continue;
+        }
         if (element.localName.includes("-")) { if (element.shadowRoot) watch(element.shadowRoot); else waitingHosts.add(element); }
         const painted = element.hasAttribute(PAINT);
         if (painted) element.setAttribute(PAINT, "read");
@@ -470,10 +738,12 @@
         const base = element.matches(":fullscreen") || (above ? false : state.own || overlays.has(element) || flipped && !state.dim && overDark(element, style, canvases));
         let { own, color, image } = kept.has(element) ? { own: true } : wantsOwnColors(element, style, base);
         if (!own && color && filledByPhoto(element, backdrops)) own = image = true;
+        if (!own && flipped && holdsPicture(element, style)) own = image = true;
+        if (!own && flipped && !color && !element.childElementCount && onlyEmoji(element.textContent)) own = true;
         // A pale picture in the background is repainted dark, as the flip will
         // show it, so that everything placed on it flips with the page.
         let back = null;
-        if (own && image && flipped && !base && /^url\((?:"[^"]*"|[^)"]*)\)$/.test(style.backgroundImage) && hasDarkText([element], element, element.getBoundingClientRect())) {
+        if (own && image && flipped && !base && /^url\((?:"[^"]*"|[^)"]*)\)$/.test(style.backgroundImage) && darkText([element], element, element.getBoundingClientRect())) {
           back = `linear-gradient(rgb(232 232 232 / .5), rgb(232 232 232 / .5)), ${style.backgroundImage}, linear-gradient(#fff, #fff), ${style.backgroundImage}`;
           own = image = false;
         }
@@ -517,7 +787,7 @@
     }
 
     function plan(root, writes) {
-      const backdrops = new Set(), job = { pending: [], writes, backdrops, canvases: [...document.querySelectorAll("canvas")].slice(0, 12), overlays: findOverlays(root, backdrops), kept: gather(root, preserve), raised: gather(root, ":modal, :popover-open, :fullscreen") };
+      const backdrops = new Map(), job = { pending: [], writes, backdrops, canvases: [...document.querySelectorAll("canvas")].filter(canvas => !canvasKinds.get(canvas)?.own).slice(0, 12), overlays: findOverlays(root, backdrops), kept: gather(root, preserve), raised: gather(root, ":modal, :popover-open, :fullscreen") };
       const state = root === document.body ? { flipped: true, own: false } : inside.get(flatParent(root)) || { flipped: true, own: false };
       if (root === document.body) {
         inside.set(root, state);
@@ -579,7 +849,7 @@
         setMark(element, RAISE, marks.raise?.[0]);
         setMark(element, PAINT, [marks.ink && "ink", marks.fill && "fill", marks.stroke && "stroke", marks.paint && "self", marks.back && "back", marks.before && "before", marks.after && "after"].filter(Boolean).join(" ") || null);
         const styles = new Map();
-        for (const [name, value] of [["--oln-own-filter", marks.filter || null], ["--oln-raise", marks.raise ? String(marks.raise[1]) : null], ["--oln-ink", marks.ink || null], ["--oln-fill", marks.fill || null], ["--oln-stroke", marks.stroke || null], ["--oln-scrim", marks.paint || null], ["--oln-back", marks.back || null], ["--oln-scrim-before", marks.before || null], ["--oln-scrim-after", marks.after || null]])
+        for (const [name, value] of [["--oln-own-filter", marks.filter || null], ["--oln-photo", marks.photo || null], ["--oln-raise", marks.raise ? String(marks.raise[1]) : null], ["--oln-ink", marks.ink || null], ["--oln-fill", marks.fill || null], ["--oln-stroke", marks.stroke || null], ["--oln-scrim", marks.paint || null], ["--oln-back", marks.back || null], ["--oln-scrim-before", marks.before || null], ["--oln-scrim-after", marks.after || null]])
           if (value !== null || element.style.getPropertyValue(name)) styles.set(name, value);
         writeInline(element, styles);
       }
@@ -691,7 +961,10 @@
     const onToggle = event => { if (event.target instanceof Element) schedule(event.target); };
     // A color read while it fades is not the final one.
     const onFade = event => { if (event.propertyName === "background-color" && event.target instanceof Element && !event.pseudoElement && !event.target.matches(":hover")) schedule(event.target); };
+    const onAnimated = event => { if (event.target instanceof Element && !event.pseudoElement) schedule(event.target); };
     const onSheet = event => { const name = event.target?.localName; if (name === "link" || name === "style") rescan(); else if (name === "img") schedule(event.target); };
+    const VIDEO_EVENTS = ["loadeddata", "play", "pause", "ended"];
+    const onVideo = event => { if (event.target?.getAttribute?.(TURN) === "deep") schedule(event.target); };
     const findHosts = () => {
       for (const host of waitingHosts) if (!host.isConnected) waitingHosts.delete(host); else if (host.shadowRoot) queue.add(host);
       if (queue.size) schedule();
@@ -707,6 +980,9 @@
     document.addEventListener("fullscreenchange", rescan);
     document.addEventListener("load", onSheet, true);
     document.addEventListener("transitionend", onFade, true);
+    document.addEventListener("animationend", onAnimated, true);
+    for (const name of VIDEO_EVENTS) document.addEventListener(name, onVideo, true);
+    for (const name of ["pointerdown", "wheel"]) addEventListener(name, onTouch, { capture: true, passive: true });
     document.addEventListener("DOMContentLoaded", rescan);
     addEventListener("load", rescan);
     queue.add(document.body || document.documentElement);
@@ -720,17 +996,24 @@
       clearTimeout(recheckTimer);
       hostTimers.forEach(clearTimeout);
       themes.disconnect();
+      sizes.disconnect();
+      sight.disconnect();
+      for (const { timer } of inSight.values()) clearTimeout(timer);
+      inSight.clear();
       for (const observer of observers) observer.disconnect();
       document.removeEventListener("toggle", onToggle, true);
       document.removeEventListener("fullscreenchange", rescan);
       document.removeEventListener("load", onSheet, true);
       document.removeEventListener("transitionend", onFade, true);
+      document.removeEventListener("animationend", onAnimated, true);
+      for (const name of VIDEO_EVENTS) document.removeEventListener(name, onVideo, true);
+      for (const name of ["pointerdown", "wheel"]) removeEventListener(name, onTouch, true);
       document.removeEventListener("DOMContentLoaded", rescan);
       removeEventListener("load", rescan);
       for (const scope of [document, ...scopes]) {
         for (const element of scope.querySelectorAll(`[${TURN}], [${RAISE}], [${PAINT}]`)) {
           for (const name of [TURN, RAISE, PAINT]) element.removeAttribute(name);
-          writeInline(element, new Map([["--oln-own-filter", null], ["--oln-raise", null], ["--oln-ink", null], ["--oln-fill", null], ["--oln-stroke", null], ["--oln-scrim", null], ["--oln-back", null], ["--oln-scrim-before", null], ["--oln-scrim-after", null]]));
+          writeInline(element, new Map([["--oln-own-filter", null], ["--oln-photo", null], ["--oln-raise", null], ["--oln-ink", null], ["--oln-fill", null], ["--oln-stroke", null], ["--oln-scrim", null], ["--oln-back", null], ["--oln-scrim-before", null], ["--oln-scrim-after", null]]));
           if (element.getAttribute("style") === "") element.removeAttribute("style");
         }
         scope.getElementById("oled-night-flip-svg")?.remove();
@@ -741,5 +1024,5 @@
     };
   }
 
-  globalThis.OledNightLightInvert = { start, flipColor, restoreColor };
+  globalThis.OledNightLightInvert = { start, flipColor, restoreColor, judgeCanvas, shadedCanvas };
 })();

@@ -113,6 +113,26 @@ export async function lightInvertScenario({ send, page, site, check, setSettings
   check("light invert: a black icon on a pale background picture turns light", contrast(backIcon, black) > 9, show(backIcon));
   await keeps("a brand button on a pale background picture keeps its color", "paleBackButton", { r: 0, g: 103, b: 184 }, 4);
   await keeps("a pale photo without text on it stays as it is", "palePlain", { r: 244, g: 241, b: 238 }, 3);
+  // Tracing the backdrop needs the photo's pixels, so the exact colors arrive a moment after the page.
+  await reveal("studioText");
+  await sleep(1200);
+  await reads("a strip that animates from blue to white turns dark", "animated", true);
+  await reads("dark text on a studio photo turns light", "studioText", true);
+  await keeps("the backdrop of a studio photo turns black", "studioWall", black, 24);
+  await keeps("a dark product on a pale backdrop keeps its color", "studioCard", { r: 24, g: 34, b: 92 }, 6);
+  await keeps("white lettering on a dark product stays white", "studioLetter", { r: 250, g: 250, b: 252 }, 6);
+  await keeps("a bright cheek on a pale backdrop keeps its color", "studioCheek", { r: 238, g: 196, b: 172 }, 6);
+  await reads("dark text on a cropped photo turns light", "coverText", true);
+  await keeps("white lettering in a cropped photo stays white", "coverLetter", { r: 250, g: 250, b: 252 }, 6);
+  await keeps("a bright cheek in a cropped photo keeps its color", "coverCheek", { r: 238, g: 196, b: 172 }, 6);
+  await page.eval(`(() => { document.getElementById("studioCover").parentElement.style.width = "560px"; return 1; })()`);
+  await sleep(500);
+  const resized = (await look("studioCover")).png, cover = await rect("studioCover");
+  const letter = mode(pixels(resized, { x: cover.x + 192, y: cover.y + 156, width: 9, height: 48 }))?.c;
+  check("light invert: lettering in a cropped photo stays white after a resize", near(letter, { r: 250, g: 250, b: 252 }, 6), show(letter));
+  await reads("dark text on a busy light photo turns light", "busyText");
+  const cheek = (await look("busyCheek")).face, jaw = (await look("busyJaw")).face, light = c => c.r + c.g + c.b;
+  check("light invert: a face in a busy photo keeps its bright side brighter", light(cheek) > light(jaw) && cheek.r > cheek.b && contrast(cheek, { r: 255, g: 255, b: 255 }) >= 4.5, `${show(cheek)} beside ${show(jaw)}`);
   await page.eval(`(() => { document.getElementById("paleText").innerHTML = "<span>Changed savings text</span>"; document.getElementById("paleBackText").innerHTML = "<span>Changed card text</span>"; return 1; })()`);
   await sleep(500);
   await reads("changed text on a pale photo stays light", "paleText", true);
@@ -196,6 +216,33 @@ export async function lightInvertScenario({ send, page, site, check, setSettings
   await sleep(900);
   await reads("switching back to the light theme inverts again", "copy", true);
   check("light invert: the light theme uses invert again", (await state()).light, JSON.stringify(await state()));
+
+  await page.go(url("light-invert-pictures.html"));
+  await sleep(2600);
+  const grain = async (label, id) => { const { face } = await look(id); check(`light invert: ${label} keeps its real colors`, near(face, PHOTO, 9), show(face)); };
+  for (const [id, label] of [["button", "a picture button"], ["before", "a picture on a pseudo element"], ["generated", "a generated picture"], ["replaced", "an element replaced by a picture"], ["sets", "a picture from an image set"], ["thumb", "a small background picture"],
+    ["photo2d", "a photo on a canvas"], ["scene3d", "a 3D scene"], ["worker", "a canvas drawn by a worker"], ["rare", "a 3D view that rests after it has loaded"], ["late", "a canvas that turns from blank into a picture"]]) await grain(label, id);
+  for (const [id, label, x, y] of [["edged", "a picture border", 10, 10], ["model", "a product on a see-through canvas", 90, 50]]) {
+    const { png } = await look(id), box = await rect(id), face = mode(pixels(png, { x: box.x + x, y: box.y + y, width: 40, height: 40 }))?.c;
+    check(`light invert: ${label} keeps its real colors`, near(face, PHOTO, 9), show(face));
+  }
+  check("light invert: an emoji keeps its color", await page.eval(`document.getElementById("emoji").getAttribute("data-oled-night-turn")`) === "1");
+  await keeps("the white ground of a shaded model stays white", "onWhite", { r: 255, g: 255, b: 255 }, 2);
+  await reads("text that partly covers a pale canvas picture stays readable", "onWave", undefined);
+  await reads("white text over a canvas photo stays readable", "caption");
+  await reads("white text over a 3D scene stays readable", "glText");
+  await keeps("a dark chart stays dark", "nightChart", { r: 16, g: 20, b: 24 }, 4);
+  await reads("a chart on white turns dark", "chart", true);
+  await reads("a chart without a background turns dark", "clearChart", true);
+  await reads("copy around the pictures is light on black", "copy", true);
+
+  await page.go(url("light-invert-scene.html"));
+  await sleep(1500);
+  const game = await shot(), street = mode(pixels(game, { x: 300, y: 300, width: 200, height: 120 }))?.c;
+  check("light invert: a game that fills the window keeps its real colors", near(street, PHOTO, 9), show(street));
+  check("light invert: no filter runs over a game that fills the window", await page.eval("getComputedStyle(document.documentElement).filter") === "none" && !(await state()).light, JSON.stringify(await state()));
+  await reads("text over a game stays readable", "hud");
+  check("light invert: white text over a game stays white", await page.eval(`getComputedStyle(document.getElementById("hud")).color`) === "rgb(255, 255, 255)", await page.eval(`getComputedStyle(document.getElementById("hud")).color`));
 
   await page.go(url("light-invert-short.html"));
   const short = await shot(), below = mode(pixels(short, { x: 40, y: short.height - 60, width: 200, height: 40 }))?.c;

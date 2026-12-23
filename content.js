@@ -135,6 +135,9 @@
   let challengeTimer = null;
   let active = false;
   let darkPage = false;
+  // The canvas of a game or another picture that fills the window of a light
+  // page. Such a page is not inverted, and text over it stands on a picture.
+  let sceneCanvas = null;
   let pageColor = { r: 255, g: 255, b: 255, a: 1 };
   let polarityDirty = false;
   // The page's own background follows color-scheme (light-dark(), Canvas):
@@ -1031,6 +1034,11 @@
       const veiled = { ...result, canvas };
       for (let index = 0; index < chain.length; index++) ctx.backdrop.set(chain[index], index < over ? veiled : result);
       return veiled;
+    }
+    // In a game the page's own ground is the scene, wherever the canvas reaches.
+    if (sceneCanvas?.isConnected && result.color === ctx.pageColor && !result.image) {
+      const scene = sceneCanvas.getBoundingClientRect(), box = element.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2;
+      if (x >= scene.left && x <= scene.right && y >= scene.top && y <= scene.bottom) return { image: true };
     }
     for (const node of chain) ctx.backdrop.set(node, result);
     return result;
@@ -5956,7 +5964,7 @@
   // Firefox ignores SVG filters on the root element, so it keeps Automatic.
   const filtersRoot = () => !CSS.supports("-moz-appearance", "none");
   function invertsLightPage(site) {
-    return settings.lightInvert && filtersRoot() && !darkPage && (site === "global" || site === "on") && !colorsApi().usesNativeSafeMode(hostname());
+    return settings.lightInvert && filtersRoot() && !darkPage && !sceneCanvas?.isConnected && (site === "global" || site === "on") && !colorsApi().usesNativeSafeMode(hostname());
   }
 
   function startLightInvert() {
@@ -6000,7 +6008,8 @@
       needsLineLift: (img) => !vector(img) && foreign(img) && img.width >= 12 && img.height >= 12 && img.width <= 160 && img.height <= 160 &&
         !/\.jpe?g/i.test(img.currentSrc) && labelled(img.closest('a, button, [role="button"], [href]')) && !isProductMedia(img),
       addLiftFilter: (kind) => ensureInkFilter(document, kind),
-      isDarkPage: detectDarkPage, onDarkPage: enable
+      isDarkPage: detectDarkPage, onDarkPage: enable,
+      onScene: (canvas) => { sceneCanvas = canvas; enable(); }
     });
   }
 

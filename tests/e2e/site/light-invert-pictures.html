@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Every way to draw a picture</title>
+<style>
+  body { margin: 0; padding: 20px; background: #fff; color: #111; font: 16px/1.5 sans-serif; }
+  .box { position: relative; width: 240px; height: 150px; margin: 12px 0; }
+  canvas { display: block; }
+  #edged { box-sizing: border-box; border: 60px solid; border-image: url(grain-photo.png) 40% stretch; }
+  #before::before { content: ""; position: absolute; inset: 0; background: url(grain-photo.png) 0 0 / 100% 100%; }
+  #generated::before { content: url(grain-photo.png); }
+  #replaced { content: url(grain-photo.png); }
+  #sets { background: image-set(url(grain-photo.png) 1x) 0 0 / 100% 100%; }
+  #copy { width: 220px; }
+  #thumb { width: 56px; height: 56px; background: url(grain-photo.png) center / cover; }
+  #emoji { display: inline-block; font-size: 90px; line-height: 120px; }
+  #caption, #glText { position: absolute; left: 10px; top: 10px; margin: 0; font-size: 22px; color: #fff; }
+</style>
+</head>
+<body>
+  <p id="copy">Plain copy on a light page.</p>
+  <input id="button" class="box" type="image" src="grain-photo.png" alt="Pay" style="display:block">
+  <div id="edged" class="box"></div>
+  <div id="before" class="box"></div>
+  <div id="generated" class="box"></div>
+  <div id="replaced" class="box"></div>
+  <div id="sets" class="box"></div>
+  <div id="thumb"></div>
+  <p><span id="emoji">&#x1F600;</span></p>
+  <div class="box"><canvas id="photo2d" width="240" height="150"></canvas><p id="caption">Street view</p></div>
+  <div class="box"><canvas id="model" width="240" height="150"></canvas></div>
+  <div class="box"><canvas id="scene3d" width="240" height="150"></canvas><p id="glText">Score 1200</p></div>
+  <div class="box"><canvas id="worker" width="240" height="150"></canvas></div>
+  <div class="box"><canvas id="late" width="240" height="150"></canvas></div>
+  <div class="box"><canvas id="onWhite" width="240" height="150"></canvas></div>
+  <div class="box"><canvas id="rare" width="240" height="150"></canvas></div>
+  <div class="box" style="width:640px"><canvas id="wave" width="400" height="150" style="position:absolute;left:200px"></canvas><p id="overWave" style="position:absolute;left:0;top:40px;margin:0;font-size:26px;color:rgb(90 130 30)">Grow your revenue from the first <b id="onWave" style="display:inline-block">sale to the last</b></p></div>
+  <div class="box"><canvas id="nightChart" width="240" height="150"></canvas></div>
+  <div class="box"><canvas id="chart" width="240" height="150"></canvas></div>
+  <div class="box"><canvas id="clearChart" width="240" height="150"></canvas></div>
+<script src="light-invert-grain.js"></script>
+<script>
+  const at = id => document.getElementById(id), flat = (id, color) => { const context = at(id).getContext("2d"); if (color) { context.fillStyle = color; context.fillRect(0, 0, 240, 150); } return context; };
+  const chart = (context, ink) => { context.fillStyle = "#1a73e8"; for (let i = 0; i < 6; i++) context.fillRect(20 + i * 34, 120 - i * 14, 20, i * 14 + 8); context.fillStyle = ink; context.font = "16px sans-serif"; context.fillText("Revenue by month", 20, 146); };
+  grain(at("photo2d").getContext("2d"), 0, 0, 240, 150);
+  grain(at("model").getContext("2d"), 60, 20, 120, 110);
+  grain(at("wave").getContext("2d"), 150, 0, 250, 150, [235, 200, 215]);
+  scene(at("scene3d"));
+  scene(at("rare"), 9);
+  const ball = flat("onWhite", "#fff"), shade = ball.createLinearGradient(80, 0, 160, 0);
+  shade.addColorStop(0, "rgb(90 130 190)");
+  shade.addColorStop(1, "rgb(30 50 90)");
+  ball.fillStyle = shade;
+  ball.fillRect(80, 30, 80, 90);
+  chart(flat("chart", "#fff"), "#222");
+  chart(flat("clearChart"), "#222");
+  chart(flat("nightChart", "#101418"), "#e8e8e8");
+  flat("late", "#fff");
+  addEventListener("load", () => setTimeout(() => grain(at("late").getContext("2d"), 0, 0, 240, 150), 900));
+  const far = at("worker").transferControlToOffscreen();
+  new Worker("light-invert-grain.js").postMessage(far, [far]);
+</script>
+</body>
+</html>
