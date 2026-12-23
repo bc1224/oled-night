@@ -84,9 +84,11 @@ export async function lightInvertScenario({ send, page, site, check, setSettings
   await reveal("lineIcon");
   const icon = await rect("lineIcon"), line = mode(pixels(await shot(), { x: icon.x + icon.width * .06, y: icon.y + icon.height * .2, width: icon.width * .05, height: icon.height * .4 }))?.c;
   check("light invert: the navy lines of a small picture icon can be seen on black", contrast(line, black) >= 4.5, show(line));
-  await reveal("farIcon");
-  const far = await rect("farIcon"), farLine = mode(pixels(await shot(), { x: far.x + far.width * .08, y: far.y + far.height * .2, width: far.width * .04, height: far.height * .5 }))?.c;
-  check("light invert: a dark line icon from another site can be seen on black", contrast(farLine, black) >= 4.5, show(farLine));
+  for (const [id, where] of [["farIcon", ""], ["farHostIcon", " in a custom link element"]]) {
+    await reveal(id);
+    const far = await rect(id), farLine = mode(pixels(await shot(), { x: far.x + far.width * .08, y: far.y + far.height * .2, width: far.width * .04, height: far.height * .5 }))?.c;
+    check(`light invert: a dark line icon from another site${where} can be seen on black`, contrast(farLine, black) >= 4.5, show(farLine));
+  }
   await reads("a white link over a dark hero stays readable", "overLink", true);
   await keeps("a white icon over a dark hero stays white", "overIcon", { r: 255, g: 255, b: 255 });
   await reveal("chevron");
@@ -101,6 +103,20 @@ export async function lightInvertScenario({ send, page, site, check, setSettings
   const wash = (await look("wash")).face;
   check("light invert: an off-white wash drawn by a pseudo element turns neutral", Math.max(wash.r, wash.g, wash.b) - Math.min(wash.r, wash.g, wash.b) <= 3, show(wash));
   await keeps("a small color swatch keeps its real color", "swatch", { r: 221, g: 160, b: 221 }, 4);
+  await reads("dark text on a pale photo turns light on a dark photo", "paleText", true);
+  await keeps("the colored part of a pale photo backdrop keeps its color", "paleRed", { r: 180, g: 50, b: 32 }, 6);
+  await keeps("a brand button on a pale photo backdrop keeps its color", "paleButton", { r: 0, g: 103, b: 184 }, 4);
+  await reads("text on a card filled by a pale photo turns light", "paleCardText", true);
+  await reads("text on a pale background picture turns light", "paleBackText", true);
+  await reads("text set straight on a pale background picture turns light", "paleOwn", true);
+  const backIcon = (await look("paleBackIcon")).face;
+  check("light invert: a black icon on a pale background picture turns light", contrast(backIcon, black) > 9, show(backIcon));
+  await keeps("a brand button on a pale background picture keeps its color", "paleBackButton", { r: 0, g: 103, b: 184 }, 4);
+  await keeps("a pale photo without text on it stays as it is", "palePlain", { r: 244, g: 241, b: 238 }, 3);
+  await page.eval(`(() => { document.getElementById("paleText").innerHTML = "<span>Changed savings text</span>"; document.getElementById("paleBackText").innerHTML = "<span>Changed card text</span>"; return 1; })()`);
+  await sleep(500);
+  await reads("changed text on a pale photo stays light", "paleText", true);
+  await reads("changed text on a pale background picture stays light", "paleBackText", true);
   const promo = (await look("promo")).face, promoIcon = (await look("promoIcon")).face;
   check("light invert: an icon beside its label can be seen like the label", contrast(promoIcon, promo) >= 3, `${show(promoIcon)} on ${show(promo)}`);
   const promoText = strongestInk(await shot(), (box => ({ ...box, x: box.x + 60, width: 120 }))(await rect("promo")), promo);

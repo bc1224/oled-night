@@ -5991,13 +5991,14 @@
       }
       return lineIcons.get(source);
     };
+    const labelled = (link) => !!link && !!(link.textContent.trim() || link.getAttribute("aria-label"));
     const mark = (img) => vector(img) && (branded(img) || img.height < 120);
     return globalThis.OledNightLightInvert.start({
       colors: colorsApi(), layer: LAYER, preserve: COLOR_CONTROL, surfaceOf: surfaceInfo, writeInline,
       staysFlipped: (img) => mark(img) && kindOf(img) === "ink",
       needsLift: (img) => mark(img) && kindOf(img) === "mixed" || !vector(img) && (homeArtwork(img) || namedWordmark(img) && img.width <= MAX_WORDMARK_WIDTH && img.height <= 160 || lineIcon(img)) && !isProductMedia(img),
       needsLineLift: (img) => !vector(img) && foreign(img) && img.width >= 12 && img.height >= 12 && img.width <= 160 && img.height <= 160 &&
-        !/\.jpe?g/i.test(img.currentSrc) && !!img.closest('a, button, [role="button"]')?.textContent.trim() && !isProductMedia(img),
+        !/\.jpe?g/i.test(img.currentSrc) && labelled(img.closest('a, button, [role="button"], [href]')) && !isProductMedia(img),
       addLiftFilter: (kind) => ensureInkFilter(document, kind),
       isDarkPage: detectDarkPage, onDarkPage: enable
     });

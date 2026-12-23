@@ -101,8 +101,14 @@
   <section style="position:relative;height:200px"><div style="position:relative;padding:10px"><div id="lonePhotoCard" style="position:relative;width:400px;height:170px;background:#fff"><div class="media" style="position:absolute;inset:0"><img alt="" style="width:100%;height:100%" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII="></div><template></template><template></template><template></template><template></template><template></template><template></template><template></template><template></template><template></template><template></template><template></template><template></template><template></template><p id="lonePhotoCardText" class="big" style="position:relative;color:#fff">Card on a photo</p><i id="lonePhotoCardFade" style="position:absolute;left:0;right:0;bottom:0;height:50px"></i></div></div></section>
   <section id="wash" style="height:110px"></section>
   <div><i id="swatch" style="display:inline-block;width:30px;height:30px;background:#dda0dd">&nbsp;</i> Gale warning</div>
+  <section style="position:relative;height:200px"><img alt="" style="position:absolute;inset:0;width:100%;height:100%" src="pale-photo.png"><div style="position:relative;padding:10px"><p id="paleText" class="big">Holiday savings are here</p><i id="paleRed" style="position:absolute;right:20px;top:20px;width:60px;height:60px"></i><a id="paleButton" href="#p" style="display:block;width:160px;height:40px;background:#0067b8;color:#fff;font:700 20px system-ui">Shop now</a></div></section>
+  <div id="paleCard" style="position:relative;width:420px;height:180px;background:#fff"><img alt="" style="position:absolute;inset:0;width:100%;height:100%" src="pale-photo.png"><p id="paleCardText" class="big" style="position:relative">Offer on a pale photo</p></div>
+  <section id="paleBack" style="height:180px;background:url(pale-photo.png) center/cover"><p id="paleBackText" class="big">Cards for everyone here</p><svg id="paleBackIcon" width="40" height="40"><path d="M0 0h40v40H0z"/></svg><a id="paleBackButton" href="#q" style="display:block;width:160px;height:40px;background:#0067b8;color:#fff;font:700 20px system-ui">Shop now</a></section>
+  <section id="paleOwn" style="width:420px;height:150px;background:url(pale-photo.png) center/cover;font:700 28px system-ui">Words set straight on the photo</section>
+  <img id="palePlain" alt="" width="320" height="180" src="pale-photo.png">
   <a id="promo" href="#promo" style="display:flex;gap:12px;align-items:center;padding:10px;background:#e2f5a0;color:#0061fe;font:700 28px system-ui"><svg id="promoIcon" width="40" height="40"><path fill="currentColor" d="M0 0h40v40H0z"/></svg>Offer</a>
   <a id="tile" href="#tile" style="display:block;width:120px"><img id="farIcon" alt="" width="96" height="96"><span>Top deals</span></a>
+  <nav-tile href="#tile" aria-label="Shop tablets" style="display:block;width:120px"><img id="farHostIcon" alt="" width="96" height="96"></nav-tile>
   <section id="cream" style="background:#f3ece4;height:110px"></section>
   <section id="tinted" style="background:#f4f2ee;height:110px"><p id="tintedText" class="big">Tinted section</p></section>
   <div id="veil"></div>
@@ -110,6 +116,7 @@
   <div id="slot"></div>
   <dialog id="dialog" style="border:0;padding:0;width:320px;height:160px;background:#fff;color:#111"><p id="dialogText" class="big">Dialog copy</p><img id="dialogPhoto" alt="" width="90" height="60" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII="></dialog>
 <script>
+  document.getElementById("farHostIcon").src = `http://localhost:${location.port}/line-icon.png`;
   document.getElementById("farIcon").src = `http://localhost:${location.port}/line-icon.png`;
   const photo = document.getElementById("photo").src;
   document.getElementById("card").attachShadow({ mode: "open" }).innerHTML = `<div style="display:flex;gap:10px"><img id="shadowPhoto" alt="" width="120" height="80" src="${photo}"><p id="shadowText" style="font:700 28px system-ui;margin:0">Shadow copy</p></div>`;

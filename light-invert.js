@@ -6,7 +6,7 @@
   // sections and vivid controls. A light panel inside such a region is turned
   // again. Only these region edges are marked, never ordinary text or cards.
   const TURN = "data-oled-night-turn", RAISE = "data-oled-night-raise", PAINT = "data-oled-night-scrim";
-  const FILTER = "oled-night-flip", BACK = "oled-night-restore";
+  const FILTER = "oled-night-flip", BACK = "oled-night-restore", DEEPEN = "oled-night-deepen";
   const FLIP = `url("#${FILTER}")`, RESTORE = `url("#${BACK}")`;
   const MEDIA = "img, video, iframe, embed, object";
   const SKIP = /^(?:script|style|link|meta|head|title|template|noscript|br|wbr|source|track|param|option|optgroup|col|colgroup)$/;
@@ -30,6 +30,11 @@
     return raw.map(value => Math.min(1, Math.max(0, value)) * Math.max(0, 1 - PULL * over) + PULL * MIDDLE * over + Math.max(0, value - 1));
   });
 
+  // A pale photo behind text would light up the page. Dark tones stay, and the
+  // lighter a tone is above the middle, the darker it gets, so white turns
+  // black. Each entry is the share of its light that a tone keeps.
+  const DEEP = Array.from({ length: 41 }, (_, i) => i / 40).map(tone => +(tone <= .4 ? 1 : .4 * (1 - tone) / (.6 * tone)).toFixed(4)).join(" ");
+
   function addFilter(scope) {
     if (scope.getElementById(FILTER)) return;
     const make = (name, attributes, children = []) => {
@@ -52,7 +57,12 @@
         make("feComposite", { operator: "arithmetic", in: "pulled", in2: "add", k1: "0", k2: "1", k3: "1", k4: "0", result: "light" }),
         make("feComposite", { operator: "in", in: "light", in2: "SourceGraphic" })
       ]),
-      filter(BACK, [matrix(rows(FADE, 1 + FADE, 1))])
+      filter(BACK, [matrix(rows(FADE, 1 + FADE, 1))]),
+      filter(DEEPEN, [
+        matrix(opaque(rows(0, -1, 0)), { in: "SourceGraphic", result: "grey" }),
+        make("feComponentTransfer", { in: "grey", result: "scale" }, ["R", "G", "B"].map(channel => make(`feFunc${channel}`, { type: "table", tableValues: DEEP }))),
+        make("feComposite", { operator: "arithmetic", in: "SourceGraphic", in2: "scale", k1: "1", k2: "0", k3: "0", k4: "0" })
+      ])
     ]);
     svg.style.cssText = "position:absolute;width:0;height:0;pointer-events:none";
     (scope === document ? document.documentElement : scope).append(svg);
@@ -61,6 +71,7 @@
   const markRules = `
     [${TURN}="1"] { filter: var(--oln-own-filter, ) ${RESTORE} !important; }
     [${TURN}="2"] { filter: var(--oln-own-filter, ) ${FLIP} !important; }
+    [${TURN}="deep"] { filter: var(--oln-own-filter, ) url("#${DEEPEN}") ${RESTORE} !important; }
     [${TURN}="ink"] { filter: url("#oled-night-block-ink") ${RESTORE} !important; }
     [${TURN}="line"] { filter: url("#oled-night-logo-ink") ${RESTORE} !important; }
     [${TURN}="0"]:is(${MEDIA}) { filter: none !important; }
@@ -71,6 +82,7 @@
     [${PAINT}~="fill"] { fill: var(--oln-fill) !important; }
     [${PAINT}~="stroke"] { stroke: var(--oln-stroke) !important; }
     [${PAINT}~="self"] { background-color: var(--oln-scrim) !important; }
+    [${PAINT}~="back"] { background-image: var(--oln-back) !important; background-blend-mode: normal, color, difference, multiply !important; background-color: rgb(46 46 46) !important; }
     [${PAINT}~="before"]::before { background-color: var(--oln-scrim-before) !important; }
     [${PAINT}~="after"]::after { background-color: var(--oln-scrim-after) !important; }`;
 
@@ -111,7 +123,7 @@
     // shows our filter and order, so the first reading is kept.
     function layering(element, style) {
       if (authored.has(element) && (element.hasAttribute(TURN) || element.hasAttribute(RAISE))) return authored.get(element);
-      const filter = style.filter === "none" || /#oled-night-(?:flip|restore)/.test(style.filter) ? null : style.filter;
+      const filter = style.filter === "none" || /#oled-night-(?:flip|restore|deepen)/.test(style.filter) ? null : style.filter;
       const holds = style.transform !== "none" || !!filter || style.perspective !== "none" || /paint|layout|strict|content/.test(style.contain) || /transform|filter/.test(style.willChange);
       const stacks = holds || style.zIndex !== "auto" && style.position !== "static" || style.opacity !== "1" || style.isolation === "isolate" || /fixed|sticky/.test(style.position);
       const facts = { filter, holds, stacks, position: style.position };
@@ -162,13 +174,40 @@
 
     const shown = element => element.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) ?? true;
 
+    // Dark text set straight on a photo means that the photo is pale there.
+    // Its pixels often cannot be read, because it comes from another site.
+    function hasDarkText(layers, photo, box) {
+      if (box.width < 240 || box.height < 140) return false;
+      let ink = 0, all = 0;
+      for (const layer of layers) {
+        const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+        for (let seen = 0; seen < 300 && all < 600 && walker.nextNode(); seen++) {
+          const length = walker.currentNode.data.trim().length, holder = walker.currentNode.parentElement;
+          if (!length || !holder || SKIP.test(holder.localName)) continue;
+          const r = holder.getBoundingClientRect();
+          if (r.width <= 2 || r.height <= 2 || r.right <= box.left || r.left >= box.right || r.bottom <= box.top || r.top >= box.bottom || !shown(holder)) continue;
+          let plate = false;
+          for (let node = holder; node && node !== photo && !plate; node = node === layer ? null : node.parentElement) {
+            const style = getComputedStyle(node);
+            plate = style.backgroundImage !== "none" || (colors.parseColor(style.backgroundColor)?.a ?? 0) >= .5;
+          }
+          if (plate) continue;
+          all += length;
+          const color = colors.parseColor(getComputedStyle(holder).color);
+          if (color && dark(color) && !holder.closest(`[${PAINT}~="ink"]`)) ink += length;
+        }
+      }
+      return all >= 12 && ink >= all * .7;
+    }
+
     // Text placed beside a photo in the page but drawn on top of it.
-    function findOverlays(root) {
+    function findOverlays(root, backdrops) {
       const found = new Set();
       const photos = root.matches?.("img, video") ? [root] : [...root.querySelectorAll("img, video")];
       for (const photo of photos.slice(0, 400)) {
         const box = photo.getBoundingClientRect();
         if (box.width < 160 || box.height < 90 || !shown(photo) || photo.localName === "img" && staysFlipped(photo)) continue;
+        const over = [];
         for (let node = photo, depth = 0; node.parentElement && node.parentElement !== document.body && depth < 8; node = node.parentElement, depth++) {
           const frame = node.parentElement.getBoundingClientRect();
           if (frame.width * frame.height > box.width * box.height * 3) break;
@@ -178,18 +217,21 @@
             const r = other.getBoundingClientRect(), area = r.width * r.height;
             if (!area) continue;
             const across = Math.min(r.right, box.right) - Math.max(r.left, box.left), down = Math.min(r.bottom, box.bottom) - Math.max(r.top, box.top);
-            if (across > 0 && down > 0 && across * down >= area * .8 && getComputedStyle(other).position !== "fixed") found.add(other);
+            if (across > 0 && down > 0 && across * down >= area * .8 && getComputedStyle(other).position !== "fixed") over.push(other);
           }
         }
+        if (hasDarkText(over, photo, box)) backdrops.add(photo);
+        else for (const other of over) found.add(other);
       }
       return found;
     }
 
     // A card filled by its photo shows the photo, not its own background.
-    function filledByPhoto(element) {
+    function filledByPhoto(element, backdrops) {
       const box = element.getBoundingClientRect();
       if (box.width < 160 || box.height < 90) return false;
       for (const photo of [...element.querySelectorAll("img, video")].slice(0, 3)) {
+        if (backdrops.has(photo)) continue;
         const r = photo.getBoundingClientRect();
         const across = Math.min(r.right, box.right) - Math.max(r.left, box.left), down = Math.min(r.bottom, box.bottom) - Math.max(r.top, box.top);
         if (across >= box.width * .95 && down >= box.height * .95 && shown(photo) && (photo.localName === "video" || photo.complete && photo.naturalWidth && !staysFlipped(photo))) return true;
@@ -391,8 +433,9 @@
 
     const hasText = element => { for (const node of element.childNodes) if (node.nodeType === 3 && node.data.trim()) return true; return false; };
 
-    function decideMedia(element, state) {
+    function decideMedia(element, state, backdrops) {
       if (state.own) return state.flipped ? "1" : "0";
+      if (state.flipped && backdrops.has(element)) return "deep";
       if (element.localName === "img") {
         if (staysFlipped(element)) return state.flipped ? "0" : "2";
         if (state.flipped && needsLift(element)) { addLiftFilter("block"); return "ink"; }
@@ -404,13 +447,13 @@
     const gather = (root, selector) => new Set([...root.matches(selector) ? [root] : [], ...root.querySelectorAll(selector)]);
 
     // Returns false when the time runs out with elements left to read.
-    function walk({ pending, writes, overlays, kept, raised, canvases }, deadline = Infinity) {
+    function walk({ pending, writes, overlays, kept, raised, canvases, backdrops }, deadline = Infinity) {
       for (let read = 1; pending.length; read++) {
         if (read % 32 === 0 && performance.now() > deadline) return false;
         const [element, state] = pending.pop();
         if (SKIP.test(element.localName) || element.id?.startsWith("oled-night-")) continue;
         if (element.matches(MEDIA)) {
-          const turn = decideMedia(element, state), facts = turn === "0" ? null : layering(element, getComputedStyle(element));
+          const turn = decideMedia(element, state, backdrops), facts = turn === "0" ? null : layering(element, getComputedStyle(element));
           if (facts && !facts.stacks && facts.position === "static") uncover(element);
           writes.push([element, { turn, filter: turn === "0" ? null : facts.filter }]);
           continue;
@@ -426,8 +469,15 @@
         const flipped = above ? false : state.flipped;
         const base = element.matches(":fullscreen") || (above ? false : state.own || overlays.has(element) || flipped && !state.dim && overDark(element, style, canvases));
         let { own, color, image } = kept.has(element) ? { own: true } : wantsOwnColors(element, style, base);
-        if (!own && color && filledByPhoto(element)) own = image = true;
-        const marks = {}, dim = image || (color ? colors.luminance(color) < .5 : !!state.dim);
+        if (!own && color && filledByPhoto(element, backdrops)) own = image = true;
+        // A pale picture in the background is repainted dark, as the flip will
+        // show it, so that everything placed on it flips with the page.
+        let back = null;
+        if (own && image && flipped && !base && /^url\((?:"[^"]*"|[^)"]*)\)$/.test(style.backgroundImage) && hasDarkText([element], element, element.getBoundingClientRect())) {
+          back = `linear-gradient(rgb(232 232 232 / .5), rgb(232 232 232 / .5)), ${style.backgroundImage}, linear-gradient(#fff, #fff), ${style.backgroundImage}`;
+          own = image = false;
+        }
+        const marks = back ? { back } : {}, dim = image || (color ? colors.luminance(color) < .5 : !!state.dim);
         let next = { flipped, own };
         if (own === flipped && (own !== base || above || color || base !== state.own || own)) {
           const facts = layering(element, style), { moves, raise } = reach(element, facts);
@@ -443,7 +493,7 @@
             marks.ink = (flipped ? restoreColor : flipColor)(colors.parseColor(style.color));
           } else if (hasText(element)) next = { flipped, own: !flipped };
         } else if (above) marks.turn = "0";
-        if (!marks.turn && !marks.paint && flipped && !own) {
+        if (!marks.turn && !marks.paint && !back && flipped && !own) {
           marks.paint = scrimOf(style, .5) || plainTint(element, style, color);
           const cover = style.position === "fixed";
           if (cover || element.childElementCount < 40 && element.offsetHeight > 88 && element.offsetWidth > 480) for (const side of ["before", "after"]) {
@@ -467,7 +517,7 @@
     }
 
     function plan(root, writes) {
-      const job = { pending: [], writes, canvases: [...document.querySelectorAll("canvas")].slice(0, 12), overlays: findOverlays(root), kept: gather(root, preserve), raised: gather(root, ":modal, :popover-open, :fullscreen") };
+      const backdrops = new Set(), job = { pending: [], writes, backdrops, canvases: [...document.querySelectorAll("canvas")].slice(0, 12), overlays: findOverlays(root, backdrops), kept: gather(root, preserve), raised: gather(root, ":modal, :popover-open, :fullscreen") };
       const state = root === document.body ? { flipped: true, own: false } : inside.get(flatParent(root)) || { flipped: true, own: false };
       if (root === document.body) {
         inside.set(root, state);
@@ -527,9 +577,9 @@
       for (const [element, marks] of writes) {
         setMark(element, TURN, marks.turn);
         setMark(element, RAISE, marks.raise?.[0]);
-        setMark(element, PAINT, [marks.ink && "ink", marks.fill && "fill", marks.stroke && "stroke", marks.paint && "self", marks.before && "before", marks.after && "after"].filter(Boolean).join(" ") || null);
+        setMark(element, PAINT, [marks.ink && "ink", marks.fill && "fill", marks.stroke && "stroke", marks.paint && "self", marks.back && "back", marks.before && "before", marks.after && "after"].filter(Boolean).join(" ") || null);
         const styles = new Map();
-        for (const [name, value] of [["--oln-own-filter", marks.filter || null], ["--oln-raise", marks.raise ? String(marks.raise[1]) : null], ["--oln-ink", marks.ink || null], ["--oln-fill", marks.fill || null], ["--oln-stroke", marks.stroke || null], ["--oln-scrim", marks.paint || null], ["--oln-scrim-before", marks.before || null], ["--oln-scrim-after", marks.after || null]])
+        for (const [name, value] of [["--oln-own-filter", marks.filter || null], ["--oln-raise", marks.raise ? String(marks.raise[1]) : null], ["--oln-ink", marks.ink || null], ["--oln-fill", marks.fill || null], ["--oln-stroke", marks.stroke || null], ["--oln-scrim", marks.paint || null], ["--oln-back", marks.back || null], ["--oln-scrim-before", marks.before || null], ["--oln-scrim-after", marks.after || null]])
           if (value !== null || element.style.getPropertyValue(name)) styles.set(name, value);
         writeInline(element, styles);
       }
@@ -680,7 +730,7 @@
       for (const scope of [document, ...scopes]) {
         for (const element of scope.querySelectorAll(`[${TURN}], [${RAISE}], [${PAINT}]`)) {
           for (const name of [TURN, RAISE, PAINT]) element.removeAttribute(name);
-          writeInline(element, new Map([["--oln-own-filter", null], ["--oln-raise", null], ["--oln-ink", null], ["--oln-fill", null], ["--oln-stroke", null], ["--oln-scrim", null], ["--oln-scrim-before", null], ["--oln-scrim-after", null]]));
+          writeInline(element, new Map([["--oln-own-filter", null], ["--oln-raise", null], ["--oln-ink", null], ["--oln-fill", null], ["--oln-stroke", null], ["--oln-scrim", null], ["--oln-back", null], ["--oln-scrim-before", null], ["--oln-scrim-after", null]]));
           if (element.getAttribute("style") === "") element.removeAttribute("style");
         }
         scope.getElementById("oled-night-flip-svg")?.remove();
