@@ -25,6 +25,7 @@ import { paintedInkContrast, paintedSample } from '../lab/painted-contrast.mjs';
 import { readPng, ringBackdrop, strongestInk } from '../audit/checks.mjs';
 import { readablePatternsScenario } from './readable-patterns-scenario.mjs';
 import { lightInvertScenario } from './light-invert-scenario.mjs';
+import { handoverScenario } from './handover-scenario.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 // EXT_PATH lets the suite run against an unzipped release instead of the source tree.
@@ -507,6 +508,7 @@ try {
   if (process.env.OLED_TEST_SCOPE === "guard") break suite;
 
   if (process.env.OLED_TEST_SCOPE === "light-invert") { await lightInvertScenario({ send, page, site, check, setSettings }); break suite; }
+  if (process.env.OLED_TEST_SCOPE === "handover") { await handoverScenario({ send, openTab, site, check, extId, path: EXT }); break suite; }
   if (process.env.OLED_TEST_SCOPE === "readable") { await readablePatternsScenario({ send, page, site, check }); break suite; }
   await generatedBackdrop();
   await renderFeedback();
@@ -1768,22 +1770,7 @@ try {
 
   check("no uncaught errors in extension pages or test pages", exceptions.length === 0, exceptions.slice(0, 3).join(" | "));
 
-  // After an extension update, already-open tabs lose their connection: say so and offer a reload.
-  await page.go(site("127.0.0.1", "light.html"));
-  await send("Extensions.loadUnpacked", { path: EXT });
-  await sleep(1000);
-  const ext2 = await openTab(`chrome-extension://${extId}/options.html`, true);
-  await ext2.eval(`(async()=>{const [t]=await chrome.tabs.query({url:"${site("127.0.0.1", "light.html")}"});await chrome.tabs.update(t.id,{active:true});})()`);
-  const popup2 = await openTab(`chrome-extension://${extId}/popup.html`, true);
-  await sleep(1200);
-  state = await ui(popup2);
-  check("popup: disconnected tab asks for a reload", state.status === "Reload this tab to apply OLED Night" && state.reload && !state.controls, JSON.stringify(state));
-  await popup2.eval("document.getElementById('reloadTab').click()").catch(() => {});
-  await sleep(2000);
-  const popup3 = await openTab(`chrome-extension://${extId}/popup.html`, true);
-  await sleep(1200);
-  state = await ui(popup3);
-  check("popup: reload reconnects the tab", state.status === "On · recoloring this page" && !state.reload, JSON.stringify(state));
+  await handoverScenario({ send, openTab, site, check, extId, path: EXT });
   }
 } catch (error) {
   failures++;

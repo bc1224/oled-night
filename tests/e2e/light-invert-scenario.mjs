@@ -54,6 +54,28 @@ export async function lightInvertScenario({ send, page, site, check, setSettings
   await reads("text near an invisible photo is light on black", "ghostText", true);
   await reads("a card over a dark banner stays above it", "loginText", true);
   await keeps("a badge placed before its photo stays above it", "badge", { r: 255, g: 255, b: 255 }, 2);
+  await keeps("a button drawn over a photo that comes before it stays above it", "photoTool", { r: 255, g: 255, b: 255 }, 2);
+  await reads("a card pulled up over a hero with a high inner layer stays above it", "overCard", true);
+  await reads("the text of a hero that a card overlaps stays readable", "tallText", undefined);
+  await keeps("a hero that a card overlaps keeps its color", "tallText", { r: 0, g: 102, b: 66 }, 3);
+  check("light invert: the page is one steady layer, and fixed parts still hold to the window", await page.eval(`(() => { const box = document.createElement("div"); box.style.cssText = "position:fixed;top:7px;left:0;width:9px;height:9px"; document.body.append(box); scrollTo(0, 300); const top = box.getBoundingClientRect().top; box.remove(); return top === 7 && getComputedStyle(document.body).backfaceVisibility === "hidden"; })()`));
+  await keeps("an icon that the page itself turns white stays white on a brand button", "whiteIcon", { r: 255, g: 255, b: 255 }, 3);
+  await keeps("a button painted by a pseudo element keeps its brand color", "coated", { r: 36, g: 84, b: 143 }, 4);
+  await reads("the label of a button painted by a pseudo element is readable", "coated");
+  await reads("a dark label on a mid green badge stays readable", "coupon");
+  await reads("a dark label over a yellow drawn shape stays readable", "burst");
+  await keeps("a yellow drawn shape keeps its color", "burst", { r: 255, g: 220, b: 35 }, 6);
+  await reads("a header with a white pseudo element over a photo turns dark", "coatText", true);
+  await keeps("a black color choice stays black", "dotDark", { r: 34, g: 34, b: 34 }, 3);
+  await keeps("a white color choice stays white", "dotPale", { r: 250, g: 250, b: 250 }, 3);
+  await keeps("a brand plate drawn by a pseudo element is not covered by the menu beside it", "plateMark", { r: 221, g: 0, b: 0 }, 4);
+  await reads("the menu beside a brand plate stays readable", "plateNav");
+  await keeps("a brand plate wider than its white label keeps its color", "wideLabel", { r: 0, g: 75, b: 135 }, 4);
+  await reads("a white label on a wider brand plate stays readable", "wideLabel");
+  await keeps("a low bar in a deep brand color keeps its color", "darkBar", { r: 74, g: 10, b: 43 }, 4);
+  await reads("text over a veil that lies behind the page stays visible", "veiled", true);
+  await page.eval("(async () => { document.body.append(Object.assign(document.createElement('style'), { textContent: '#burst{letter-spacing:0}' })); await new Promise(done => setTimeout(done, 1500)); })()");
+  await reads("a dark label over a yellow drawn shape stays readable after the page changes", "burst");
   await reads("a violet link stays readable", "violet", true);
   await keeps("a colorful vector illustration keeps its colors", "art", { r: 242, g: 163, b: 107 }, 3);
   await keeps("a brand button keeps its color", "brand", { r: 226, g: 0, b: 116 }, 3);
@@ -88,6 +110,11 @@ export async function lightInvertScenario({ send, page, site, check, setSettings
     await reveal(id);
     const far = await rect(id), farLine = mode(pixels(await shot(), { x: far.x + far.width * .08, y: far.y + far.height * .2, width: far.width * .04, height: far.height * .5 }))?.c;
     check(`light invert: a dark line icon from another site${where} can be seen on black`, contrast(farLine, black) >= 4.5, show(farLine));
+  }
+  for (const [id, label] of [["farPhoto", "a small rounded photo from another site"], ["farFace", "a small round photo from another site"]]) {
+    await reveal(id);
+    const box = await rect(id), face = mode(pixels(await shot(), { x: box.x + box.width * .3, y: box.y + box.height * .3, width: box.width * .4, height: box.height * .4 }))?.c;
+    check(`light invert: ${label} in a link keeps its real colors`, near(face, PHOTO, 9), show(face));
   }
   await reads("a white link over a dark hero stays readable", "overLink", true);
   await keeps("a white icon over a dark hero stays white", "overIcon", { r: 255, g: 255, b: 255 });
@@ -203,6 +230,17 @@ export async function lightInvertScenario({ send, page, site, check, setSettings
   await page.eval("document.documentElement.classList.remove('veiled')");
   await sleep(400);
 
+  await reads("the text of a hero whose dark paint is a pseudo element stays readable", "nightText");
+  await keeps("a hero whose dark paint is a pseudo element stays dark", "nightText", { r: 11, g: 31, b: 92 }, 4);
+  await reads("a see-through picture of black words turns light", "inkWords", true);
+  for (const shade of [".4", ".6"]) {
+    await page.eval(`(() => { const box = document.getElementById("haze"); box.style.background = "rgba(0,0,0,${shade})"; box.showModal(); })()`);
+    await sleep(900);
+    await reads(`a card in a dialog that dims the page by ${shade} turns dark`, "hazeText", true);
+    const haze = pixels((await look("hazeText")).png, { x: 700, y: 60, width: 200, height: 400 }), glare = haze.filter(({ r, g, b }) => r + g + b > 240).length / haze.length;
+    check(`light invert: a dialog that dims the page by ${shade} does not whiten it`, glare < .1, glare.toFixed(2));
+    await page.eval("document.getElementById('haze').close()");
+  }
   await page.eval("document.getElementById('dialog').showModal()");
   await sleep(300);
   await reads("a dialog above the page turns dark", "dialogText", true);

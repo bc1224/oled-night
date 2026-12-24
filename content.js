@@ -2909,7 +2909,7 @@
   // All output stays inside SourceGraphic's alpha, so there is no outside glow.
   function ensureInkFilter(scope, kind) {
     if (scope.querySelector(`[data-oled-night-logo-filter="${kind}"]`)) return;
-    const logo = kind === "logo" || kind === "block";
+    const logo = kind === "logo" || kind === "block" || kind === "line";
     const ns = 'http://www.w3.org/2000/svg';
     const node = (name, attrs) => {
       const element = document.createElementNS(ns, name);
@@ -2955,6 +2955,14 @@
     add('feColorMatrix', {in:'SourceAlpha', type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1 1', result:'gaps'});
     add('feMorphology', {in:'gaps', operator:'dilate', radius:'1', result:'hasGaps'});
     add('feComposite', {in:kind === "glyph" ? source : "noPlate", in2:'hasGaps', operator:'in', result:'sparse'});
+    // A photo with rounded corners has gaps too, but its middle is solid. A
+    // line icon is see-through between its lines.
+    if (kind === "line") {
+      add('feColorMatrix', {in:'SourceAlpha', type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 20 -19', result:'solid'});
+      add('feMorphology', {in:'solid', operator:'erode', radius:'.25', result:'middle'});
+      add('feMorphology', {in:'middle', operator:'dilate', radius:'1', result:'filled'});
+      add('feComposite', {in:'sparse', in2:'filled', operator:'out', result:'sparse'});
+    }
     add('feColorMatrix', {in:source, type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1.2756 -4.2912 -.4332 0 2', result:'dark'});
     add('feComposite', {in:'dark', in2:'neutralPaint', operator:'in', result:'ink'});
     add('feComposite', {in:'ink', in2:'sparse', operator:'in', result:'eligible'});
@@ -6001,9 +6009,38 @@
     };
     const labelled = (link) => !!link && !!(link.textContent.trim() || link.getAttribute("aria-label"));
     const mark = (img) => vector(img) && (branded(img) || img.height < 120);
+    // Black words in a see-through picture, such as a scanned notice.
+    const inkWords = new Map();
+    const inkPicture = (img) => {
+      const source = img.currentSrc || img.src;
+      if (!img.complete || img.height < 12 || img.height >= 120 || img.width < img.height || /\.jpe?g/i.test(source) || foreign(img)) return false;
+      if (!inkWords.has(source)) {
+        inkWords.set(source, false);
+        // Thin letters fade away in a small copy, so the height stays large.
+        if (inkWords.size <= 60 && img.naturalWidth) try {
+          const scale = Math.min(1, 64 / img.naturalHeight), canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.min(1280, img.naturalWidth * scale));
+          canvas.height = Math.max(1, img.naturalHeight * scale);
+          const context = canvas.getContext("2d", { willReadFrequently: true });
+          context.drawImage(img, 0, 0, img.naturalWidth * scale, canvas.height);
+          const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+          let solid = 0, black = 0, inky = 0, colorful = 0;
+          for (let i = 0; i < data.length; i += 4) {
+            if (data[i + 3] < 128) continue;
+            solid++;
+            const max = Math.max(data[i], data[i + 1], data[i + 2]);
+            if (max < 40) black++;
+            else if (max < 110) inky++;
+            else if (max - Math.min(data[i], data[i + 1], data[i + 2]) > 60) colorful++;
+          }
+          inkWords.set(source, solid > 0 && solid * 8 < data.length && black > solid * .4 && black + inky > solid * .7 && colorful <= solid * .05);
+        } catch {}
+      }
+      return inkWords.get(source);
+    };
     return globalThis.OledNightLightInvert.start({
       colors: colorsApi(), layer: LAYER, preserve: COLOR_CONTROL, surfaceOf: surfaceInfo, writeInline,
-      staysFlipped: (img) => mark(img) && kindOf(img) === "ink",
+      staysFlipped: (img) => mark(img) && kindOf(img) === "ink" || !vector(img) && inkPicture(img) && !isProductMedia(img),
       needsLift: (img) => mark(img) && kindOf(img) === "mixed" || !vector(img) && (homeArtwork(img) || namedWordmark(img) && img.width <= MAX_WORDMARK_WIDTH && img.height <= 160 || lineIcon(img)) && !isProductMedia(img),
       needsLineLift: (img) => !vector(img) && foreign(img) && img.width >= 12 && img.height >= 12 && img.width <= 160 && img.height <= 160 &&
         !/\.jpe?g/i.test(img.currentSrc) && labelled(img.closest('a, button, [role="button"], [href]')) && !isProductMedia(img),
@@ -6650,7 +6687,25 @@
     }, 16);
   }
 
+  // Turning the extension off, updating it or reloading it cuts this copy off
+  // from the browser but leaves it running, with its paint, in every open tab.
+  // It lets go when the page is seen again or when a new copy takes over.
+  let released = false;
+  const RELEASE = "oled-night-release";
+  function release() {
+    if (released || chrome.runtime?.id) return;
+    released = true;
+    clearTimeout(scheduleTimer);
+    disable();
+    document.documentElement.removeAttribute("data-oled-night-version");
+    removeEventListener("visibilitychange", release);
+    removeEventListener(RELEASE, release);
+    removeEventListener("focus", release);
+    removeEventListener("pageshow", release);
+  }
+
   function applySettings(config, preview = false) {
+    if (released) return;
     revision += 1;
     if (!preview) cancelTuning();
     const previous = settings;
@@ -6757,6 +6812,11 @@
   }
 
 
+  // A new copy is also put into open tabs by the background script. A page that
+  // loads at that moment gets it from the browser too, and must run it once.
+  if (globalThis.oledNightDocument === document) return;
+  globalThis.oledNightDocument = document;
+
   const untouched = frameIsUntouched();
   if (untouched === true) return;
   if (untouched === "tiny") {
@@ -6772,6 +6832,11 @@
   boot();
 
   function boot() {
+  if (document.documentElement?.hasAttribute?.("data-oled-night-version")) dispatchEvent(new Event(RELEASE));
+  globalThis.addEventListener?.("visibilitychange", release);
+  globalThis.addEventListener?.(RELEASE, release);
+  globalThis.addEventListener?.("focus", release);
+  globalThis.addEventListener?.("pageshow", release);
   installEarly();
   // Start as soon as <body> exists rather than after the whole document has
   // loaded, so heavy pages don't show their own white panels first. The page's

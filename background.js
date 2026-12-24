@@ -108,6 +108,28 @@ async function handleInstalled(details) {
   try { await chrome.tabs.create({ url: chrome.runtime.getURL("welcome.html") }); } catch {}
 }
 
+// Chrome gives a new, updated or re-enabled copy no access to the tabs that are
+// already open, so they would keep the old copy's paint or none at all. Session
+// storage is empty exactly when a copy has just started. Firefox does this itself.
+async function adoptOpenTabs() {
+  if (typeof importScripts !== "function" || !chrome.storage.session) return;
+  if ((await chrome.storage.session.get("adopted")).adopted) return;
+  await chrome.storage.session.set({ adopted: true });
+  const [{ js, exclude_matches }] = chrome.runtime.getManifest().content_scripts;
+  const excluded = exclude_matches.map(pattern => { const [, host, path] = /^\*:\/\/([^/]+)(\/.*)$/.exec(pattern); return { host: host.replace(/^\*\./, ""), any: host.startsWith("*."), path: path.replace(/\*$/, "") }; });
+  const barred = ({ host, path }) => excluded.some(rule => (host === rule.host || rule.any && host.endsWith(`.${rule.host}`)) && path.startsWith(rule.path));
+  const tabs = (await chrome.tabs.query({ url: ["http://*/*", "https://*/*", "file:///*"] })).filter(tab => !tab.discarded && tab.status !== "unloaded");
+  // One tab after another, the visible ones first, so many tabs cause no jam.
+  for (const tab of tabs.sort((a, b) => b.active - a.active)) {
+    try {
+      const frames = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: () => ({ host: location.hostname, path: location.pathname, here: !!globalThis.OledNightSettings }) });
+      const frameIds = frames.filter(({ result }) => result && !result.here && !barred(result)).map(({ frameId }) => frameId);
+      if (frameIds.length) await chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds }, files: js });
+    } catch {}
+  }
+}
+adoptOpenTabs().catch(() => {});
+
 chrome.runtime.onInstalled.addListener(handleInstalled);
 chrome.runtime.onStartup.addListener(removeOpenShadowsScript);
 

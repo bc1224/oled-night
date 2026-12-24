@@ -167,8 +167,8 @@
     [${TURN}="2"] { filter: var(--oln-own-filter, ) ${FLIP} !important; }
     [${TURN}="deep"] { filter: var(--oln-own-filter, ) var(--oln-photo, url("#${DEEPEN}")) ${RESTORE} !important; }
     [${TURN}="ink"] { filter: url("#oled-night-block-ink") ${RESTORE} !important; }
-    [${TURN}="line"] { filter: url("#oled-night-logo-ink") ${RESTORE} !important; }
-    [${TURN}="0"]:is(${MEDIA}) { filter: none !important; }
+    [${TURN}="line"] { filter: url("#oled-night-line-ink") ${RESTORE} !important; }
+    [${TURN}="0"]:is(${MEDIA}) { filter: var(--oln-own-filter, none) !important; }
     [${RAISE}] { z-index: var(--oln-raise) !important; }
     [${RAISE}="static"] { position: relative !important; }
     [${PAINT}] { transition: none !important; }
@@ -180,6 +180,8 @@
     [${PAINT}~="before"]::before { background-color: var(--oln-scrim-before) !important; }
     [${PAINT}~="after"]::after { background-color: var(--oln-scrim-after) !important; }`;
 
+  // The body gets a layer of its own (backface-visibility). Without it, Chrome
+  // can leave parts of a page unpainted and white once an animation ends.
   // The filter covers the root's own box, so a short page needs a tall root. A
   // frame may be sized to its content, so only the top page is stretched.
   const pageRules = layer => {
@@ -189,6 +191,7 @@
       ${window === top ? `${root} { min-height: 100vh !important; }` : ""}
       ${root} { scrollbar-color: rgb(58 58 66) #000 !important; }
       ${root} body { scrollbar-color: auto; }
+      ${root} body { backface-visibility: hidden; }
       html[data-oled-night-light-invert="bare"]:not([data-oled-night-transparent-frame]) { background-color: #fff !important; }
       ${root} :is(${MEDIA})${unread} { filter: ${RESTORE} !important; }
       ${root} :is(:modal, :popover-open)${unread} { filter: ${FLIP} !important; }
@@ -216,7 +219,7 @@
     // The page's own layering of an element. Once marked, its computed style
     // shows our filter and order, so the first reading is kept.
     function layering(element, style) {
-      if (authored.has(element) && (element.hasAttribute(TURN) || element.hasAttribute(RAISE))) return authored.get(element);
+      if (authored.has(element) && (element.hasAttribute(TURN) && element.getAttribute(TURN) !== "read" || element.hasAttribute(RAISE))) return authored.get(element);
       const filter = style.filter === "none" || /#oled-night-(?:flip|restore|deepen|photo)/.test(style.filter) ? null : style.filter;
       const holds = style.transform !== "none" || !!filter || style.perspective !== "none" || /paint|layout|strict|content/.test(style.contain) || /transform|filter/.test(style.willChange);
       const stacks = holds || style.zIndex !== "auto" && style.position !== "static" || style.opacity !== "1" || style.isolation === "isolate" || /fixed|sticky/.test(style.position);
@@ -244,13 +247,51 @@
       return { moves, raise };
     }
 
+    // Raised that high, the region would also cover later content that the page
+    // pulls up over it, such as a row of cards over the lower edge of a hero.
+    // The parts of such a region are then given their own colors one by one.
+    // A box without height can still hold content, such as a logo over a menu.
+    const extent = element => { const box = element.getBoundingClientRect(); return box.height > 1 ? box : [...element.children].slice(0, 6).map(child => child.getBoundingClientRect()).find(r => r.height > 1 && r.width > 1) || box; };
+    function isOverlapped(element, raise, flat) {
+      const box = element.getBoundingClientRect();
+      let onTop = null;
+      for (let node = element, depth = 0; node && node !== document.body && depth < 8; node = node.parentElement, depth++) {
+        if (depth) { const facts = layering(node, getComputedStyle(node)); if (facts.stacks) return false; }
+        // Such as a logo before a menu that has items as wide as the header.
+        if (flat) for (let other = node.previousElementSibling, seen = 0; other && seen < 12; other = other.previousElementSibling, seen++) {
+          if (SKIP.test(other.localName)) continue;
+          const style = getComputedStyle(other), r = extent(other);
+          if (style.position === "static" || !lifts.has(other) && (+style.zIndex < 0 || +style.zIndex >= raise)) continue;
+          if (r.width > 40 && r.height > 20 && Math.min(r.right, box.right) - Math.max(r.left, box.left) > 40 && Math.min(r.bottom, box.bottom) - Math.max(r.top, box.top) > 20 && (+style.zIndex > 0 && !lifts.has(other) || (onTop ??= drawnOnTop(element)).some(mark => meets(mark, r)))) return true;
+        }
+        for (let other = node.nextElementSibling, seen = 0; other && seen < 12; other = other.nextElementSibling, seen++) {
+          if (SKIP.test(other.localName)) continue;
+          const style = getComputedStyle(other), r = other.getBoundingClientRect();
+          if (style.position === "static" || +style.zIndex < 0 || +style.zIndex >= raise) continue;
+          if (r.width > 40 && r.height > 40 && Math.min(r.right, box.right) - Math.max(r.left, box.left) > 40 && Math.min(r.bottom, box.bottom) - Math.max(r.top, box.top) > (style.zIndex === "auto" ? 10 : 4)) return true;
+        }
+      }
+      return false;
+    }
+
     // A filter also lifts an unpositioned element over positioned ones that
     // come before it in the page, such as a badge before its photo or a form
-    // before its banner. Raise those to where they were.
+    // before its banner. Raise those to where they were, unless this element
+    // holds something that the page itself draws over them.
     const lifts = new WeakMap(), lifted = new Set(), drawnOver = new WeakSet();
+    const meets = (a, b) => Math.min(a.right, b.right) > Math.max(a.left, b.left) && Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top);
+    function drawnOnTop(element) {
+      const boxes = [], walker = document.createTreeWalker(element, NodeFilter.SHOW_ELEMENT);
+      for (let node = walker.nextNode(), seen = 0; node && seen < 400; node = walker.nextNode(), seen++) {
+        const style = getComputedStyle(node);
+        if (style.position !== "static" && !(+style.zIndex < 0) && style.visibility !== "hidden" && style.opacity !== "0") boxes.push(node.getBoundingClientRect());
+      }
+      return boxes.filter(box => box.width > 2 && box.height > 2);
+    }
     function uncover(element, order = 1) {
       const box = element.getBoundingClientRect();
       if (!box.width || !box.height) return;
+      let onTop = null;
       for (let node = element, depth = 0; node && node !== document.body && depth < 14; node = node.parentElement, depth++) {
         if (depth) { const facts = layering(node, getComputedStyle(node)); if (facts.stacks || facts.position !== "static") return; }
         for (let other = node.previousElementSibling, seen = 0; other && seen < 12; other = other.previousElementSibling, seen++) {
@@ -258,7 +299,9 @@
           const style = getComputedStyle(other);
           if (style.position === "static" || !lifts.has(other) && style.zIndex !== "auto" && style.zIndex !== "0") continue;
           const r = other.getBoundingClientRect();
-          if (Math.min(r.right, box.right) - Math.max(r.left, box.left) <= 0 || Math.min(r.bottom, box.bottom) - Math.max(r.top, box.top) <= 0) continue;
+          // Its parts behind the page would come forward with it.
+          if (["::before", "::after"].some(side => { const part = getComputedStyle(other, side); return part.content !== "none" && +part.zIndex < 0; })) continue;
+          if (!meets(r, box) || (onTop ??= drawnOnTop(element)).some(mark => meets(mark, r))) continue;
           layering(other, style);
           lifts.set(other, Math.max(order, lifts.get(other) || 0));
           lifted.add(other);
@@ -434,7 +477,7 @@
     const sight = new IntersectionObserver(entries => {
       for (const { target, isIntersecting } of entries) {
         const known = inSight.get(target);
-        if (isIntersecting) { if (!known) { const look = { tries: 0, timer: 0, other: 0 }; inSight.set(target, look); lookAgain(target, look); } }
+        if (isIntersecting) { if (!known) { const look = { tries: 0, timer: 0, other: 0, cost: 0 }; inSight.set(target, look); lookAgain(target, look); } }
         else if (known) { clearTimeout(known.timer); inSight.delete(target); }
       }
     });
@@ -442,11 +485,13 @@
       const large = canvas.clientWidth * canvas.clientHeight >= innerWidth * innerHeight * .25;
       const delay = look.tries < 20 ? 0 : look.tries < 100 && !canvasKinds.get(canvas)?.own ? 40 : Math.min(large ? 1000 : 4000, 60 * 1.4 ** Math.min(20, Math.abs(look.tries - 100)));
       look.tries++;
-      look.timer = setTimeout(() => requestAnimationFrame(() => readCanvas(canvas, look)), delay);
+      // Reading a large 3D canvas can take a whole frame, so a costly one waits.
+      look.timer = setTimeout(() => requestAnimationFrame(() => readCanvas(canvas, look)), Math.max(delay, look.cost > 3 ? look.cost * 25 : 0));
     }
     function readCanvas(canvas, look) {
       if (stopped || inSight.get(canvas) !== look) return;
       if (!canvas.isConnected) { sight.unobserve(canvas); inSight.delete(canvas); return; }
+      const begun = performance.now();
       let kind = null, sealed = false;
       if (canvas.width && canvas.height) try {
         const context = probe.getContext("2d", { willReadFrequently: true });
@@ -481,7 +526,7 @@
         look.other = 0;
         if (look.tries % 4 === 0 && fillsWindow(canvas, kind)) { onScene(canvas); return; }
       }
-      if (sealed) { sight.unobserve(canvas); inSight.delete(canvas); } else lookAgain(canvas, look);
+      if (sealed) { sight.unobserve(canvas); inSight.delete(canvas); } else { look.cost = performance.now() - begun; lookAgain(canvas, look); }
     }
     // A click can start a game, and moving a map draws it again.
     const onTouch = () => { for (const [canvas, look] of inSight) if (!canvasKinds.get(canvas)?.own && look.tries >= 100) { clearTimeout(look.timer); look.tries = 60; lookAgain(canvas, look); } };
@@ -533,6 +578,20 @@
       return false;
     }
 
+    // The brand color of a drawn shape that fills its box, such as a badge.
+    function shapeColor(svg, box) {
+      for (const part of [...svg.querySelectorAll("path, circle, rect, ellipse, polygon")].slice(0, 6)) {
+        const r = part.getBoundingClientRect();
+        if (r.width < box.width * .8 || r.height < box.height * .8) continue;
+        const marked = part.getAttribute(PAINT);
+        if (marked !== null) part.setAttribute(PAINT, "read");
+        const color = colors.parseColor(getComputedStyle(part).fill);
+        if (marked !== null) part.setAttribute(PAINT, marked);
+        if (color?.a >= .9 && vivid(color)) return color;
+      }
+      return null;
+    }
+
     // A dark layer placed behind its siblings holds no text itself, so the
     // text drawn on it has to keep its own colors too.
     function findLayered(children, overlays) {
@@ -541,15 +600,15 @@
         if (layer.childElementCount > 1 || SKIP.test(layer.localName) || layer.matches(MEDIA)) continue;
         const style = getComputedStyle(layer);
         if (style.position !== "absolute" && style.position !== "fixed" || layer.textContent.trim()) continue;
-        const color = surfaceOf(style)?.color;
+        const box = layer.getBoundingClientRect(), drawn = layer.localName === "svg" ? layer : layer.querySelector(":scope > svg");
+        const color = drawn ? shapeColor(drawn, box) : surfaceOf(style)?.color;
         if (!color || !dark(color) && !vivid(color)) continue;
-        const box = layer.getBoundingClientRect();
-        if (box.height <= 88 && box.width <= 480) continue;
+        if (!drawn && box.height <= 88 && box.width <= 480) continue;
         for (const other of children) {
           if (other === layer) continue;
           const r = other.getBoundingClientRect(), area = r.width * r.height;
           const across = Math.min(r.right, box.right) - Math.max(r.left, box.left), down = Math.min(r.bottom, box.bottom) - Math.max(r.top, box.top);
-          if (area && across > 0 && down > 0 && across * down >= area * .8) overlays.add(other);
+          if (area && across > 0 && down > 0 && across * down >= area * (drawn ? .6 : .8)) overlays.add(other);
         }
       }
     }
@@ -562,10 +621,61 @@
       return color && color.a >= .25 && color.a < limit && dark(color) && colors.chroma(color) < .05 ? restoreColor(color) : null;
     }
 
+    // The dark paint of a whole hero can be a pseudo element behind its text.
+    function nightCoat(element) {
+      const box = element.getBoundingClientRect();
+      if (box.width < 480 || box.height < 160) return null;
+      for (const side of ["::before", "::after"]) {
+        const style = getComputedStyle(element, side);
+        if (style.content === "none" || style.content === "normal" || style.position !== "absolute" || +style.opacity < .9 || !(+style.zIndex < 0)) continue;
+        if (parseFloat(style.width) < box.width - 6 || parseFloat(style.height) < box.height - 6) continue;
+        const color = surfaceOf(style)?.color;
+        if (color?.a >= .9 && dark(color)) return { color };
+      }
+      return null;
+    }
+
+    // A button or a header is often painted by a pseudo element that fills it.
+    // The plate may reach past a small element, such as a slanted logo plate.
+    function coatOf(element) {
+      const box = element.getBoundingClientRect(), covers = (size, own) => size >= own - 6 && size <= Math.max(own + 6, own * 2.5);
+      for (const side of ["::before", "::after"]) {
+        const style = getComputedStyle(element, side);
+        if (style.content === "none" || style.content === "normal" || style.position !== "absolute" || +style.opacity < .9 || style.visibility === "hidden") continue;
+        if (!covers(parseFloat(style.width), box.width) || Math.abs(parseFloat(style.height) - box.height) > 6) continue;
+        const color = style.backgroundImage === "none" ? colors.parseColor(style.backgroundColor) : null;
+        if (color?.a >= .9) return { color };
+      }
+      return null;
+    }
+
+    // Small empty boxes of one size in several colors are choices, such as the
+    // colors of a product. Black and white ones keep their colors as well.
+    function isChoice(element, box) {
+      for (let node = element.parentElement, depth = 0; node && depth < 6; node = node.parentElement, depth++) {
+        const peers = node.getElementsByTagName(element.localName);
+        if (peers.length > 120) return false;
+        const seen = new Set();
+        let colored = 0;
+        for (const peer of peers) {
+          if (peer.childElementCount > 1 || peer.textContent.trim() || Math.abs(peer.offsetWidth - element.offsetWidth) > 1 || Math.abs(peer.offsetHeight - element.offsetHeight) > 1) continue;
+          const paint = getComputedStyle(peer).backgroundColor, color = seen.has(paint) ? null : colors.parseColor(paint);
+          if (!(color?.a >= .9)) continue;
+          seen.add(paint);
+          if (colors.chroma(color) > .1) colored++;
+        }
+        if (seen.size >= 3 && colored) return true;
+      }
+      return false;
+    }
+
+    const ratio = (a, b) => { const [x, y] = [colors.luminance(a), colors.luminance(b)]; return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+    const rgbOf = value => typeof value === "string" ? colors.parseColor(value) : value;
     const CLEAR = "rgba(0, 0, 0, 0)", BUTTON = 'button, a, [role="button"], input[type="submit"], input[type="button"]';
+    const mayWearCoat = (element, style) => element.matches(BUTTON) || style.position !== "static" && element.childElementCount <= 3 && element.offsetHeight <= 200 && (hasText(element) ? pale(colors.parseColor(style.color)) : element.offsetHeight <= 88 && element.offsetHeight > 12);
     function wantsOwnColors(element, style, own) {
-      if (style.backgroundColor === CLEAR && style.backgroundImage === "none") return { own };
-      const surface = surfaceOf(style);
+      const bare = style.backgroundColor === CLEAR && style.backgroundImage === "none";
+      const surface = bare ? (own || mayWearCoat(element, style) ? coatOf(element) : null) || (!own && style.position !== "static" ? nightCoat(element) : null) : surfaceOf(style);
       if (!surface) return { own };
       const box = element.getBoundingClientRect(), unknown = !box.width;
       const small = unknown ? !element.childElementCount : box.height <= 88 && box.width <= (element.matches(BUTTON) ? 960 : 480);
@@ -574,11 +684,15 @@
       const field = () => element.matches("input, textarea, select") || small && !!element.querySelector("input:not([type=hidden]), textarea");
       if (own) return { own: vivid(color) || colors.luminance(color) <= .45 || small && !field(), color };
       // A small empty block of color is a key or a choice of color.
-      const swatch = !unknown && box.width <= 40 && box.height <= 40 && colors.chroma(color) > .15 && !element.childElementCount && !element.textContent.trim();
+      const swatch = !unknown && box.width <= 40 && box.height <= 40 && colors.chroma(color) > .15 && element.childElementCount < 2 && !element.textContent.trim();
       // A dark brand color, such as a green logo plate or a bar, stays as it is
       // while it is light enough to see on black.
-      const tinted = dark(color) && colors.chroma(color) > .2 && colors.luminance(color) >= .06;
-      return { own: swatch || tinted || vivid(color) || dark(color) && !small, color };
+      const tinted = dark(color) && colors.chroma(color) > .2 && (colors.luminance(color) >= .06 || (unknown || box.width > 240) && !element.matches(BUTTON));
+      const choice = !swatch && !unknown && box.width >= 8 && box.width <= 40 && box.height >= 8 && box.height <= 40 && element.childElementCount < 2 && !element.textContent.trim() && isChoice(element, box);
+      // A tone in the middle hardly changes when flipped, but its label does.
+      const tint = colors.chroma(color) > .2 && hasText(element) ? colors.parseColor(style.color) : null;
+      const label = tint && ratio(color, tint) >= 4 && ratio(rgbOf(flipColor(color)), rgbOf(flipColor(tint))) < 3.5;
+      return { own: swatch || choice || label || tinted || vivid(color) || dark(color) && !small, color };
     }
 
     // An off-white tint doubles in strength when flipped and turns brown or
@@ -740,7 +854,7 @@
       if (element.localName === "img") {
         if (staysFlipped(element)) return state.flipped ? "0" : "2";
         if (state.flipped && needsLift(element)) { addLiftFilter("block"); return "ink"; }
-        if (state.flipped && needsLineLift(element)) { addLiftFilter("logo"); return "line"; }
+        if (state.flipped && needsLineLift(element)) { addLiftFilter("line"); return "line"; }
       }
       return state.flipped ? "1" : "0";
     }
@@ -754,9 +868,12 @@
         const [element, state] = pending.pop();
         if (SKIP.test(element.localName) || element.id?.startsWith("oled-night-")) continue;
         if (element.matches(MEDIA)) {
-          const turn = decideMedia(element, state, backdrops), facts = turn === "0" ? null : layering(element, getComputedStyle(element));
-          if (facts && !facts.stacks && facts.position === "static") uncover(element);
-          writes.push([element, { turn, filter: turn === "0" ? null : facts.filter, photo: turn === "deep" ? photoFilter(element, backdrops.get(element)) : null }]);
+          const turn = decideMedia(element, state, backdrops);
+          // Until it is marked, our own filter hides the page's filter for it.
+          if (!authored.has(element) && !element.hasAttribute(TURN)) element.setAttribute(TURN, "read");
+          const facts = layering(element, getComputedStyle(element));
+          if (turn !== "0" && !facts.stacks && facts.position === "static") uncover(element);
+          writes.push([element, { turn, filter: facts.filter, photo: turn === "deep" ? photoFilter(element, backdrops.get(element)) : null }]);
           continue;
         }
         if (element.localName === "svg") { (state.flipped && !state.own ? paintDrawing : clearDrawing)(element, writes, state, canvases); continue; }
@@ -777,6 +894,9 @@
         const flipped = above ? false : state.flipped;
         const base = element.matches(":fullscreen") || (above ? false : state.own || overlays.has(element) || flipped && !state.dim && overDark(element, style, canvases));
         let { own, color, image } = kept.has(element) ? { own: true } : wantsOwnColors(element, style, base);
+        // A dialog that dims the page is no dark surface for what it holds.
+        const haze = above ? scrimOf(style, .95) : null;
+        if (haze) { own = false; color = null; }
         if (!own && color && filledByPhoto(element, backdrops)) own = image = true;
         if (!own && flipped && holdsPicture(element, style)) own = image = true;
         if (!own && flipped && !color && !element.childElementCount && onlyEmoji(element.textContent)) own = true;
@@ -791,7 +911,12 @@
         let next = { flipped, own };
         if (own === flipped && (own !== base || above || color || base !== state.own || own)) {
           const facts = layering(element, style), { moves, raise } = reach(element, facts);
-          if (!moves && style.display !== "contents") {
+          const split = !moves && raise > 1 && color && style.backgroundImage === "none" && !hasText(element) && isOverlapped(element, raise, facts.position === "static");
+          if (split) for (const side of ["before", "after"]) {
+            const pseudo = getComputedStyle(element, `::${side}`), paint = pseudo.content === "none" ? null : colors.parseColor(pseudo.backgroundColor);
+            if (paint?.a >= .08) marks[side] = (flipped ? restoreColor : flipColor)(paint);
+          }
+          if (!moves && !split && style.display !== "contents") {
             marks.turn = flipped ? "1" : "2";
             if (!facts.stacks && facts.position === "static") uncover(element, raise || 1);
             if (raise) marks.raise = [facts.position === "static" ? "static" : "", raise];
@@ -802,7 +927,10 @@
             marks.paint = (flipped ? restoreColor : flipColor)(color);
             marks.ink = (flipped ? restoreColor : flipColor)(colors.parseColor(style.color));
           } else if (hasText(element)) next = { flipped, own: !flipped };
-        } else if (above) marks.turn = "0";
+        }
+        // Until it has a mark, the sheet itself flips what lies above the page.
+        if (above && !marks.turn) marks.turn = "0";
+        if (haze && marks.turn === "2") marks.paint = haze;
         if (!marks.turn && !marks.paint && !back && flipped && !own) {
           marks.paint = scrimOf(style, .5) || plainTint(element, style, color);
           const cover = style.position === "fixed";
@@ -851,25 +979,31 @@
     // The first reading happens before the page shows. Later readings of the
     // whole page are spread over frames, so typing and scrolling stay smooth.
     // Some pages change their body on every frame, so a running recheck always
-    // finishes, and the next one starts a little later.
+    // finishes. The next one waits longer the more work the last one was, which
+    // keeps rechecks to a small share of the time while a big page loads.
+    let recheckCost = 0;
     let recheck = null, recheckFrame = 0, recheckTimer = 0, recheckAgain = false, recheckDone = -Infinity;
     const newer = new Set();
     function askRecheck() {
       if (recheck) { recheckAgain = true; return; }
-      if (!recheckTimer) recheckTimer = setTimeout(beginRecheck, Math.max(0, recheckDone + 300 - performance.now()));
+      if (!recheckTimer) recheckTimer = setTimeout(beginRecheck, Math.max(0, recheckDone + Math.min(3000, Math.max(300, recheckCost * 10)) - performance.now()));
     }
     function beginRecheck() {
       recheckTimer = 0;
       if (stopped || !document.body) return;
       if (!backed) { backed = true; backPage(); }
       newer.clear();
+      const begun = performance.now();
       recheck = plan(document.body, []);
+      recheckCost = performance.now() - begun;
       continueRecheck();
     }
     function continueRecheck() {
       recheckFrame = 0;
       if (stopped || !recheck) return;
-      if (!walk(recheck, performance.now() + 6)) { recheckFrame = requestAnimationFrame(continueRecheck); return; }
+      const begun = performance.now(), finished = walk(recheck, begun + 6);
+      recheckCost += performance.now() - begun;
+      if (!finished) { recheckFrame = requestAnimationFrame(continueRecheck); return; }
       const { writes } = recheck;
       recheck = null;
       recheckDone = performance.now();
@@ -926,6 +1060,7 @@
       clearTimeout(timer);
       frame = timer = 0;
       if (stopped || !document.body) return;
+      const begun = performance.now();
       if (isDarkPage()) { onDarkPage(); return; }
       addFilter(document);
       if (!sheet.isConnected) (document.head || document.documentElement).append(sheet);
@@ -938,7 +1073,7 @@
         else {
           if (!backed) { backed = true; backPage(); }
           walk(plan(document.body, writes));
-          settled = document.readyState === "complete";
+          settled = true;
         }
       }
       if (!roots.has(document.body)) for (const root of roots) {
@@ -949,11 +1084,18 @@
       apply(writes);
       if (recheck) for (const [element] of writes) newer.add(element);
       for (const observer of observers) observer.takeRecords();
+      flushDone = performance.now();
+      flushCost = flushDone - begun;
     }
 
+    // A page that keeps adding content or loading pictures is read in larger
+    // batches: after a costly reading the next one waits a few times as long.
+    let flushDone = -Infinity, flushCost = 0;
     function schedule(node) {
       if (node) queue.add(node);
       if (frame || timer || stopped) return;
+      const rest = flushCost < 8 ? 0 : Math.min(500, flushCost * 4) - (performance.now() - flushDone);
+      if (rest > 16) { timer = setTimeout(flush, rest); return; }
       frame = requestAnimationFrame(flush);
       timer = setTimeout(flush, document.hidden ? 50 : 250);
     }
