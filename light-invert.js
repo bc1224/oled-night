@@ -541,6 +541,18 @@
       return getComputedStyle(canvas).position === "fixed" && !darkText([document.body], canvas, box);
     }
 
+    // Most elements have no pseudo elements, and asking again each time costs a
+    // lot on a large page. That answer is kept until a class or a sheet changes.
+    const unadorned = new WeakMap();
+    let sheets = 0;
+    function pseudosOf(element) {
+      const key = `${sheets} ${element.className}`;
+      if (unadorned.get(element) === key) return [];
+      const found = ["::before", "::after"].map(side => getComputedStyle(element, side)).filter(style => style.content !== "none" && style.content !== "normal");
+      if (!found.length) unadorned.set(element, key);
+      return found;
+    }
+
     // Pictures that are not the background of their element: a border, a
     // pseudo element, generated content, or a small background picture.
     const URL_PAINT = /url\(/;
@@ -556,9 +568,7 @@
       if (!large) return false;
       if (bare && URL_PAINT.test(style.borderImageSource)) return true;
       if (element.childElementCount > 12) return false;
-      for (const side of ["::before", "::after"]) {
-        const pseudo = getComputedStyle(element, side);
-        if (pseudo.content === "none" || pseudo.content === "normal") continue;
+      for (const pseudo of pseudosOf(element)) {
         if (bare && URL_PAINT.test(pseudo.content) && !/\.svg|image\/svg/i.test(pseudo.content)) return true;
         if (URL_PAINT.test(pseudo.backgroundImage) && surfaceOf(pseudo)?.image && parseFloat(pseudo.width) >= box.width * .95 && parseFloat(pseudo.height) >= box.height * .95 && +pseudo.opacity >= .5) return !darkText([element], element, box);
       }
@@ -625,9 +635,8 @@
     function nightCoat(element) {
       const box = element.getBoundingClientRect();
       if (box.width < 480 || box.height < 160) return null;
-      for (const side of ["::before", "::after"]) {
-        const style = getComputedStyle(element, side);
-        if (style.content === "none" || style.content === "normal" || style.position !== "absolute" || +style.opacity < .9 || !(+style.zIndex < 0)) continue;
+      for (const style of pseudosOf(element)) {
+        if (style.position !== "absolute" || +style.opacity < .9 || !(+style.zIndex < 0)) continue;
         if (parseFloat(style.width) < box.width - 6 || parseFloat(style.height) < box.height - 6) continue;
         const color = surfaceOf(style)?.color;
         if (color?.a >= .9 && dark(color)) return { color };
@@ -639,9 +648,8 @@
     // The plate may reach past a small element, such as a slanted logo plate.
     function coatOf(element) {
       const box = element.getBoundingClientRect(), covers = (size, own) => size >= own - 6 && size <= Math.max(own + 6, own * 2.5);
-      for (const side of ["::before", "::after"]) {
-        const style = getComputedStyle(element, side);
-        if (style.content === "none" || style.content === "normal" || style.position !== "absolute" || +style.opacity < .9 || style.visibility === "hidden") continue;
+      for (const style of pseudosOf(element)) {
+        if (style.position !== "absolute" || +style.opacity < .9 || style.visibility === "hidden") continue;
         if (!covers(parseFloat(style.width), box.width) || Math.abs(parseFloat(style.height) - box.height) > 6) continue;
         const color = style.backgroundImage === "none" ? colors.parseColor(style.backgroundColor) : null;
         if (color?.a >= .9) return { color };
@@ -651,10 +659,14 @@
 
     // Small empty boxes of one size in several colors are choices, such as the
     // colors of a product. Black and white ones keep their colors as well.
-    function isChoice(element, box) {
+    let choices = new WeakMap();
+    function isChoice(element) {
       for (let node = element.parentElement, depth = 0; node && depth < 6; node = node.parentElement, depth++) {
-        const peers = node.getElementsByTagName(element.localName);
+        const peers = node.getElementsByTagName(element.localName), key = `${element.localName} ${element.offsetWidth} ${element.offsetHeight}`;
         if (peers.length > 120) return false;
+        let known = choices.get(node);
+        if (!known) choices.set(node, known = new Map());
+        if (known.has(key)) { if (known.get(key)) return true; continue; }
         const seen = new Set();
         let colored = 0;
         for (const peer of peers) {
@@ -664,7 +676,8 @@
           seen.add(paint);
           if (colors.chroma(color) > .1) colored++;
         }
-        if (seen.size >= 3 && colored) return true;
+        known.set(key, seen.size >= 3 && colored > 0);
+        if (known.get(key)) return true;
       }
       return false;
     }
@@ -688,7 +701,7 @@
       // A dark brand color, such as a green logo plate or a bar, stays as it is
       // while it is light enough to see on black.
       const tinted = dark(color) && colors.chroma(color) > .2 && (colors.luminance(color) >= .06 || (unknown || box.width > 240) && !element.matches(BUTTON));
-      const choice = !swatch && !unknown && box.width >= 8 && box.width <= 40 && box.height >= 8 && box.height <= 40 && element.childElementCount < 2 && !element.textContent.trim() && isChoice(element, box);
+      const choice = !swatch && !unknown && box.width >= 8 && box.width <= 40 && box.height >= 8 && box.height <= 40 && element.childElementCount < 2 && !element.textContent.trim() && isChoice(element);
       // A tone in the middle hardly changes when flipped, but its label does.
       const tint = colors.chroma(color) > .2 && hasText(element) ? colors.parseColor(style.color) : null;
       const label = tint && ratio(color, tint) >= 4 && ratio(rgbOf(flipColor(color)), rgbOf(flipColor(tint))) < 3.5;
@@ -955,6 +968,7 @@
     }
 
     function plan(root, writes) {
+      choices = new WeakMap();
       const backdrops = new Map(), job = { pending: [], writes, backdrops, canvases: [...document.querySelectorAll("canvas")].filter(canvas => !canvasKinds.get(canvas)?.own).slice(0, 12), overlays: findOverlays(root, backdrops), kept: gather(root, preserve), raised: gather(root, ":modal, :popover-open, :fullscreen") };
       const state = root === document.body ? { flipped: true, own: false } : inside.get(flatParent(root)) || { flipped: true, own: false };
       if (root === document.body) {
@@ -1139,12 +1153,12 @@
     }
 
     const rescan = () => schedule(document.body);
-    const themes = new MutationObserver(() => { backed = false; schedule(document.body); });
+    const themes = new MutationObserver(() => { sheets++; backed = false; schedule(document.body); });
     const onToggle = event => { if (event.target instanceof Element) schedule(event.target); };
     // A color read while it fades is not the final one.
     const onFade = event => { if (event.propertyName === "background-color" && event.target instanceof Element && !event.pseudoElement && !event.target.matches(":hover")) schedule(event.target); };
     const onAnimated = event => { if (event.target instanceof Element && !event.pseudoElement) schedule(event.target); };
-    const onSheet = event => { const name = event.target?.localName; if (name === "link" || name === "style") rescan(); else if (name === "img") schedule(event.target); };
+    const onSheet = event => { const name = event.target?.localName; if (name === "link" || name === "style") { sheets++; rescan(); } else if (name === "img") schedule(event.target); };
     const VIDEO_EVENTS = ["loadeddata", "play", "pause", "ended"];
     const onVideo = event => { if (event.target?.getAttribute?.(TURN) === "deep") schedule(event.target); };
     const findHosts = () => {
