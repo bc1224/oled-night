@@ -6698,7 +6698,7 @@
     clearTimeout(scheduleTimer);
     disable();
     document.documentElement.removeAttribute("data-oled-night-version");
-    removeEventListener("visibilitychange", release);
+    removeEventListener("visibilitychange", release, true);
     removeEventListener(RELEASE, release);
     removeEventListener("focus", release);
     removeEventListener("pageshow", release);
@@ -6833,7 +6833,7 @@
 
   function boot() {
   if (document.documentElement?.hasAttribute?.("data-oled-night-version")) dispatchEvent(new Event(RELEASE));
-  globalThis.addEventListener?.("visibilitychange", release);
+  globalThis.addEventListener?.("visibilitychange", release, true);
   globalThis.addEventListener?.(RELEASE, release);
   globalThis.addEventListener?.("focus", release);
   globalThis.addEventListener?.("pageshow", release);
