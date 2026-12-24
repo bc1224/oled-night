@@ -2957,7 +2957,7 @@
     add('feComposite', {in:kind === "glyph" ? source : "noPlate", in2:'hasGaps', operator:'in', result:'sparse'});
     // A photo with rounded corners has gaps too, but its middle is solid. A
     // line icon is see-through between its lines.
-    if (kind === "line") {
+    if (kind === "line" || kind === "block") {
       add('feColorMatrix', {in:'SourceAlpha', type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 20 -19', result:'solid'});
       add('feMorphology', {in:'solid', operator:'erode', radius:'.25', result:'middle'});
       add('feMorphology', {in:'middle', operator:'dilate', radius:'1', result:'filled'});

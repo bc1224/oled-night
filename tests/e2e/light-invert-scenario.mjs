@@ -99,6 +99,12 @@ export async function lightInvertScenario({ send, page, site, check, setSettings
   const tint = (await look("tinted")).face;
   check("light invert: an off-white section turns neutral, not brown", Math.max(tint.r, tint.g, tint.b) - Math.min(tint.r, tint.g, tint.b) <= 3 && contrast(tint, black) < 1.3, show(tint));
   const inks = async id => { await reveal(id); const png = await shot(); return strongestInk(png, await rect(id), black) || { ratio: 0 }; };
+  // Rounded corners are see-through, but the picture between them is a photo.
+  await reveal("roundPhoto");
+  const course = await rect("roundPhoto"), courseShot = await shot();
+  const cell = (x, y) => mode(pixels(courseShot, { x: course.x + course.width * x - 5, y: course.y + course.height * y - 5, width: 10, height: 10 }))?.c;
+  const [dusk, night] = [cell(3.5 / 8, 1.5 / 4), cell(4.5 / 8, 1.5 / 4)];
+  check("light invert: a dark photo with rounded corners and logo in its name keeps its real colors", near(dusk, { r: 96, g: 12, b: 16 }, 9) && near(night, { r: 24, g: 36, b: 70 }, 9), `${show(dusk)} ${show(night)}`);
   for (const [label, id, least] of [["a black block logo", "blockLogo", 9], ["a navy logo image", "navyLogo", 3]]) {
     const { ink, ratio } = await inks(id);
     check(`light invert: ${label} can be seen on black`, ratio >= least, `${ratio.toFixed(2)}:1 ${show(ink)}`);
