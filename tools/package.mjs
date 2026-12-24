@@ -16,7 +16,7 @@ if (existsSync(dist) && lstatSync(dist).isSymbolicLink()) throw new Error("dist 
 const LOCALES = readdirSync(join(root, "_locales")).sort().map((locale) => `_locales/${locale}/messages.json`);
 
 // Runtime files only: manifest, scripts, pages, styles and the toolbar icons.
-const RUNTIME = ["manifest.json", "settings.js", "color-utils.js", "youtube-theme.js", "content.js", "background.js",
+const RUNTIME = ["manifest.json", "settings.js", "color-utils.js", "youtube-theme.js", "light-invert.js", "photo-map.js", "content.js", "background.js",
   "chat-startup-oled.js", "chat-startup-soft.js", "chat-startup-auto.js",
   "popup.html", "popup.css", "popup.js", "report-utils.js", "options.html", "options.css", "options.js", "welcome.html", "welcome.css", "welcome.js",
   ...LOCALES,

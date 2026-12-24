@@ -1,0 +1,323 @@
+import { contrast, mode, pixels, readPng, strongestInk } from "../audit/checks.mjs";
+
+const PHOTO = { r: 60, g: 90, b: 140 }, black = { r: 0, g: 0, b: 0 };
+const show = c => c ? `rgb(${c.r} ${c.g} ${c.b})` : "none";
+const sleep = ms => new Promise(done => setTimeout(done, ms));
+const hue = ({ r, g, b }) => { const max = Math.max(r, g, b), d = max - Math.min(r, g, b); if (!d) return -999; const h = max === r ? (g - b) / d : max === g ? 2 + (b - r) / d : 4 + (r - g) / d; return (h * 60 + 360) % 360; };
+const near = (a, b, by) => !!a && ["r", "g", "b"].every(channel => Math.abs(a[channel] - b[channel]) <= by);
+
+export async function lightInvertScenario({ send, page, site, check, setSettings }) {
+  const shot = async () => readPng(Buffer.from((await send("Page.captureScreenshot", { format: "png" }, page.sessionId)).result.data, "base64"));
+  const rect = (id, host) => page.eval(`(() => { const scope = ${host ? `document.getElementById(${JSON.stringify(host)}).shadowRoot` : "document"}, r = scope.getElementById(${JSON.stringify(id)}).getBoundingClientRect(), d = devicePixelRatio; return { x: r.x * d, y: r.y * d, width: r.width * d, height: r.height * d }; })()`);
+  const reveal = async (id, host) => { await page.eval(`(${host ? `document.getElementById(${JSON.stringify(host)}).shadowRoot` : "document"}).getElementById(${JSON.stringify(id)}).scrollIntoView({ block: "center" })`); await sleep(120); };
+  const look = async (id, host) => {
+    await reveal(id, host);
+    const png = await shot(), box = await rect(id, host), r = { x: box.x + 4, y: box.y + 4, width: box.width - 8, height: box.height - 8 };
+    const face = mode(pixels(png, r))?.c;
+    return { face, ink: strongestInk(png, r, face) || { ratio: 0 }, png };
+  };
+  const isPhoto = async (label, id, host) => { const { face } = await look(id, host); check(`light invert: ${label} keeps its real colors`, near(face, PHOTO, 3), show(face)); };
+  const reads = async (label, id, dark, host) => {
+    const { face, ink } = await look(id, host);
+    check(`light invert: ${label}`, ink.ratio >= 4.5 && (dark === undefined || (contrast(face, black) < 1.6) === dark), `${ink.ratio.toFixed(2)}:1, ${show(ink.ink)} on ${show(face)}`);
+  };
+  const keeps = async (label, id, color, by = 8) => { const { face } = await look(id); check(`light invert: ${label}`, near(face, color, by), show(face)); };
+  const state = () => page.eval("({ mode: document.documentElement.getAttribute('data-oled-night-mode'), light: document.documentElement.hasAttribute('data-oled-night-light-invert') })");
+  const url = file => site("127.0.0.1", file);
+
+  await setSettings({ lightInvert: true, siteRules: {} });
+  await page.go(url("light-invert.html"));
+  check("light invert: a light page on Automatic is inverted", (await state()).light, JSON.stringify(await state()));
+  await reads("plain copy is light on black", "copy", true);
+  await isPhoto("a photo", "photo");
+  await reads("a dark hero stays dark with light text", "darkText", true);
+  await reads("a light panel inside a dark hero turns dark", "panelText", true);
+  await isPhoto("a photo inside a dark hero", "darkPhoto");
+  await reads("a white field inside a dark hero turns dark", "field", true);
+  await keeps("a white button inside a dark hero stays white", "plain", { r: 255, g: 255, b: 255 });
+  await reads("white text on a photo background stays readable", "heroText");
+  await isPhoto("a photo background behind text", "heroText");
+  await isPhoto("a photo inside a photo background", "heroPhoto");
+  await reads("white text over a sibling photo stays readable", "stackText");
+  await isPhoto("a sibling photo under text", "stackText");
+  await reads("white text on a separate dark layer stays readable", "stripText", undefined);
+  await keeps("a separate dark layer stays dark", "stripText", { r: 40, g: 40, b: 40 });
+  for (const [section, text, what] of [["strip", "stripText", "a dark layer"], ["deep", "deepText", "a photo"]]) {
+    await page.eval(`(() => { const rest = document.createElement("div"); rest.hidden = true; rest.innerHTML = "<i></i>".repeat(200); document.getElementById("${section}").append(rest); return 1; })()`);
+    await sleep(400);
+    await page.eval(`(() => { document.getElementById("${text}").innerHTML = "<span>Changed text</span>"; return 1; })()`);
+    await sleep(400);
+    await reads(`text over ${what} stays readable after it changes`, text);
+  }
+  await reads("white text over a deeply nested photo stays readable", "deepText");
+  await isPhoto("a deeply nested photo under text", "deepText");
+  await reads("text near an invisible photo is light on black", "ghostText", true);
+  await reads("a card over a dark banner stays above it", "loginText", true);
+  await keeps("a badge placed before its photo stays above it", "badge", { r: 255, g: 255, b: 255 }, 2);
+  await keeps("a button drawn over a photo that comes before it stays above it", "photoTool", { r: 255, g: 255, b: 255 }, 2);
+  await reads("a card pulled up over a hero with a high inner layer stays above it", "overCard", true);
+  await reads("the text of a hero that a card overlaps stays readable", "tallText", undefined);
+  await keeps("a hero that a card overlaps keeps its color", "tallText", { r: 0, g: 102, b: 66 }, 3);
+  check("light invert: the page is one steady layer, and fixed parts still hold to the window", await page.eval(`(() => { const box = document.createElement("div"); box.style.cssText = "position:fixed;top:7px;left:0;width:9px;height:9px"; document.body.append(box); scrollTo(0, 300); const top = box.getBoundingClientRect().top; box.remove(); return top === 7 && getComputedStyle(document.body).backfaceVisibility === "hidden"; })()`));
+  await keeps("an icon that the page itself turns white stays white on a brand button", "whiteIcon", { r: 255, g: 255, b: 255 }, 3);
+  await keeps("a button painted by a pseudo element keeps its brand color", "coated", { r: 36, g: 84, b: 143 }, 4);
+  await reads("the label of a button painted by a pseudo element is readable", "coated");
+  await reads("a dark label on a mid green badge stays readable", "coupon");
+  await reads("a dark label over a yellow drawn shape stays readable", "burst");
+  await keeps("a yellow drawn shape keeps its color", "burst", { r: 255, g: 220, b: 35 }, 6);
+  await reads("a header with a white pseudo element over a photo turns dark", "coatText", true);
+  await keeps("a black color choice stays black", "dotDark", { r: 34, g: 34, b: 34 }, 3);
+  await keeps("a white color choice stays white", "dotPale", { r: 250, g: 250, b: 250 }, 3);
+  await keeps("a brand plate drawn by a pseudo element is not covered by the menu beside it", "plateMark", { r: 221, g: 0, b: 0 }, 4);
+  await reads("the menu beside a brand plate stays readable", "plateNav");
+  await keeps("a brand plate wider than its white label keeps its color", "wideLabel", { r: 0, g: 75, b: 135 }, 4);
+  await reads("a white label on a wider brand plate stays readable", "wideLabel");
+  await keeps("a low bar in a deep brand color keeps its color", "darkBar", { r: 74, g: 10, b: 43 }, 4);
+  await reads("text over a veil that lies behind the page stays visible", "veiled", true);
+  await page.eval("(async () => { document.body.append(Object.assign(document.createElement('style'), { textContent: '#burst{letter-spacing:0}' })); await new Promise(done => setTimeout(done, 1500)); })()");
+  await reads("a dark label over a yellow drawn shape stays readable after the page changes", "burst");
+  await reads("a violet link stays readable", "violet", true);
+  await keeps("a colorful vector illustration keeps its colors", "art", { r: 242, g: 163, b: 107 }, 3);
+  await keeps("a brand button keeps its color", "brand", { r: 226, g: 0, b: 116 }, 3);
+  await keeps("a yellow button keeps its color", "gold", { r: 255, g: 216, b: 20 }, 3);
+  await keeps("a small dark button stands out on the black page", "ink", { r: 238, g: 238, b: 238 });
+  const logo = (await look("mark")).face;
+  check("light invert: a dark vector logo turns light", contrast(logo, black) > 9, show(logo));
+  const blue = { r: 10, g: 102, b: 194 };
+  await keeps("a brand icon keeps its real color", "brandIcon", blue, 4);
+  await keeps("a brand icon drawn from a shared symbol keeps its real color", "usedIcon", blue, 4);
+  await keeps("a colored logo image keeps its real color", "colorLogo", blue, 4);
+  await keeps("the colored part of a two-tone logo keeps its real color", "wordColor", { r: 255, g: 153, b: 0 }, 4);
+  for (const [label, id] of [["the black part of a two-tone logo", "wordInk"], ["a black icon", "plainIcon"]]) {
+    const { face } = await look(id);
+    check(`light invert: ${label} turns light`, contrast(face, black) > 9, show(face));
+  }
+  const navy = (await look("navyIcon")).face;
+  check("light invert: a brand icon too dark for black is lightened in its own hue", contrast(navy, black) >= 3 && Math.abs(hue(navy) - 219) <= 6, `${show(navy)} hue ${hue(navy).toFixed(0)}`);
+  const outline = (await look("outline")).ink.ink;
+  check("light invert: a blue link stays the same blue hue", Math.abs(hue(outline) - 210) <= 6, `${show(outline)} hue ${outline ? hue(outline).toFixed(0) : "none"}`);
+  const tint = (await look("tinted")).face;
+  check("light invert: an off-white section turns neutral, not brown", Math.max(tint.r, tint.g, tint.b) - Math.min(tint.r, tint.g, tint.b) <= 3 && contrast(tint, black) < 1.3, show(tint));
+  const inks = async id => { await reveal(id); const png = await shot(); return strongestInk(png, await rect(id), black) || { ratio: 0 }; };
+  // Rounded corners are see-through, but the picture between them is a photo.
+  await reveal("roundPhoto");
+  const course = await rect("roundPhoto"), courseShot = await shot();
+  const cell = (x, y) => mode(pixels(courseShot, { x: course.x + course.width * x - 5, y: course.y + course.height * y - 5, width: 10, height: 10 }))?.c;
+  const [dusk, night] = [cell(3.5 / 8, 1.5 / 4), cell(4.5 / 8, 1.5 / 4)];
+  check("light invert: a dark photo with rounded corners and logo in its name keeps its real colors", near(dusk, { r: 96, g: 12, b: 16 }, 9) && near(night, { r: 24, g: 36, b: 70 }, 9), `${show(dusk)} ${show(night)}`);
+  for (const [label, id, least] of [["a black block logo", "blockLogo", 9], ["a navy logo image", "navyLogo", 3]]) {
+    const { ink, ratio } = await inks(id);
+    check(`light invert: ${label} can be seen on black`, ratio >= least, `${ratio.toFixed(2)}:1 ${show(ink)}`);
+  }
+  await reveal("lineIcon");
+  const icon = await rect("lineIcon"), line = mode(pixels(await shot(), { x: icon.x + icon.width * .06, y: icon.y + icon.height * .2, width: icon.width * .05, height: icon.height * .4 }))?.c;
+  check("light invert: the navy lines of a small picture icon can be seen on black", contrast(line, black) >= 4.5, show(line));
+  for (const [id, where] of [["farIcon", ""], ["farHostIcon", " in a custom link element"]]) {
+    await reveal(id);
+    const far = await rect(id), farLine = mode(pixels(await shot(), { x: far.x + far.width * .08, y: far.y + far.height * .2, width: far.width * .04, height: far.height * .5 }))?.c;
+    check(`light invert: a dark line icon from another site${where} can be seen on black`, contrast(farLine, black) >= 4.5, show(farLine));
+  }
+  for (const [id, label] of [["farPhoto", "a small rounded photo from another site"], ["farFace", "a small round photo from another site"]]) {
+    await reveal(id);
+    const box = await rect(id), face = mode(pixels(await shot(), { x: box.x + box.width * .3, y: box.y + box.height * .3, width: box.width * .4, height: box.height * .4 }))?.c;
+    check(`light invert: ${label} in a link keeps its real colors`, near(face, PHOTO, 9), show(face));
+  }
+  await reads("a white link over a dark hero stays readable", "overLink", true);
+  await keeps("a white icon over a dark hero stays white", "overIcon", { r: 255, g: 255, b: 255 });
+  await reveal("chevron");
+  const label = await rect("chevron"), arrow = mode(pixels(await shot(), { x: label.x + label.width - 16, y: label.y + 12, width: 10, height: 20 }))?.c;
+  check("light invert: an arrow drawn after a white label over a dark hero stays white", near(arrow, { r: 255, g: 255, b: 255 }, 8), show(arrow));
+  await keeps("a white button in a see-through header over a dark hero stays white", "overPill", { r: 255, g: 255, b: 255 });
+  for (const [where, id] of [[" over another photo", "photoCard"], ["", "lonePhotoCard"]]) {
+    await reads(`white text on a photo card${where} stays readable`, `${id}Text`);
+    await isPhoto(`a photo card${where}`, id);
+    await keeps(`a dark fade on a photo card${where} stays dark`, `${id}Fade`, black);
+  }
+  const wash = (await look("wash")).face;
+  check("light invert: an off-white wash drawn by a pseudo element turns neutral", Math.max(wash.r, wash.g, wash.b) - Math.min(wash.r, wash.g, wash.b) <= 3, show(wash));
+  await keeps("a small color swatch keeps its real color", "swatch", { r: 221, g: 160, b: 221 }, 4);
+  await reads("dark text on a pale photo turns light on a dark photo", "paleText", true);
+  await keeps("the colored part of a pale photo backdrop keeps its color", "paleRed", { r: 180, g: 50, b: 32 }, 6);
+  await keeps("a brand button on a pale photo backdrop keeps its color", "paleButton", { r: 0, g: 103, b: 184 }, 4);
+  await reads("text on a card filled by a pale photo turns light", "paleCardText", true);
+  await reads("text on a pale background picture turns light", "paleBackText", true);
+  await reads("text set straight on a pale background picture turns light", "paleOwn", true);
+  const backIcon = (await look("paleBackIcon")).face;
+  check("light invert: a black icon on a pale background picture turns light", contrast(backIcon, black) > 9, show(backIcon));
+  await keeps("a brand button on a pale background picture keeps its color", "paleBackButton", { r: 0, g: 103, b: 184 }, 4);
+  await keeps("a pale photo without text on it stays as it is", "palePlain", { r: 244, g: 241, b: 238 }, 3);
+  // Tracing the backdrop needs the photo's pixels, so the exact colors arrive a moment after the page.
+  await reveal("studioText");
+  await sleep(1200);
+  await reads("a strip that animates from blue to white turns dark", "animated", true);
+  await reads("a dark title beside a long soft paragraph on a pale photo turns light", "paleMixText", true);
+  await reads("dark text on a studio photo turns light", "studioText", true);
+  await keeps("the backdrop of a studio photo turns black", "studioWall", black, 24);
+  await keeps("a dark product on a pale backdrop keeps its color", "studioCard", { r: 24, g: 34, b: 92 }, 6);
+  await keeps("white lettering on a dark product stays white", "studioLetter", { r: 250, g: 250, b: 252 }, 6);
+  await keeps("a bright cheek on a pale backdrop keeps its color", "studioCheek", { r: 238, g: 196, b: 172 }, 6);
+  await reads("dark text on a cropped photo turns light", "coverText", true);
+  await keeps("white lettering in a cropped photo stays white", "coverLetter", { r: 250, g: 250, b: 252 }, 6);
+  await keeps("a bright cheek in a cropped photo keeps its color", "coverCheek", { r: 238, g: 196, b: 172 }, 6);
+  await page.eval(`(() => { document.getElementById("studioCover").parentElement.style.width = "560px"; return 1; })()`);
+  await sleep(500);
+  const resized = (await look("studioCover")).png, cover = await rect("studioCover");
+  const letter = mode(pixels(resized, { x: cover.x + 192, y: cover.y + 156, width: 9, height: 48 }))?.c;
+  check("light invert: lettering in a cropped photo stays white after a resize", near(letter, { r: 250, g: 250, b: 252 }, 6), show(letter));
+  await reads("dark text on a busy light photo turns light", "busyText");
+  const cheek = (await look("busyCheek")).face, jaw = (await look("busyJaw")).face, light = c => c.r + c.g + c.b;
+  check("light invert: a face in a busy photo keeps its bright side brighter", light(cheek) > light(jaw) && cheek.r > cheek.b && contrast(cheek, { r: 255, g: 255, b: 255 }) >= 4.5, `${show(cheek)} beside ${show(jaw)}`);
+  await page.eval(`(() => { document.getElementById("paleText").innerHTML = "<span>Changed savings text</span>"; document.getElementById("paleBackText").innerHTML = "<span>Changed card text</span>"; return 1; })()`);
+  await sleep(500);
+  await reads("changed text on a pale photo stays light", "paleText", true);
+  await reads("changed text on a pale background picture stays light", "paleBackText", true);
+  const promo = (await look("promo")).face, promoIcon = (await look("promoIcon")).face;
+  check("light invert: an icon beside its label can be seen like the label", contrast(promoIcon, promo) >= 3, `${show(promoIcon)} on ${show(promo)}`);
+  const promoText = strongestInk(await shot(), (box => ({ ...box, x: box.x + 60, width: 120 }))(await rect("promo")), promo);
+  check("light invert: a colored label on a pale colored band stays readable", promoText?.ratio >= 4, `${promoText?.ratio.toFixed(2)}:1 ${show(promoText?.ink)} on ${show(promo)}`);
+  const cream = (await look("cream")).face;
+  check("light invert: a cream section does not turn brown", Math.max(cream.r, cream.g, cream.b) - Math.min(cream.r, cream.g, cream.b) <= 16, show(cream));
+  await reads("a wide black button stands out on the black page", "wideButton", false);
+  await keeps("a brand button that cannot take a filter keeps its color", "pinned", { r: 0, g: 103, b: 184 }, 4);
+  await reads("its label stays readable", "pinned", false);
+  await reads("text on an off-white section is light on black", "tintedText", true);
+  await page.eval("document.getElementById('marks').classList.add('touched')");
+  await sleep(400);
+  await keeps("a brand icon keeps its real color after a recheck", "brandIcon", blue, 4);
+  await page.eval("document.querySelector('#brandIcon path').setAttribute('style', 'fill: #c2410a')");
+  await page.eval("document.getElementById('marks').classList.remove('touched')");
+  await sleep(400);
+  await keeps("a brand icon that changes color shows its new color", "brandIcon", { r: 194, g: 65, b: 10 }, 4);
+  const edge = await shot(), bar = mode(pixels(edge, { x: edge.width - 8, y: 40, width: 6, height: edge.height - 80 }))?.c;
+  check("light invert: the page scrollbar is dark", contrast(bar, black) < 3, show(bar));
+  await isPhoto("a photo inside a web component", "shadowPhoto", "card");
+  await reads("text inside a web component is light on black", "shadowText", true, "card");
+
+  await page.eval("scrollTo(0, 0)");
+  const moved = await page.eval("(() => { const r = document.getElementById('dock').getBoundingClientRect(); return { right: Math.round(innerWidth - r.right), bottom: Math.round(innerHeight - r.bottom), wide: document.documentElement.clientWidth - innerWidth } })()");
+  check("light invert: a fixed child of a dark bar stays at the window corner", moved.bottom === 0 && moved.right <= Math.abs(moved.wide), JSON.stringify(moved));
+  await sleep(150);
+  const menu = await rect("barMenu"), menuFace = mode(pixels(await shot(), { x: menu.x + 100, y: menu.y + 20, width: 60, height: 30 }))?.c;
+  check("light invert: a dark bar's menu stays above the page and dark", near(menuFace, { r: 38, g: 38, b: 38 }, 8), show(menuFace));
+
+  await page.eval("document.body.classList.add('touched')");
+  await sleep(400);
+  const again = await rect("barMenu"), againFace = mode(pixels(await shot(), { x: again.x + 100, y: again.y + 20, width: 60, height: 30 }))?.c;
+  check("light invert: the menu stays above the page after a recheck", near(againFace, { r: 38, g: 38, b: 38 }, 8), show(againFace));
+
+  await page.eval("addLate()");
+  await sleep(400);
+  await reads("a dark section added later stays dark with light text", "lateText", true);
+  await isPhoto("a photo added later", "latePhoto");
+
+  await page.eval("const many = document.createElement('div'); many.id = 'many'; many.innerHTML = '<div><p><b>x</b></p></div>'.repeat(3000); document.body.append(many); window.ticks = 0; window.ticker = setInterval(() => { document.body.className = 'tick' + ticks++; }, 8); 1");
+  await sleep(300);
+  await page.eval(`(() => { document.getElementById("slot").insertAdjacentHTML("beforeend", '<button id="busy" class="btn" style="background:#e20074;color:#fff">Buy</button>'); return 1; })()`);
+  await sleep(900);
+  await keeps("a button added while the page keeps changing keeps its color", "busy", { r: 226, g: 0, b: 116 }, 4);
+  await page.eval("document.getElementById('copy').parentElement.style.backgroundColor = ''; document.styleSheets[0].insertRule('#under { background: #101418 !important }'); 1");
+  await sleep(1200);
+  await keeps("a full recheck finishes while the page keeps changing", "under", { r: 16, g: 20, b: 24 });
+  await page.eval("clearInterval(ticker); document.getElementById('many').remove(); document.body.className = ''; document.styleSheets[0].deleteRule(0); document.body.classList.add('calm'); 1");
+  await sleep(500);
+
+  await page.eval("document.getElementById('slow').classList.add('dim')");
+  await sleep(1000);
+  await keeps("a panel that fades to dark stays dark", "slow", { r: 16, g: 20, b: 24 });
+  await page.eval("document.getElementById('slow').classList.remove('dim')");
+  await sleep(1000);
+  const slow = (await look("slow")).face;
+  check("light invert: a panel that fades back to light turns dark", contrast(slow, black) < 1.6 && slow.b >= slow.r, show(slow));
+  await reveal("photo");
+  await page.eval("document.documentElement.classList.add('veiled')");
+  await sleep(500);
+  const veiled = await look("photo");
+  check("light invert: a dimming layer darkens the page instead of whitening it", near(veiled.face, { r: 35, g: 52, b: 81 }, 10), show(veiled.face));
+  await page.eval("document.documentElement.classList.remove('veiled')");
+  await sleep(400);
+
+  await reads("the text of a hero whose dark paint is a pseudo element stays readable", "nightText");
+  await keeps("a hero whose dark paint is a pseudo element stays dark", "nightText", { r: 11, g: 31, b: 92 }, 4);
+  await reads("a see-through picture of black words turns light", "inkWords", true);
+  for (const shade of [".4", ".6"]) {
+    await page.eval(`(() => { const box = document.getElementById("haze"); box.style.background = "rgba(0,0,0,${shade})"; box.showModal(); })()`);
+    await sleep(900);
+    await reads(`a card in a dialog that dims the page by ${shade} turns dark`, "hazeText", true);
+    const haze = pixels((await look("hazeText")).png, { x: 700, y: 60, width: 200, height: 400 }), glare = haze.filter(({ r, g, b }) => r + g + b > 240).length / haze.length;
+    check(`light invert: a dialog that dims the page by ${shade} does not whiten it`, glare < .1, glare.toFixed(2));
+    await page.eval("document.getElementById('haze').close()");
+  }
+  await page.eval("document.getElementById('dialog').showModal()");
+  await sleep(300);
+  await reads("a dialog above the page turns dark", "dialogText", true);
+  await isPhoto("a photo inside a dialog", "dialogPhoto");
+  await page.eval("document.getElementById('dialog').close()");
+
+  await page.eval("document.documentElement.classList.add('night')");
+  await sleep(700);
+  await reads("a page that switches to its own dark theme stays dark", "copy", true);
+  check("light invert: the switched page uses the dark page engine", !(await state()).light, JSON.stringify(await state()));
+  await page.eval("document.documentElement.classList.remove('night')");
+  await sleep(900);
+  await reads("switching back to the light theme inverts again", "copy", true);
+  check("light invert: the light theme uses invert again", (await state()).light, JSON.stringify(await state()));
+
+  await page.go(url("light-invert-pictures.html"));
+  await sleep(2600);
+  await reads("a page's own fixes for the recolored look stay off", "ready", true);
+  check("light invert: a page is not told that it is recolored", !await page.eval("document.documentElement.hasAttribute('data-oled-night-root')"));
+  for (const [id, label] of [["chip", "a small dark brand plate"], ["bar", "a dark brand bar"]]) {
+    const { face } = await look(id);
+    check(`light invert: ${label} keeps its brand color`, near(face, { r: 37, g: 99, b: 75 }, 22) && face.g > face.r + 40, show(face));
+  }
+  const trend = await look("trend");
+  check("light invert: a dark brand line in a chart is easy to see on black", trend.ink.ratio >= 4.5 && trend.ink.ink.g > trend.ink.ink.r + 40, `${trend.ink.ratio.toFixed(2)}:1, ${show(trend.ink.ink)}`);
+  const grain = async (label, id) => { const { face } = await look(id); check(`light invert: ${label} keeps its real colors`, near(face, PHOTO, 9), show(face)); };
+  for (const [id, label] of [["button", "a picture button"], ["before", "a picture on a pseudo element"], ["generated", "a generated picture"], ["replaced", "an element replaced by a picture"], ["sets", "a picture from an image set"], ["thumb", "a small background picture"],
+    ["photo2d", "a photo on a canvas"], ["scene3d", "a 3D scene"], ["worker", "a canvas drawn by a worker"], ["rare", "a 3D view that rests after it has loaded"], ["late", "a canvas that turns from blank into a picture"]]) await grain(label, id);
+  for (const [id, label, x, y] of [["edged", "a picture border", 10, 10], ["model", "a product on a see-through canvas", 90, 50]]) {
+    const { png } = await look(id), box = await rect(id), face = mode(pixels(png, { x: box.x + x, y: box.y + y, width: 40, height: 40 }))?.c;
+    check(`light invert: ${label} keeps its real colors`, near(face, PHOTO, 9), show(face));
+  }
+  check("light invert: an emoji keeps its color", await page.eval(`document.getElementById("emoji").getAttribute("data-oled-night-turn")`) === "1");
+  await keeps("the white ground of a shaded model stays white", "onWhite", { r: 255, g: 255, b: 255 }, 2);
+  await reads("text that partly covers a pale canvas picture stays readable", "onWave", undefined);
+  await reads("white text over a canvas photo stays readable", "caption");
+  await reads("white text over a 3D scene stays readable", "glText");
+  await keeps("a dark chart stays dark", "nightChart", { r: 16, g: 20, b: 24 }, 4);
+  await reads("a chart on white turns dark", "chart", true);
+  await reads("a chart without a background turns dark", "clearChart", true);
+  await reads("copy around the pictures is light on black", "copy", true);
+
+  await page.go(url("light-invert-scene.html"));
+  await sleep(1500);
+  const game = await shot(), street = mode(pixels(game, { x: 300, y: 300, width: 200, height: 120 }))?.c;
+  check("light invert: a game that fills the window keeps its real colors", near(street, PHOTO, 9), show(street));
+  check("light invert: no filter runs over a game that fills the window", await page.eval("getComputedStyle(document.documentElement).filter") === "none" && !(await state()).light, JSON.stringify(await state()));
+  await reads("text over a game stays readable", "hud");
+  check("light invert: white text over a game stays white", await page.eval(`getComputedStyle(document.getElementById("hud")).color`) === "rgb(255, 255, 255)", await page.eval(`getComputedStyle(document.getElementById("hud")).color`));
+
+  await page.go(url("light-invert-short.html"));
+  const short = await shot(), below = mode(pixels(short, { x: 40, y: short.height - 60, width: 200, height: 40 }))?.c;
+  check("light invert: a short page is dark all the way down", near(below, black, 4), show(below));
+
+  await page.go(url("light-invert-dark.html"));
+  check("light invert: a dark page keeps the current engine", !(await state()).light, JSON.stringify(await state()));
+  await reads("a dark page stays dark", "copy", true);
+  await isPhoto("a photo on a dark page", "photo");
+
+  await setSettings({ siteRules: { "127.0.0.1": "recolor" } });
+  await page.go(url("light-invert.html"));
+  check("light invert: full recolor on a site still wins", !(await state()).light, JSON.stringify(await state()));
+  await setSettings({ siteRules: {}, lightInvert: false });
+  await sleep(500);
+  check("light invert: it is off unless chosen", !(await state()).light && (await state()).mode === "oled", JSON.stringify(await state()));
+  await setSettings({ lightInvert: true });
+  await sleep(500);
+  check("light invert: turning it on applies without a reload", (await state()).light, JSON.stringify(await state()));
+  await setSettings({ extensionEnabled: false });
+  await sleep(500);
+  const left = await page.eval(`(() => { const marked = '[data-oled-night-turn],[data-oled-night-raise],[data-oled-night-scrim]'; return { marks: document.querySelectorAll(marked).length + document.getElementById('card').shadowRoot.querySelectorAll(marked).length, styled: [...document.querySelectorAll('[style]')].filter(n => /--ol/.test(n.getAttribute('style'))).length, filter: getComputedStyle(document.documentElement).filter, helpers: document.querySelectorAll('[id^="oled-night"]').length }; })()`);
+  check("light invert: turning OLED Night off restores the page", !left.marks && !left.styled && left.filter === "none" && !left.helpers, JSON.stringify(left));
+  await setSettings({ extensionEnabled: true, lightInvert: false });
+}

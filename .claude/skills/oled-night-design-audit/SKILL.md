@@ -44,6 +44,10 @@ Write output to `C:\Projects\_work\oled-night\<task>-<yyyymmdd>\`, never into th
 
 Text checks start from computed colors and are confirmed in the screenshot: a finding stays only when the painted text is also too faint themed and clearly painted natively. Elements covered by an opaque layer, or whose pixels change between two captures 400 ms apart (carousels, animations), are skipped in both passes.
 
+## Inverted light pages
+
+`tests/audit/invert-audit.mjs` does the same for "Invert light pages" on the public pages in `invert-pages.json`. It also reports pictures and colored buttons that lost their real colors, and keeps an on and an off screenshot of every screen. Run four parts at once: `--shard 1/4` to `--shard 4/4`, each with `--out <dir>`. The numbers miss what only an eye sees, such as content covered by a banner, so also review the screenshot pairs before calling a build good.
+
 ## Pages
 
 `tests/audit/pages.json` is the public live list. Signed-in pages cannot run here: check them read-only in the user's active Chrome with computed colors only, and say which pages were not audited. Pages that show a challenge or block automation are reported as skipped; never solve a challenge.

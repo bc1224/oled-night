@@ -129,11 +129,15 @@
   let stopYouTubeTheme = null;
   let stopNativeChat = null;
   let stopInvertAssist = null;
+  let stopLightInvert = null;
   let earlyChatSheet = null;
   const EMPTY_CHAT = 'html:not(:has(main, [role="main"], form, [role="dialog"], #challenge-stage))';
   let challengeTimer = null;
   let active = false;
   let darkPage = false;
+  // The canvas of a game or another picture that fills the window of a light
+  // page. Such a page is not inverted, and text over it stands on a picture.
+  let sceneCanvas = null;
   let pageColor = { r: 255, g: 255, b: 255, a: 1 };
   let polarityDirty = false;
   // The page's own background follows color-scheme (light-dark(), Canvas):
@@ -1030,6 +1034,11 @@
       const veiled = { ...result, canvas };
       for (let index = 0; index < chain.length; index++) ctx.backdrop.set(chain[index], index < over ? veiled : result);
       return veiled;
+    }
+    // In a game the page's own ground is the scene, wherever the canvas reaches.
+    if (sceneCanvas?.isConnected && result.color === ctx.pageColor && !result.image) {
+      const scene = sceneCanvas.getBoundingClientRect(), box = element.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2;
+      if (x >= scene.left && x <= scene.right && y >= scene.top && y <= scene.bottom) return { image: true };
     }
     for (const node of chain) ctx.backdrop.set(node, result);
     return result;
@@ -2900,6 +2909,7 @@
   // All output stays inside SourceGraphic's alpha, so there is no outside glow.
   function ensureInkFilter(scope, kind) {
     if (scope.querySelector(`[data-oled-night-logo-filter="${kind}"]`)) return;
+    const logo = kind === "logo" || kind === "block" || kind === "line";
     const ns = 'http://www.w3.org/2000/svg';
     const node = (name, attrs) => {
       const element = document.createElementNS(ns, name);
@@ -2910,7 +2920,7 @@
     svg.style.cssText = 'position:absolute;top:0;left:0;pointer-events:none;overflow:hidden';
     const filter = node('filter', {id:`oled-night-${kind}-ink`, x:'0', y:'0', width:'1', height:'1', primitiveUnits:'objectBoundingBox', 'color-interpolation-filters':'sRGB'});
     const add = (name, attrs) => filter.append(node(name, attrs));
-    const source = kind === "logo" ? "SourceGraphic" : "opaque";
+    const source = logo ? "SourceGraphic" : "opaque";
     if (source === "opaque") add('feColorMatrix', {in:'SourceGraphic', type:'matrix', values:'1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 1', result:'opaque'});
     add('feColorMatrix', {in:source, type:'saturate', values:'0', result:'gray'});
     add('feBlend', {in:source, in2:'gray', mode:'difference', result:'chroma'});
@@ -2927,9 +2937,17 @@
     add('feComposite', {in:'neutral', in2:source, operator:'in', result:'neutralPaint'});
     // A filled icon/photographic plate has a broad neutral interior. Thin ink
     // has none. Expand any surviving interior to veto the entire image lift.
-    if (kind === "logo") {
+    if (logo) {
       add('feMorphology', {in:'neutralPaint', operator:'erode', radius:'.04 .24', result:'plateCore'});
       add('feMorphology', {in:'plateCore', operator:'dilate', radius:'1', result:'plate'});
+      // A "block" logo is a black plate with see-through lettering. It is
+      // lifted too, unless the lettering is painted in a light color.
+      if (kind === "block") {
+        add('feColorMatrix', {in:source, type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1.063 3.576 .361 0 -3', result:'light'});
+        add('feComposite', {in:'light', in2:source, operator:'in', result:'lightInk'});
+        add('feMorphology', {in:'lightInk', operator:'dilate', radius:'1', result:'lit'});
+        add('feComposite', {in:'plate', in2:'lit', operator:'in', result:'plate'});
+      }
       add('feColorMatrix', {in:'plate', type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1 1', result:'noPlate'});
     }
     // An opaque illustration carries its own background, including when its
@@ -2937,6 +2955,14 @@
     add('feColorMatrix', {in:'SourceAlpha', type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1 1', result:'gaps'});
     add('feMorphology', {in:'gaps', operator:'dilate', radius:'1', result:'hasGaps'});
     add('feComposite', {in:kind === "glyph" ? source : "noPlate", in2:'hasGaps', operator:'in', result:'sparse'});
+    // A photo with rounded corners has gaps too, but its middle is solid. A
+    // line icon is see-through between its lines.
+    if (kind === "line" || kind === "block") {
+      add('feColorMatrix', {in:'SourceAlpha', type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 20 -19', result:'solid'});
+      add('feMorphology', {in:'solid', operator:'erode', radius:'.25', result:'middle'});
+      add('feMorphology', {in:'middle', operator:'dilate', radius:'1', result:'filled'});
+      add('feComposite', {in:'sparse', in2:'filled', operator:'out', result:'sparse'});
+    }
     add('feColorMatrix', {in:source, type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1.2756 -4.2912 -.4332 0 2', result:'dark'});
     add('feComposite', {in:'dark', in2:'neutralPaint', operator:'in', result:'ink'});
     add('feComposite', {in:'ink', in2:'sparse', operator:'in', result:'eligible'});
@@ -2944,19 +2970,19 @@
     add('feColorMatrix', {in:'eligible', type:'matrix', values:`0 0 0 0 ${ink} 0 0 0 0 ${ink} 0 0 0 0 ${ink} 0 0 0 1 0`, result:'lift'});
     // Very dark blue/burgundy ink also needs light. Limit this curve by source
     // luminance, so bright brand accents retain their original painted pixels.
-    add('feColorMatrix', {in:source, type:'matrix', values:`0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 ${kind === 'logo' ? '-1.063 -3.576 -.361 0 2.3' : '-1.7008 -5.7216 -.5776 0 2.5'}`, result:'darkColor'});
+    add('feColorMatrix', {in:source, type:'matrix', values:`0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 ${logo ? '-1.063 -3.576 -.361 0 2.3' : '-1.7008 -5.7216 -.5776 0 2.5'}`, result:'darkColor'});
     const peaks = node('feComponentTransfer', {in:source, result:'peaks'});
-    for (const channel of ['R','G','B']) peaks.append(node('feFunc'+channel, {type:'gamma', amplitude:'1', exponent:kind === 'logo' ? '7' : '4', offset:'0'}));
+    for (const channel of ['R','G','B']) peaks.append(node('feFunc'+channel, {type:'gamma', amplitude:'1', exponent:logo ? '7' : '4', offset:'0'}));
     filter.append(peaks);
     add('feColorMatrix', {in:'peaks', type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -5 -5 -5 0 1.3', result:'lowPeak'});
     add('feComposite', {in:'darkColor', in2:'lowPeak', operator:'in', result:'darkInk'});
     add('feComposite', {in:'darkInk', in2:'sparse', operator:'in', result:'colorMask'});
     const brighter = node('feComponentTransfer', {in:source, result:'brighter'});
-    for (const channel of ['R','G','B']) brighter.append(node('feFunc'+channel, {type:'linear', slope:kind === 'logo' ? '.36' : '.53', intercept:kind === 'logo' ? '.64' : '.47'}));
+    for (const channel of ['R','G','B']) brighter.append(node('feFunc'+channel, {type:'linear', slope:logo ? '.36' : '.53', intercept:logo ? '.64' : '.47'}));
     filter.append(brighter);
     add('feComposite', {in:'brighter', in2:'colorMask', operator:'in', result:'colorLift'});
-    add('feComposite', {in:'colorLift', in2:'SourceGraphic', operator:kind === "logo" ? 'over' : 'atop', result:'colorBase'});
-    add('feComposite', {in:'lift', in2:'colorBase', operator:kind === "logo" ? 'over' : 'atop'});
+    add('feComposite', {in:'colorLift', in2:'SourceGraphic', operator:logo ? 'over' : 'atop', result:'colorBase'});
+    add('feComposite', {in:'lift', in2:'colorBase', operator:logo ? 'over' : 'atop'});
     svg.append(filter);
     (scope === document ? document.body || document.documentElement : scope).append(svg);
   }
@@ -3004,7 +3030,7 @@
     const context = canvas.getContext("2d", { willReadFrequently: true });
     context.drawImage(img, 0, 0, w, h);
     const data = context.getImageData(0, 0, w, h).data;
-    let clear = 0, solid = 0, light = 0, colorful = 0, muted = 0;
+    let clear = 0, solid = 0, light = 0, colorful = 0, muted = 0, black = 0;
     for (let i = 0; i < data.length; i += 4) {
       const alpha = data[i + 3];
       if (alpha < 16) { clear++; continue; }
@@ -3015,9 +3041,10 @@
           colorsApi().luminance({r: data[i], g: data[i+1], b: data[i+2]}) >= .1)) light++;
       if (max - min > 60) colorful++;
       if (max <= 175 && min < 90) muted++;
+      if (max < 110 && colorsApi().luminance({r: data[i], g: data[i+1], b: data[i+2]}) < .04) black++;
     }
     const total = w * h;
-    const sample = { clear, solid, light, colorful, muted, total };
+    const sample = { clear, solid, light, colorful, muted, black, total };
     if (reusable) inlineLogoSamples.set(source, sample);
     return sample;
   }
@@ -3490,7 +3517,7 @@
   }
 
   function recheckFrameHost() {
-    if (!active || !frameDocumentClear || !document.documentElement.hasAttribute("data-oled-night-root")) return;
+    if (!active || !frameDocumentClear || !document.documentElement.matches("[data-oled-night-root], [data-oled-night-light-invert]")) return;
     try { document.documentElement.toggleAttribute("data-oled-night-transparent-frame", frameHostDark()); } catch {}
   }
 
@@ -5942,6 +5969,87 @@
     };
   }
 
+  // Firefox ignores SVG filters on the root element, so it keeps Automatic.
+  const filtersRoot = () => !CSS.supports("-moz-appearance", "none");
+  function invertsLightPage(site) {
+    return settings.lightInvert && filtersRoot() && !darkPage && !sceneCanvas?.isConnected && (site === "global" || site === "on") && !colorsApi().usesNativeSafeMode(hostname());
+  }
+
+  function startLightInvert() {
+    const vector = (img) => /^data:image\/svg|\.svg(?:[?#]|$)|image\/svg/i.test(img.currentSrc || img.src);
+    const branded = (img) => /logo|wordmark|brand/i.test(`${img.id} ${img.className} ${img.alt} ${img.currentSrc || img.src}`) || !!img.closest('header, [role="banner"], a[href="/"]');
+    // A colorful drawing is a picture, not ink: it keeps its own colors. So
+    // does a colored logo, except that its black lettering is lifted.
+    const drawings = new Map();
+    const kindOf = (img) => {
+      const source = img.currentSrc || img.src;
+      if (!drawings.has(source)) {
+        if (!img.complete) return "ink";
+        let sample = null;
+        try { sample = logoSample(img, source); } catch {}
+        const colorful = sample?.solid ? sample.colorful / sample.solid : 0;
+        drawings.set(source, colorful <= (branded(img) ? .05 : .4) ? "ink" : sample.black / sample.solid > .02 ? "mixed" : "picture");
+      }
+      return drawings.get(source);
+    };
+    const foreign = (img) => { try { return !img.crossOrigin && /^https?:/.test(img.currentSrc) && new URL(img.currentSrc).origin !== location.origin; } catch { return false; } };
+    // A small see-through picture with thin dark lines is an icon. The pixels
+    // of another site's picture cannot be read, so for a small one in a
+    // labelled link the filter itself looks for thin dark lines.
+    const lineIcons = new Map();
+    const lineIcon = (img) => {
+      const source = img.currentSrc || img.src;
+      if (!img.complete || img.width < 12 || img.height < 12 || img.width > 96 || img.height > 96 || foreign(img)) return false;
+      if (!lineIcons.has(source)) {
+        let sample = null;
+        try { sample = logoSample(img, source); } catch {}
+        lineIcons.set(source, !!sample?.solid && sample.solid / sample.total < .5 && sample.black / sample.solid > .1);
+      }
+      return lineIcons.get(source);
+    };
+    const labelled = (link) => !!link && !!(link.textContent.trim() || link.getAttribute("aria-label"));
+    const mark = (img) => vector(img) && (branded(img) || img.height < 120);
+    // Black words in a see-through picture, such as a scanned notice.
+    const inkWords = new Map();
+    const inkPicture = (img) => {
+      const source = img.currentSrc || img.src;
+      if (!img.complete || img.height < 12 || img.height >= 120 || img.width < img.height || /\.jpe?g/i.test(source) || foreign(img)) return false;
+      if (!inkWords.has(source)) {
+        inkWords.set(source, false);
+        // Thin letters fade away in a small copy, so the height stays large.
+        if (inkWords.size <= 60 && img.naturalWidth) try {
+          const scale = Math.min(1, 64 / img.naturalHeight), canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.min(1280, img.naturalWidth * scale));
+          canvas.height = Math.max(1, img.naturalHeight * scale);
+          const context = canvas.getContext("2d", { willReadFrequently: true });
+          context.drawImage(img, 0, 0, img.naturalWidth * scale, canvas.height);
+          const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+          let solid = 0, black = 0, inky = 0, colorful = 0;
+          for (let i = 0; i < data.length; i += 4) {
+            if (data[i + 3] < 128) continue;
+            solid++;
+            const max = Math.max(data[i], data[i + 1], data[i + 2]);
+            if (max < 40) black++;
+            else if (max < 110) inky++;
+            else if (max - Math.min(data[i], data[i + 1], data[i + 2]) > 60) colorful++;
+          }
+          inkWords.set(source, solid > 0 && solid * 8 < data.length && black > solid * .4 && black + inky > solid * .7 && colorful <= solid * .05);
+        } catch {}
+      }
+      return inkWords.get(source);
+    };
+    return globalThis.OledNightLightInvert.start({
+      colors: colorsApi(), layer: LAYER, preserve: COLOR_CONTROL, surfaceOf: surfaceInfo, writeInline,
+      staysFlipped: (img) => mark(img) && kindOf(img) === "ink" || !vector(img) && inkPicture(img) && !isProductMedia(img),
+      needsLift: (img) => mark(img) && kindOf(img) === "mixed" || !vector(img) && (homeArtwork(img) || namedWordmark(img) && img.width <= MAX_WORDMARK_WIDTH && img.height <= 160 || lineIcon(img)) && !isProductMedia(img),
+      needsLineLift: (img) => !vector(img) && foreign(img) && img.width >= 12 && img.height >= 12 && img.width <= 160 && img.height <= 160 &&
+        !/\.jpe?g/i.test(img.currentSrc) && labelled(img.closest('a, button, [role="button"], [href]')) && !isProductMedia(img),
+      addLiftFilter: (kind) => ensureInkFilter(document, kind),
+      isDarkPage: detectDarkPage, onDarkPage: enable,
+      onScene: (canvas) => { sceneCanvas = canvas; enable(); }
+    });
+  }
+
   function startNativeChat() {
     // A sheet owned by the document survives ChatGPT replacing its root or
     // reconciling its head. Keep the app's authored light theme and controls.
@@ -6118,7 +6226,7 @@
         outline: 2px solid #66a3ff !important; outline-offset: 2px !important;
       }
       ${selectionRules(root)}
-      html[data-oled-night-root][data-oled-night-dim]:not([data-oled-night-invert]) :is(img, video) { filter: brightness(0.78) !important; }
+      html[data-oled-night-root][data-oled-night-dim]:not([data-oled-night-invert], [data-oled-night-light-invert]) :is(img, video) { filter: brightness(0.78) !important; }
       html[data-oled-night-root]:not([data-oled-night-invert]) canvas[data-oled-night-veil] { filter: brightness(0.3) !important; }
       html[data-oled-night-invert] { filter: invert(1) hue-rotate(180deg) !important; background: #fff !important; }
       html[data-oled-night-root]:not([data-oled-night-invert]) img[${LOGO}] { filter: invert(1) hue-rotate(180deg) !important; }
@@ -6303,6 +6411,8 @@
     stopNativeChat = null;
     stopInvertAssist?.();
     stopInvertAssist = null;
+    stopLightInvert?.();
+    stopLightInvert = null;
     stopYouTubeTheme?.();
     stopYouTubeTheme = null;
     document.removeEventListener("load", onSheetLoad, true);
@@ -6493,6 +6603,15 @@
       stopNativeChat = startNativeChat();
       return;
     }
+    if (invertsLightPage(site)) {
+      // Some pages have rules of their own for our recoloring, keyed to this
+      // name. An inverted page is not recolored, so those would be flipped.
+      root.removeAttribute("data-oled-night-root");
+      root.setAttribute('data-oled-night-mode', 'invert');
+      root.setAttribute("data-oled-night-page", "none");
+      stopLightInvert = startLightInvert();
+      return;
+    }
     const mode = modeFor();
     root.setAttribute('data-oled-night-mode', mode);
     if (mode === "none" || keepsNativePage(site)) root.setAttribute("data-oled-night-page", "none");
@@ -6550,7 +6669,7 @@
   }
 
   let scheduleTimer = null;
-  const structureKey = (config) => `${resolvedAppearance(config)}|${Settings.siteMode(config, hostname())}|${config.openClosedShadows}`;
+  const structureKey = (config) => `${resolvedAppearance(config)}|${Settings.siteMode(config, hostname())}|${config.openClosedShadows}|${config.lightInvert}`;
 
   function cancelTuning() {
     clearTimeout(tuningTimer);
@@ -6568,7 +6687,25 @@
     }, 16);
   }
 
+  // Turning the extension off, updating it or reloading it cuts this copy off
+  // from the browser but leaves it running, with its paint, in every open tab.
+  // It lets go when the page is seen again or when a new copy takes over.
+  let released = false;
+  const RELEASE = "oled-night-release";
+  function release() {
+    if (released || chrome.runtime?.id) return;
+    released = true;
+    clearTimeout(scheduleTimer);
+    disable();
+    document.documentElement.removeAttribute("data-oled-night-version");
+    removeEventListener("visibilitychange", release, true);
+    removeEventListener(RELEASE, release);
+    removeEventListener("focus", release);
+    removeEventListener("pageshow", release);
+  }
+
   function applySettings(config, preview = false) {
+    if (released) return;
     revision += 1;
     if (!preview) cancelTuning();
     const previous = settings;
@@ -6666,7 +6803,7 @@
         try { origin = new URL(frame.src || "about:blank", location.href).origin; } catch {}
         try {
           const root = frame.contentDocument?.documentElement;
-          if (root) { reachable = true; darkened = root.hasAttribute("data-oled-night-root"); }
+          if (root) { reachable = true; darkened = root.matches("[data-oled-night-root], [data-oled-night-light-invert]"); }
         } catch {}
         return { origin, size: `${Math.round(rect.width)}x${Math.round(rect.height)}`, reachable, darkened };
       }),
@@ -6674,6 +6811,11 @@
     };
   }
 
+
+  // A new copy is also put into open tabs by the background script. A page that
+  // loads at that moment gets it from the browser too, and must run it once.
+  if (globalThis.oledNightDocument === document) return;
+  globalThis.oledNightDocument = document;
 
   const untouched = frameIsUntouched();
   if (untouched === true) return;
@@ -6690,6 +6832,11 @@
   boot();
 
   function boot() {
+  if (document.documentElement?.hasAttribute?.("data-oled-night-version")) dispatchEvent(new Event(RELEASE));
+  globalThis.addEventListener?.("visibilitychange", release, true);
+  globalThis.addEventListener?.(RELEASE, release);
+  globalThis.addEventListener?.("focus", release);
+  globalThis.addEventListener?.("pageshow", release);
   installEarly();
   // Start as soon as <body> exists rather than after the whole document has
   // loaded, so heavy pages don't show their own white panels first. The page's

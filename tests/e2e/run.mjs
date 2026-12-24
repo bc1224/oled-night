@@ -24,6 +24,8 @@ import { surfaceDepthProbe, judgeSurfaceDepth } from './surface-depth-scenario.m
 import { paintedInkContrast, paintedSample } from '../lab/painted-contrast.mjs';
 import { readPng, ringBackdrop, strongestInk } from '../audit/checks.mjs';
 import { readablePatternsScenario } from './readable-patterns-scenario.mjs';
+import { lightInvertScenario } from './light-invert-scenario.mjs';
+import { handoverScenario } from './handover-scenario.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 // EXT_PATH lets the suite run against an unzipped release instead of the source tree.
@@ -55,7 +57,7 @@ const server = http.createServer((req, res) => {
     res.end(`<!doctype html><html><head><style>body{background:#fff;color:#202124}.row{display:flex;background:#fff;border-bottom:1px solid #eee}.row.hl{background:#f2f6fc}.c{padding:2px 6px;color:#5f6368}</style></head><body><div id="list">${rows}</div></body></html>`);
     return;
   }
-  try { const body = readFileSync(join(SITE, path)); res.writeHead(200, { "content-type": path.endsWith('.svg') ? "image/svg+xml" : path.endsWith('.css') ? "text/css" : "text/html" }); res.end(body); }
+  try { const body = readFileSync(join(SITE, path)); res.writeHead(200, { "content-type": path.endsWith('.svg') ? "image/svg+xml" : path.endsWith('.css') ? "text/css" : path.endsWith('.png') ? "image/png" : "text/html" }); res.end(body); }
   catch { res.writeHead(404); res.end(); }
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -505,10 +507,14 @@ try {
   check("light surface guard: a frame over a dark-mapped page stays transparent with light ink", framed[4].themed && framed[4].transparentFrame && lum(framed[4].ink) > .5 && framed[4].ratio >= 4.5, JSON.stringify(framed[4]));
   if (process.env.OLED_TEST_SCOPE === "guard") break suite;
 
+  if (process.env.OLED_TEST_SCOPE === "light-invert") { await lightInvertScenario({ send, page, site, check, setSettings }); break suite; }
+  if (process.env.OLED_TEST_SCOPE === "handover") { await handoverScenario({ send, openTab, site, check, extId, path: EXT }); break suite; }
   if (process.env.OLED_TEST_SCOPE === "readable") { await readablePatternsScenario({ send, page, site, check }); break suite; }
   await generatedBackdrop();
   await renderFeedback();
   await readablePatternsScenario({ send, page, site, check });
+  await lightInvertScenario({ send, page, site, check, setSettings });
+  await resetSettings();
 
   await page.go(site("127.0.0.1", "pattern-text-clipped-field.html"));
   const pairRatio = (a, b) => (Math.max(lum(a), lum(b)) + .05) / (Math.min(lum(a), lum(b)) + .05);
@@ -1764,22 +1770,7 @@ try {
 
   check("no uncaught errors in extension pages or test pages", exceptions.length === 0, exceptions.slice(0, 3).join(" | "));
 
-  // After an extension update, already-open tabs lose their connection: say so and offer a reload.
-  await page.go(site("127.0.0.1", "light.html"));
-  await send("Extensions.loadUnpacked", { path: EXT });
-  await sleep(1000);
-  const ext2 = await openTab(`chrome-extension://${extId}/options.html`, true);
-  await ext2.eval(`(async()=>{const [t]=await chrome.tabs.query({url:"${site("127.0.0.1", "light.html")}"});await chrome.tabs.update(t.id,{active:true});})()`);
-  const popup2 = await openTab(`chrome-extension://${extId}/popup.html`, true);
-  await sleep(1200);
-  state = await ui(popup2);
-  check("popup: disconnected tab asks for a reload", state.status === "Reload this tab to apply OLED Night" && state.reload && !state.controls, JSON.stringify(state));
-  await popup2.eval("document.getElementById('reloadTab').click()").catch(() => {});
-  await sleep(2000);
-  const popup3 = await openTab(`chrome-extension://${extId}/popup.html`, true);
-  await sleep(1200);
-  state = await ui(popup3);
-  check("popup: reload reconnects the tab", state.status === "On · recoloring this page" && !state.reload, JSON.stringify(state));
+  await handoverScenario({ send, openTab, site, check, extId, path: EXT });
   }
 } catch (error) {
   failures++;

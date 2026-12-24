@@ -55,7 +55,7 @@
       rect: rectOf(node), ink: inkOf(node, s), fill: s.backgroundColor, layers: back.layers, imageBackdrop: back.image, size: parseFloat(s.fontSize), weight: +s.fontWeight || 400,
       checked: node.matches?.('input') ? node.checked : node.getAttribute('aria-checked') === 'true', inView: r.top >= 0 && r.bottom <= innerHeight * 3, covered: covered(node) };
   }
-  function scan() {
+  function scan(pictures = false) {
     const out = [];
     for (const node of all(document)) {
       if (/^(script|style|noscript|template|head|meta|link|title|option)$/.test(node.localName)) continue;
@@ -67,6 +67,8 @@
       const clippedImage = graphic && node.childElementCount === 1 && /^(hidden|clip)$/.test(getComputedStyle(node).overflowX) &&
         getComputedStyle(node.firstElementChild).content.startsWith('url(');
       if (graphic && !ownText(node) && !node.textContent.trim() && !node.closest('svg svg, svg :not(svg)') && (clippedImage || node.localName === 'svg' || node.localName === 'img' || node.localName === 'canvas' || (getComputedStyle(node).backgroundImage !== 'none' && !/gradient\(/.test(getComputedStyle(node).backgroundImage)))) out.push(item(node, 'icon'));
+      if (pictures && r.width >= 24 && r.height >= 24 && (/^(img|video|canvas)$/.test(node.localName) || !node.textContent.trim() && /url\(/.test(getComputedStyle(node).backgroundImage)))
+        out.push({ ...item(node, 'picture'), turn: node.getAttribute('data-oled-night-turn') });
       if (node.matches(CONTROL) && r.width >= 40 && r.height >= 24 && node.textContent.trim()) out.push(item(node, 'control'));
       const aspect = r.width / r.height;
       if ((node.getAttribute('role') === 'switch' || (node.matches('input[type="checkbox"]') && node.getAttribute('role') === 'switch') || (SWITCH.test(String(node.className?.baseVal ?? node.className ?? '')) && !node.textContent.trim())) && r.height >= 10 && r.height <= 40 && aspect >= 1.3 && aspect <= 3.2) out.push(item(node, 'switch'));
@@ -105,5 +107,5 @@
   let stopGap = null;
   globalThis.__oledAudit = { scan, again, hoverTargets, visibleText, settle,
     startGaps() { stopGap = gapMonitor(); return true; }, stopGaps() { const v = stopGap ? stopGap() : null; stopGap = null; return v; },
-    active() { return document.documentElement.hasAttribute('data-oled-night-root'); } };
+    active() { return document.documentElement.matches('[data-oled-night-root], [data-oled-night-light-invert]'); } };
 })();
