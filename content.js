@@ -201,6 +201,7 @@
   let originalSurface = new WeakMap();
   const slottedMarked = new Set();
   let mediaCopies = new WeakMap();
+  let coveredCopies = new WeakSet();
   const fadingLayers = new WeakSet();
   let canvasPaint = new WeakMap();
   let canvasVisits = new WeakMap();
@@ -247,6 +248,11 @@
   const settleSelf = new Set();
   const settleTrees = new Set();
   let settleTimer = null;
+  let restyles = new WeakMap();
+  const restyleChecks = new Map();
+  const laggingRestyles = new Set();
+  let restyleWrites = null;
+  let restyleTimer = null;
   const interactionSelf = new Set();
   const interactionTrees = new Set();
   let interactionFrame = null;
@@ -258,6 +264,9 @@
   const TEXT_FIELD_STATES = [":placeholder-shown", ":invalid", ":user-invalid", ":autofill", ":dir(rtl)", ":read-only"];
   const interactionSurfaces = new WeakSet();
   const SETTLE_MS = 400;
+  const RESTYLE_MS = 200;
+  const RESTYLE_PROOFS = 3;
+  const PAINT_OVERFLOW = 100;
   const INTERACTION_EVENTS = ["pointerover", "pointerout", "pointerdown", "pointerup", "pointercancel", "focusin", "focusout", "input", "change", "keydown", "keyup"];
   const TEXT_FIELD = 'textarea, select, input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="image"], [type="hidden"], [type="button"], [type="submit"], [type="reset"])';
   const CONTROL = 'a, button, input, textarea, select, option, label, li, [role="option"], [role^="menuitem"], [role="button"], [role="combobox"], [aria-haspopup], [aria-expanded], [data-action], [contenteditable="true"], [tabindex]';
@@ -611,7 +620,7 @@
         if (observedPaint.delete(node)) viewportObserver?.unobserve(node);
         forgetHiddenPaint(node);
         refreshRoots.delete(node);
-        for (const set of [pendingTrees, pendingSelf, settleTrees, settleSelf, interactionTrees, interactionSelf]) set.delete(node);
+        for (const set of [pendingTrees, pendingSelf, settleTrees, settleSelf, laggingRestyles, interactionTrees, interactionSelf]) set.delete(node);
       }
       if (!removedContainer) {
         if (!observedPaint.size) { viewportObserver?.disconnect(); viewportObserver = null; }
@@ -632,7 +641,7 @@
     }
     for (const host of unresolvedShadowHosts) if (!host.isConnected) unresolvedShadowHosts.delete(host);
     for (const root of refreshRoots.keys()) if (!root.isConnected) refreshRoots.delete(root);
-    for (const set of [pendingTrees, pendingSelf, settleTrees, settleSelf, interactionTrees, interactionSelf])
+    for (const set of [pendingTrees, pendingSelf, settleTrees, settleSelf, laggingRestyles, interactionTrees, interactionSelf])
       for (const node of set) if (!node.isConnected) set.delete(node);
     if (!unresolvedShadowHosts.size && shadowDiscoveryFrame !== null) {
       cancelAnimationFrame(shadowDiscoveryFrame);
@@ -879,6 +888,7 @@
       if (media.localName === "canvas" && !canvasOpaque(media)) { unread ||= media; return false; }
       return true;
     });
+    if (painted || unread) coveredCopies.add(copy);
     return painted || unread;
   }
 
@@ -3216,6 +3226,7 @@
     inlineStyles.set(element, inlineSignature(element));
     element.removeAttribute(SHARED_BG);
     if (same) return;
+    restyleWrites?.add(element);
     const keys = Object.keys(found);
     const signature = signatureOf(found);
     if (rulePaint.has(element)) {
@@ -3548,6 +3559,10 @@
     for (let node = root.firstElementChild; node; node = node.nextElementSibling) yield* refreshElements(node, skipDescendants);
   }
 
+  function* refreshParts(parts) {
+    for (const part of parts) if (part.isConnected && !covered(part, parts)) yield* refreshElements(part);
+  }
+
   function appendRefresh(batch, node) {
     if (isMedia(node)) collectMedia(node, batch);
     else batch.push(node);
@@ -3585,6 +3600,7 @@
           const next = state.cursor.next();
           if (next.done) {
             if (state.again) { state.cursor = refreshElements(root); state.again = false; }
+            else if (state.parts.size) { state.cursor = refreshParts(state.parts); state.parts = new Set(); }
             else { refreshRoots.delete(root); endThemeSweep(root); }
             finished = true;
             break;
@@ -3601,7 +3617,7 @@
           }
           traversed.push(node);
           appendRefresh(batch, node);
-          if (state.again) state.fresh.add(node);
+          if (state.again || state.parts.size) state.fresh.add(node);
         }
         if (!finished) for (let node = last; node; node = parentAcrossShadow(node)) open.add(node);
         if (count >= limit) break;
@@ -3682,13 +3698,15 @@
         // weakly so the follow-up pass only repaints what can still be stale.
         state.fresh = new WeakSet();
         refreshEpoch++;
-        state.again = true; scheduleRefresh(); return true;
+        if (owner === root) { state.again = true; state.parts.clear(); }
+        else if (!state.again) state.parts.add(root);
+        scheduleRefresh(); return true;
       }
       if (root.contains(owner)) refreshRoots.delete(owner);
     }
     if (refreshRoots.size >= MAX_PENDING_OBSERVED_PAINT) return false;
     refreshEpoch++;
-    refreshRoots.set(root, { cursor: refreshElements(root), again: false, fresh: null });
+    refreshRoots.set(root, { cursor: refreshElements(root), again: false, parts: new Set(), fresh: null });
     scheduleRefresh();
     return true;
   }
@@ -4462,7 +4480,9 @@
     pendingSelf.clear();
     const rechecks = [...sheetRechecks];
     sheetRechecks.clear();
-    process(trees, selves);
+    if (restyleChecks.size) restyleWrites = new Set();
+    try { process(trees, selves); }
+    finally { if (restyleWrites) proveRestyles(); }
     const nowDark = batchPolarity?.dark;
     batchPolarity = null;
     if (followPolarity(nowDark)) return;
@@ -5009,9 +5029,17 @@
     return node instanceof Element && node.matches('style, link[rel~="stylesheet"]') && !node.id.startsWith("oled-night-");
   }
 
-  function coverableCopies(media, copies) {
+  // A picture whose box cannot hold the text beside it never decided that
+  // text's ink, unless it was once large enough to.
+  function resizedCopies(media, copies) {
+    if (!media.matches("img, video")) return copies;
+    const coverable = coverableCopies(media, copies, new Set());
+    return new Set([...copies].filter(copy => coverable.has(copy) || coveredCopies.has(copy)));
+  }
+
+  function coverableCopies(media, copies, unsized = copies) {
     const underlay = media.getBoundingClientRect();
-    if (!underlay.width || !underlay.height) return copies;
+    if (!underlay.width || !underlay.height) return unsized;
     const coverable = new Set();
     for (const copy of copies) {
       if (!copy.isConnected) { copies.delete(copy); continue; }
@@ -5027,6 +5055,88 @@
       pendingTrees.add(copy);
       mediaCopyMeasurements.add(copy);
     }
+  }
+
+  // Scripted animations rewrite an inline size, position or custom property
+  // every frame. The same properties of one element that keep changing without
+  // changing any decision wait for one shared pass every RESTYLE_MS. Anything
+  // that names a color or other paint is still decided before the next frame,
+  // and so is a layer that repaints itself, unless it is off screen.
+  function restyledProperties(target) {
+    const before = new Set((inlineStyles.get(target) || "").split(";")), after = new Set(inlineSignature(target).split(";"));
+    const names = new Set();
+    for (const [part, other] of [...[...before].map(part => [part, after]), ...[...after].map(part => [part, before])]) {
+      if (!part || other.has(part)) continue;
+      const end = part.indexOf(":"), name = part.slice(0, end);
+      if (!/^(?:--[\w-]+|(?:min-|max-)?(?:width|height|inline-size|block-size)|top|right|bottom|left|inset(?:-[a-z-]+)?|margin(?:-[a-z-]+)?|padding(?:-[a-z-]+)?|clip-path|stroke-dash(?:array|offset))$/.test(name)) return null;
+      if (name.startsWith("--") && CSS.supports("color", part.slice(end + 1, part.lastIndexOf("!")).trim())) return null;
+      names.add(name);
+    }
+    return names;
+  }
+
+  function deferRestyle(target) {
+    if (target === document.documentElement || target === document.body || !overridesIntact(target)) return false;
+    const now = performance.now(), names = restyledProperties(target);
+    let state = restyles.get(target);
+    if (!names || !state || now - state.at > RESTYLE_MS) restyles.set(target, state = { proofs: new Map(), at: now, painted: false });
+    state.at = now;
+    if (!names) return false;
+    if (names.size && [...names].every(name => state.proofs.get(name) >= RESTYLE_PROOFS) && (!state.painted || offscreen(target))) {
+      lagRestyle(target);
+      return true;
+    }
+    restyleChecks.set(target, names);
+    return false;
+  }
+
+  function lagRestyle(target) {
+    laggingRestyles.add(target);
+    restyleTimer ??= setTimeout(flushRestyles, RESTYLE_MS);
+  }
+
+  // Lazy loaders walk every image through several state classes, most of them
+  // before it is scrolled into view.
+  function deferImageClass(target) {
+    if (target.localName !== "img" || !applied.has(target) || !overridesIntact(target) || !offscreen(target)) return false;
+    classSnapshots.set(target, target.getAttribute("class"));
+    lagRestyle(target);
+    return true;
+  }
+
+  function offscreen(target) {
+    const box = target.getBoundingClientRect();
+    return box.bottom < -PAINT_OVERFLOW || box.top > innerHeight + PAINT_OVERFLOW ||
+      box.right < -PAINT_OVERFLOW || box.left > innerWidth + PAINT_OVERFLOW;
+  }
+
+  function flushRestyles() {
+    restyleTimer = null;
+    if (!observer) { laggingRestyles.clear(); return; }
+    for (const target of laggingRestyles) {
+      if (!target.isConnected) continue;
+      restyleChecks.set(target, new Set());
+      pendingTrees.add(target);
+      const copies = mediaCopies.get(target);
+      if (copies) queueMediaCopies(copies);
+    }
+    laggingRestyles.clear();
+    schedule();
+  }
+
+  function proveRestyles() {
+    const writes = restyleWrites;
+    restyleWrites = null;
+    for (const [target, names] of restyleChecks) {
+      const state = restyles.get(target), copies = mediaCopies.get(target);
+      if (!state) continue;
+      if (largeScopes.has(target) || writes.size > 256 || [...writes].some(node =>
+        (node === target ? target.childElementCount || target.shadowRoot : target.contains(node)) ||
+        copies?.has(node) || node.getRootNode() !== target.getRootNode())) { state.proofs.clear(); continue; }
+      if (writes.has(target)) state.painted = true;
+      for (const name of names) state.proofs.set(name, (state.proofs.get(name) || 0) + 1);
+    }
+    restyleChecks.clear();
   }
 
   // Image loads do not bubble or cross shadow boundaries; each managed root
@@ -5315,11 +5425,25 @@
     return [...roots];
   }
 
+  // Resolve a nested rule against its parent, so native CSS nesting stays a
+  // bounded list of elements. A bare & outside a rule means the root, and an
+  // & inside an attribute value is text: both stay uncertain.
+  function resolvedSelector(text, parent) {
+    if (/:host|::part|::slotted|\[[^\]]*&/.test(text) || !parent && text.includes('&')) throw Error('Uncertain selector scope');
+    return parent ? nestedSelectors(text, [`:is(${parent})`]).join(', ') : text;
+  }
+  const withoutPseudoElements = selector => selector.replace(/::?(?:before|after|placeholder)\b/g, '');
+
+  // `broad` marks a list that needs the page polarity checked again.
   function pageSheetSelectors(node) {
     if (!node.sheet) return node.isConnected ? [] : null;
     let count = 0, length = 0, keyframes = false; const selectors = [];
-    const inspect = rules => {for(const rule of rules) {
-      if (++count > 512 || rule.type === 3) throw Error('Unbounded or indirect sheet');
+    const add = selector => {
+      if ((length += selector.length) > 131072) throw Error('Uncertain selector scope');
+      selectors.push(withoutPseudoElements(selector));
+    };
+    const inspect = (rules, parent) => {for(const rule of rules) {
+      if (++count > 2048 || rule.type === 3) throw Error('Unbounded or indirect sheet');
       // A font face defines glyphs for a family name. It applies no color and
       // no selector; nothing here reads fonts. Other global definitions such
       // as @property can set colors and keep the conservative path below.
@@ -5331,40 +5455,46 @@
         // possibly unreadable sheets. Color/geometry/custom-property animation
         // definitions still require the conservative consumer search below.
         for (const frame of rule.cssRules) {
-          if (++count > 512) throw Error('Unbounded keyframe definition');
+          if (++count > 2048) throw Error('Unbounded keyframe definition');
           if (Array.from(frame.style).some(property =>
             !/^(?:opacity|transform|translate|rotate|scale|will-change|animation-timing-function)$/.test(property))) keyframes = true;
         }
         continue;
       }
+      let subject = parent;
       if (rule.selectorText) {
+        subject = resolvedSelector(rule.selectorText, parent);
         // Event hit testing does not alter any color, image, geometry or
         // generated paint we measure. A late tooltip module often sets this
         // on every citation child; rereading those children is wasted work.
-        if (changesOnlyInteractionBehavior(rule.style)) continue;
-        length += rule.selectorText.length; if(length > 32768 || /:host|::part|::slotted|&/.test(rule.selectorText)) throw Error('Uncertain selector scope');
-        selectors.push(rule.selectorText.replace(/::?(?:before|after|placeholder)\b/g,''));
-      } else if (!rule.cssRules) throw Error('Global stylesheet definition');
-      if(rule.cssRules) inspect(rule.cssRules);
+        if (rule.style.length && !changesOnlyInteractionBehavior(rule.style)) add(subject);
+        if (parent) selectors.broad = true;
+      } else if (!rule.cssRules) {
+        // Declarations written after a nested rule belong to its parent.
+        if (!parent || !rule.style) throw Error('Global stylesheet definition');
+        if (!changesOnlyInteractionBehavior(rule.style)) add(parent);
+      }
+      if(rule.cssRules) inspect(rule.cssRules, subject);
     }};
     try {
       inspect(node.sheet.cssRules);
+      if (count > 512 || length > 32768) selectors.broad = true;
       // Keyframe definitions affect animation subjects, rather than every
       // article node. Include every authored animation declaration, including
       // variables and inactive states; uncertain scopes retain the full scan.
       if (keyframes) {
         let total = 0;
-        const animations = rules => {for (const rule of rules) {
+        const animations = (rules, parent) => {for (const rule of rules) {
           if (++total > 8192 || rule.type === 3) throw Error('Unknown animation scope');
           // A new keyframe definition can affect animation names/shorthands.
           // Global duration/iteration resets (often in reduced-motion rules)
           // introduce no animation subject and must not promote this to a
           // page-wide scan.
-          if (rule.selectorText && rule.style && Array.from(rule.style).some(p => /^(?:-webkit-)?animation(?:-name)?$/.test(p))) {
-            if (/:host|::part|::slotted|&/.test(rule.selectorText)) throw Error('Unknown animation subject');
-            selectors.push(rule.selectorText.replace(/::?(?:before|after)\b/g,''));
+          const subject = rule.selectorText ? resolvedSelector(rule.selectorText, parent) : parent;
+          if (subject && rule.style && rule.type !== 7 && Array.from(rule.style).some(p => /^(?:-webkit-)?animation(?:-name)?$/.test(p))) {
+            selectors.push(withoutPseudoElements(subject));
           }
-          if (rule.type !== 7 && rule.cssRules) animations(rule.cssRules);
+          if (rule.type !== 7 && rule.cssRules) animations(rule.cssRules, subject);
         }};
         for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) {
           if (sheet === shadowSheet || sheet.ownerNode?.id?.startsWith('oled-night-')) continue;
@@ -5475,6 +5605,7 @@
         roots.add(target); if(roots.size > 2048 || target === document.body || target === document.documentElement) {full();return;}
       }
     }} catch {full();return;}
+    if (roots.size && (previous?.broad || after?.broad)) polarityDirty = true;
     for(const root of roots) pendingTrees.add(root);
   }
 
@@ -5554,12 +5685,24 @@
         invalidatedAncestors.add(node); containerPaint.delete(node);
       }
     }
+    const deferredRestyles = new Map();
+    const checkedSheets = new Set();
+    // One component insert reports every nested wrapper as added. The CSSOM
+    // cannot change within a delivery, so one look at each sheet is enough.
+    const checkSheet = sheet => {
+      if (checkedSheets.has(sheet)) return;
+      checkedSheets.add(sheet);
+      queuePageSheet(sheet);
+    };
     for (const record of records) {
       const target = record.target;
+      if (record.attributeName === "class" && deferImageClass(target)) continue;
+      if (record.attributeName === "style" && !deferredRestyles.has(target))
+        deferredRestyles.set(target, inlineSignature(target) !== (inlineStyles.get(target) || "") && deferRestyle(target));
       const copies = mediaCopies.get(target);
       if (copies && (record.type === "childList" || record.attributeName === "class" ||
-          (record.attributeName === "style" && inlineSignature(target) !== (inlineStyles.get(target) || "")))) {
-        queueMediaCopies(copies);
+          (record.attributeName === "style" && !deferredRestyles.get(target) && inlineSignature(target) !== (inlineStyles.get(target) || "")))) {
+        queueMediaCopies(resizedCopies(target, copies));
       }
       const scope = target.getRootNode();
       if (scope instanceof ShadowRoot && shadowRoots.has(scope)) changedRoots.add(scope);
@@ -5572,7 +5715,7 @@
         names.add(record.attributeName);
       }
       if (isPageSheet(target) || (record.type === "characterData" && isPageSheet(target.parentElement))) {
-        queuePageSheet(isPageSheet(target) ? target : target.parentElement);
+        checkSheet(isPageSheet(target) ? target : target.parentElement);
       } else if (record.type === "childList") {
         removed.push(...record.removedNodes);
         if (record.removedNodes.length === 1 && record.addedNodes.length === 1) {
@@ -5581,8 +5724,8 @@
               next.localName === previous.localName && !applied.has(next) && !next.hasAttribute(MARK)) noteLostPaint(next, previous);
         }
         for(const node of [...record.addedNodes,...record.removedNodes]) {
-          if(isPageSheet(node)) queuePageSheet(node);
-          else if(node instanceof Element) for(const sheet of node.querySelectorAll('style, link[rel~="stylesheet"]')) if(isPageSheet(sheet)) queuePageSheet(sheet);
+          if(isPageSheet(node)) checkSheet(node);
+          else if(node instanceof Element) for(const sheet of node.querySelectorAll('style, link[rel~="stylesheet"]')) if(isPageSheet(sheet)) checkSheet(sheet);
         }
         for (const node of record.addedNodes) if (node.nodeType === Node.ELEMENT_NODE) pendingTrees.add(node);
         // A retired structural foreground may gain or lose direct text.
@@ -5630,7 +5773,7 @@
         pendingTrees.add(target);
       } else if (record.attributeName === "style") {
         const signature = inlineSignature(target);
-        if (signature !== (inlineStyles.get(target) || "")) {
+        if (!deferredRestyles.get(target) && signature !== (inlineStyles.get(target) || "")) {
           inlineStyles.set(target, signature);
           if (target === document.documentElement || target === document.body) polarityDirty = true;
           // Custom properties and inherited ink can restyle descendants.
@@ -6320,6 +6463,11 @@
     frameRepairs = 0;
     clearTimeout(settleTimer);
     settleTimer = null;
+    clearTimeout(restyleTimer);
+    restyleTimer = null;
+    laggingRestyles.clear();
+    restyleChecks.clear();
+    restyles = new WeakMap();
     settleSelf.clear();
     settleTrees.clear();
     if (interactionFrame !== null) cancelAnimationFrame(interactionFrame);
@@ -6385,6 +6533,7 @@
     simpleScopeIdentity = 0;
     originalSurface = new WeakMap();
     mediaCopies = new WeakMap();
+    coveredCopies = new WeakSet();
     canvasPaint = new WeakMap();
     canvasVisits = new WeakMap();
     canvasWatch?.disconnect(); canvasWatch = null;
