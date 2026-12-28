@@ -473,25 +473,39 @@
   // against a short box, so a line in pixels has to be thin there as well.
   const LINE_SHARE = .2, SHORT_BOX = 24;
 
-  function drawsLine(layer) {
-    const inside = /^\s*(?:repeating-)?linear-gradient\((.*)\)\s*$/is.exec(layer)?.[1];
-    if (!inside) return false;
+  function gradientStops(inside) {
     const stops = [];
     for (const part of imageLayers(inside)) {
       const token = (part.match(COLOR_TOKEN) || [])[0], color = token && parseColor(token);
       if (!color) {
-        if (stops.length) return false;
+        if (stops.length) return null;
         continue;
       }
       const at = part.replace(token, "").trim();
       const spots = at ? at.match(/calc\([^()]*\)|\S+/gi).map(stopShare) : [null];
-      if (spots.some(Number.isNaN)) return false;
-      for (const spot of spots) stops.push({ clear: color.a < .08, at: spot });
+      if (spots.some(Number.isNaN)) return null;
+      for (const spot of spots) stops.push({ color, clear: color.a < .08, at: spot });
     }
-    if (stops.length < 2 || stops.slice(1, -1).some(stop => stop.at === null)) return false;
+    if (stops.length < 2) return null;
     stops[0].at ??= 0;
     stops.at(-1).at ??= 1;
-    // A stop placed before the one ahead of it moves up to it.
+    // A stop without a place sits evenly between its neighbors, and one placed
+    // before the one ahead of it moves up to it.
+    let last = stops[0].at;
+    for (let index = 1; index < stops.length; index++) {
+      if (stops[index].at === null) {
+        const next = stops.findIndex((stop, i) => i > index && stop.at !== null);
+        stops[index].at = last + (Math.max(last, stops[next].at) - last) / (next - index + 1);
+      }
+      last = stops[index].at = Math.max(last, stops[index].at);
+    }
+    return stops;
+  }
+
+  function drawsLine(layer) {
+    const inside = /^\s*(?:repeating-)?linear-gradient\((.*)\)\s*$/is.exec(layer)?.[1];
+    const stops = inside && gradientStops(inside);
+    if (!stops) return false;
     let last = 0, painted = stops[0].clear ? 0 : Math.max(0, stops[0].at);
     for (const [index, stop] of stops.entries()) {
       const at = Math.min(1, Math.max(last, stop.at));
@@ -512,6 +526,35 @@
   // What a gradient puts behind the text of its box, if anything.
   function gradientSurface(value) {
     return gradientBackdrop(imageLayers(String(value || "")).filter(layer => !drawsLine(layer)).join(","));
+  }
+
+  // The color in the middle of a gradient's tones: what most of its box looks
+  // like. One light corner does not make a dark hero a light surface.
+  const SAMPLES = 24, bodies = new Map();
+  function gradientBody(value) {
+    const text = String(value || "");
+    if (bodies.has(text)) return bodies.get(text);
+    let body = null;
+    for (const layer of imageLayers(text)) {
+      if (drawsLine(layer)) continue;
+      const inside = /^\s*(?:repeating-)?(?:linear|radial)-gradient\((.*)\)\s*$/is.exec(layer)?.[1];
+      const stops = inside && gradientStops(inside), seen = [];
+      if (!stops) break;
+      for (let index = 0; index < SAMPLES; index++) {
+        const at = (index + .5) / SAMPLES, after = stops.findIndex(stop => stop.at > at);
+        const to = after < 0 ? stops.at(-1) : stops[after], from = after > 0 ? stops[after - 1] : to;
+        const share = to.at > from.at ? (at - from.at) / (to.at - from.at) : 0, color = {};
+        for (const key of ["r", "g", "b", "a"]) color[key] = from.color[key] + (to.color[key] - from.color[key]) * share;
+        if (color.a >= .5) seen.push(color);
+      }
+      if (seen.length * 2 < SAMPLES) continue;
+      body = seen.sort((a, b) => luminance(a) - luminance(b))[seen.length >> 1];
+      break;
+    }
+    body ||= gradientSurface(text);
+    if (bodies.size > 500) bodies.clear();
+    bodies.set(text, body);
+    return body;
   }
 
   function isProtectedMediaTag(tagName) {
@@ -549,5 +592,5 @@
     return "";
   }
 
-  scope.OledNightColors = { siteProfile, isAmazonStore, parseColor, luminance, chroma, textTier, mapBrandBand, mapIconPaint, mapDataPaint, mapBackground, mapForeground, mapBorder, mapGradient, mapShadow, liftShadow, liftControlFace, softenControlFace, gradientSurface, gradientBackdrop, provenDarkColor, provenDarkImage, isProtectedMediaTag, usesNativeSafeMode, usesNativeChatTheme };
+  scope.OledNightColors = { siteProfile, isAmazonStore, parseColor, luminance, chroma, textTier, mapBrandBand, mapIconPaint, mapDataPaint, mapBackground, mapForeground, mapBorder, mapGradient, mapShadow, liftShadow, liftControlFace, softenControlFace, gradientSurface, gradientBody, gradientBackdrop, provenDarkColor, provenDarkImage, isProtectedMediaTag, usesNativeSafeMode, usesNativeChatTheme };
 })(globalThis);

@@ -9,6 +9,7 @@
   h2, p { margin: 0; width: fit-content; font: bold 28px/1.3 system-ui, sans-serif; }
   .fill { position: absolute; inset: 0; }
   .over { position: relative; }
+  .bar::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, rgba(0,0,0,.95) 4%, rgba(12,13,16,.8) 40%, rgba(12,13,16,0)); }
 </style>
 </head>
 <body>
@@ -20,6 +21,11 @@
   <section style="width:120px;height:44px;color:#232326;overflow:hidden"><img class="fill" id="tintPhoto" alt="" style="width:100%;height:100%;object-fit:fill"><p class="over" id="tint" style="padding:3px 10px">Climb</p></section>
   <section style="width:700px;height:200px;background:rgb(0,94,162)"><div class="fill" style="background:rgb(231,246,248);z-index:1"></div><div style="position:relative;z-index:2;padding:60px;color:rgb(17,47,78)"><h2 id="pale">Check your status</h2></div></section>
   <section style="width:700px;height:200px;color:#fff"><div class="fill" id="photoLayer" style="background-size:cover"></div><div class="over" style="padding:60px"><h2 id="overPhoto">Open roads ahead</h2></div></section>
+  <section style="width:700px;height:260px;background:rgb(29,29,33);color:#fff"><div style="height:200px;padding:30px 60px;background:linear-gradient(rgb(29,29,33) 0px,rgb(29,29,33) 25%,rgb(20,95,228) 70%,rgb(153,190,255) 100%)"><h2 id="fade">A place for every key</h2></div></section>
+  <section style="width:700px;height:200px;background:rgb(16,16,20);color:#fff"><div style="padding:30px 60px"><h2 id="clipped" style="width:580px;font-size:50px;color:transparent;background:linear-gradient(to right,rgb(255,255,255),rgb(214,220,240));-webkit-background-clip:text;background-clip:text">Power in every form</h2></div></section>
+  <section style="width:700px;height:120px;background:rgb(38,6,89);color:#fff"><div style="position:absolute;left:60px;top:30px;width:400px;height:56px"><label id="fieldLabel" style="position:absolute;left:12px;top:12px;font-weight:bold;color:#111">Business email</label><input id="field" style="box-sizing:border-box;width:400px;height:56px;border:0;background:#fff"></div></section>
+  <button id="neon" style="display:block;margin:16px;width:190px;height:60px;border:0;background:rgb(8,8,8);color:rgb(14,255,0);font:bold 22px system-ui"><span id="neonText">Need help?</span></button>
+  <section style="width:700px;height:260px"><div style="position:relative;width:700px;height:260px"><video id="clip" style="display:block;width:700px;height:260px;object-fit:fill" muted></video><div style="position:absolute;inset:0;z-index:1;color:#fff"><div class="bar" style="position:absolute;left:0;right:0;bottom:0;height:70px"><p id="clock" class="over" style="margin:20px;z-index:1">7:43 left</p></div></div></div></section>
   <p id="copy" style="margin:16px">Words on the page below.</p>
   <script>
     const draw = (width, height, tone) => {

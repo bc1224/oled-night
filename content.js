@@ -880,7 +880,7 @@
 
   // What an element originally painted behind its children: real imagery,
   // a color, or nothing (transparent).
-  function surfaceInfo(computed) {
+  function surfaceInfo(computed, gradient = colorsApi().gradientSurface) {
     const colors = colorsApi();
     const image = computed.backgroundImage;
     if (image && image !== "none") {
@@ -891,7 +891,7 @@
         if (paint.image) return { image: true };
         if (paint.flat) return { color: paint.flat };
       } else if (!thinBackgroundLayers(computed)) {
-        const stop = colors.gradientSurface(image);
+        const stop = gradient(image);
         if (stop) return { color: stop };
       }
     }
@@ -6383,7 +6383,7 @@
       return inkWords.get(source);
     };
     return globalThis.OledNightLightInvert.start({
-      colors: colorsApi(), layer: LAYER, preserve: COLOR_CONTROL, surfaceOf: surfaceInfo, writeInline,
+      colors: colorsApi(), layer: LAYER, preserve: COLOR_CONTROL, surfaceOf: computed => surfaceInfo(computed, colorsApi().gradientBody), writeInline,
       staysFlipped: (img) => mark(img) && kindOf(img) === "ink" || !vector(img) && inkPicture(img) && !isProductMedia(img),
       needsLift: (img) => mark(img) && kindOf(img) === "mixed" || !vector(img) && (homeArtwork(img) || namedWordmark(img) && img.width <= MAX_WORDMARK_WIDTH && img.height <= 160 || lineIcon(img)) && !isProductMedia(img),
       needsLineLift: (img) => !vector(img) && foreign(img) && img.width >= 12 && img.height >= 12 && img.width <= 160 && img.height <= 160 &&

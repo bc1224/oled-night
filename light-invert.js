@@ -678,8 +678,9 @@
     }
 
     const isPlaced = style => style.position === "absolute" || style.position === "fixed";
+    const wordsIn = element => hasText(element) ? element : [...element.querySelectorAll("*")].slice(0, 40).find(part => hasText(part) && shown(part));
     const hasPaleText = element => {
-      const words = hasText(element) ? element : [...element.querySelectorAll("*")].slice(0, 40).find(part => hasText(part) && shown(part));
+      const words = wordsIn(element);
       return !!words && pale(colors.parseColor(getComputedStyle(words).color));
     };
 
@@ -692,7 +693,7 @@
         const photo = layer.localName === "img", svg = layer.localName === "svg";
         if (childCountOf(layer) > 8 || SKIP.test(layer.localName) || !photo && layer.matches(MEDIA)) continue;
         const style = getComputedStyle(layer), placed = isPlaced(style);
-        if (!placed && !svg || textOf(layer).trim()) continue;
+        if (!placed && !svg && !(own && layer.matches("input, textarea, select")) || textOf(layer).trim()) continue;
         const box = layer.getBoundingClientRect(), drawn = svg ? layer : childCountOf(layer) < 2 ? layer.querySelector(":scope > svg") : null;
         // A small photo keeps its own colors, so all words on it do too. On a
         // background picture only light words follow it: dark ones were placed
@@ -783,6 +784,8 @@
     const CLEAR = "rgba(0, 0, 0, 0)", BUTTON = 'button, a, [role="button"], input[type="submit"], input[type="button"]';
     const mayWearCoat = (element, style) => element.matches(BUTTON) || style.position !== "static" && childCountOf(element) <= 3 && element.offsetHeight <= 200 && (hasText(element) ? pale(colors.parseColor(style.color)) : element.offsetHeight <= 88 && element.offsetHeight > 12);
     function wantsOwnColors(element, style, own) {
+      // A gradient cut to the shape of the words is their ink, not a surface.
+      if (/text/.test(style.webkitBackgroundClip)) return { own };
       const bare = style.backgroundColor === CLEAR && style.backgroundImage === "none";
       const surface = bare ? (own || mayWearCoat(element, style) ? coatOf(element) : null) || (!own && style.position !== "static" ? nightCoat(element) : null) : surfaceOf(style);
       if (!surface) return { own };
@@ -799,7 +802,9 @@
       const tinted = dark(color) && colors.chroma(color) > .2 && (colors.luminance(color) >= .06 || (unknown || box.width > 240) && !element.matches(BUTTON));
       const choice = !swatch && !unknown && box.width >= 8 && box.width <= 40 && box.height >= 8 && box.height <= 40 && childCountOf(element) < 2 && !textOf(element).trim() && isChoice(element);
       // A tone in the middle hardly changes when flipped, but its label does.
-      const tint = colors.chroma(color) > .2 && hasText(element) ? colors.parseColor(style.color) : null;
+      // A vivid label stays vivid, so a small dark button under it stays dark.
+      const words = colors.chroma(color) > .2 && hasText(element) ? element : small && !unknown && dark(color) && element.matches(BUTTON) ? wordsIn(element) : null;
+      const tint = words ? colors.parseColor(getComputedStyle(words).color) : null;
       const label = tint && ratio(color, tint) >= 4 && ratio(rgbOf(flipColor(color)), rgbOf(flipColor(tint))) < 3.5;
       return { own: swatch || choice || label || tinted || vivid(color) || dark(color) && !small, color };
     }

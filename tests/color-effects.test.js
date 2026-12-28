@@ -67,6 +67,15 @@ for (const fill of [
   "radial-gradient(rgb(140, 14, 22) 5%, rgba(0, 0, 0, 0) 5%)",
   "linear-gradient(rgba(0, 0, 0, 0) 95%, rgb(1, 2, 3) 95%), linear-gradient(rgb(140, 14, 22), rgb(140, 14, 22))",
 ]) assert.deepEqual(colors.gradientSurface(fill), { r: 140, g: 14, b: 22, a: 1 }, fill);
+
+// The page filter asks what most of a gradient looks like, not its lightest tone.
+const DARK_HERO = "linear-gradient(rgb(29, 29, 33) 0px, rgb(29, 29, 33) 25%, rgb(20, 95, 228) 70%, rgb(153, 190, 255) 100%)";
+assert.ok(colors.luminance(colors.gradientBody(DARK_HERO)) < .2);
+assert.ok(colors.luminance(colors.gradientSurface(DARK_HERO)) > .5);
+assert.ok(colors.luminance(colors.gradientBody("linear-gradient(90deg, rgb(255, 255, 255), rgb(240, 244, 250) 80%, rgb(20, 30, 60))")) > .7);
+assert.ok(colors.luminance(colors.gradientBody("radial-gradient(circle at 20% 0%, rgb(10, 10, 20), rgb(20, 20, 40), rgb(200, 220, 255))")) < .2);
+assert.equal(colors.gradientBody("linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.3))"), null);
+assert.deepEqual(colors.gradientBody("conic-gradient(rgb(0, 0, 0) 10deg, rgb(250, 250, 250))"), { r: 250, g: 250, b: 250, a: 1 });
 assert.equal(colors.parseColor("rgb(1 2 3 / 50%)").a, 0.5);
 console.log("color-effects: 11 assertions passed");
 

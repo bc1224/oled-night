@@ -419,6 +419,11 @@ export async function lightInvertScenario({ send, page, site, check, setSettings
   await reads("a dark label over a small tinted photo that fills it", "tint");
   await reads("words over a pale layer on a colored section", "pale");
   await reads("words over a photo layer", "overPhoto");
+  await reads("a heading on a dark gradient with one light end", "fade");
+  await reads("a heading painted with a pale gradient in a dark section", "clipped");
+  await reads("a label placed over a white field in a dark section", "fieldLabel");
+  await reads("a vivid label on a small near-black button", "neonText");
+  await reads("a clock over a video's own dark shade", "clock");
   await reads("copy below those layers", "copy", true);
 
   await page.go(url("pattern-drawn-lines.html"));
