@@ -16,16 +16,25 @@
   // and takes half of its color away so that nothing leaves the range; FLIP then runs on
   // the whole page and brings it back exactly. invert() with hue-rotate() is
   // its own reverse but clips, which dulls saturated photos. Vivid page colors
-  // do overflow FLIP. They are pulled toward a middle grey by the size of that
+  // do overflow FLIP. They are pulled toward a middle tone by the size of that
   // overflow, so a blue link stays the same blue and gets light enough to read
   // on black. Restored photos never overflow.
+  //
+  // The whole page goes through FLIP on every frame, and without a graphics
+  // card each blend of two layers costs far more than any number of color
+  // steps. So the pull is one see-through layer laid over the flipped page,
+  // worked out from the page's own color: OVERFLOW gives how far red, green and
+  // blue overflow, PULLED the color of the layer and SHARE how solid it is. The
+  // numbers were fitted so that greys and restored photos get no layer at all.
   //
   // Doubling the color again would turn every faint tint of a light page, such
   // as grey-green text or a pale card, into a strong one. So FLIP first weakens
   // the faint colors, and RESTORE strengthens them to match. Near black, small
   // steps between greys are hard to see, so FLIP lifts them a little and
   // RESTORE takes that off again. Lines and cards stand out as before.
-  const WEIGHTS = [.34, .4, .26], FADE = .48, PULL = 1.1, MIDDLE = .55, FAINT = .3, LIFT = .05, NONE = 128 / 255, SPAN = .67;
+  const WEIGHTS = [.34, .4, .26], FADE = .48, FAINT = .3, LIFT = .05, NONE = 128 / 255, SPAN = .67;
+  const OVERFLOW = [[1.462, -1.4955, -.9528, -.2119], [-1.9062, 1.4717, -1.0686, -.2565], [-.8115, -.9569, 1.1268, -.1296]];
+  const PULLED = [[3.349, -.113, .069, .5365], [-.024, 5, .058, .5473], [-.0765, -.165, 5, .5943]], SHARE = [1, 1, 1.395, 0];
   const tableOf = change => Array.from({ length: 256 }, (_, i) => +Math.min(1, Math.max(0, change(i / 255))).toFixed(5));
   const readTable = (table, value) => { const at = Math.min(1, Math.max(0, value)) * 255, i = Math.min(254, Math.floor(at)); return table[i] + (table[i + 1] - table[i]) * (at - i); };
   const signed = change => value => NONE + SPAN * Math.sign(value - NONE) * change(Math.abs(value - NONE) / SPAN);
@@ -47,8 +56,9 @@
   });
   const flipColor = color => recolor(color, channels => {
     const grey = greyOf(channels), raw = joined(...[channels[0], channels[2]].map(value => eased(CALM, value - grey))).map(value => 1 - grey + value / FADE);
-    const over = raw.reduce((sum, value) => sum + Math.max(0, value - 1), 0);
-    return raw.map(value => readTable(LIGHTEN, Math.min(1, Math.max(0, value)) * Math.max(0, 1 - PULL * over) + PULL * MIDDLE * over + Math.max(0, value - 1)));
+    const mixed = (rows, from) => rows.map(row => Math.min(1, Math.max(0, from.reduce((sum, value, i) => sum + value * row[i], row[3]))));
+    const over = mixed(OVERFLOW, channels), layer = mixed(PULLED, over), [share] = mixed([SHARE], over);
+    return raw.map((value, i) => readTable(LIGHTEN, value) * (1 - share) + layer[i] * share);
   });
   const line = values => values.map(value => +value.toFixed(5)).join(" ");
   const splitRows = (turned, share) => [
@@ -75,7 +85,6 @@
   };
   const matrix = (values, rest) => make("feColorMatrix", { type: "matrix", values, ...rest });
   const makeFilter = (id, steps, rest) => make("filter", { id, x: "0", y: "0", width: "1", height: "1", "color-interpolation-filters": "sRGB", ...rest }, steps);
-  const opaque = values => values.replace(/0 0 0 1 0$/, "0 0 0 0 1");
   const darken = (shares, result) => [
     make("feComponentTransfer", { in: "grey", result: `${result}Share` }, ["R", "G", "B"].map(channel => make(`feFunc${channel}`, { type: "table", tableValues: shares }))),
     make("feComposite", { operator: "arithmetic", in: "SourceGraphic", in2: `${result}Share`, k1: "1", k2: "0", k3: "0", k4: "0", result })
@@ -142,19 +151,16 @@
 
   function addFilter(scope) {
     if (scope.getElementById(FILTER)) return;
-    const each = (own, shared, offset) => [0, 1, 2].map(row => [0, 1, 2].map(i => +((i === row ? own : 0) + shared).toFixed(4)).join(" ") + ` 0 ${offset}`).join(" ") + " 0 0 0 0 1";
+    const rows = (list, alpha) => [...list, alpha].map(([red, green, blue, offset]) => `${red} ${green} ${blue} 0 ${offset}`).join(" ");
     const svg = make("svg", { id: "oled-night-flip-svg", "aria-hidden": "true", width: "0", height: "0" }, [
       makeFilter(FILTER, [
-        matrix(opaque(splitRows(false, 1)), { in: "SourceGraphic" }),
-        byTable(CALM, "GB", { result: "calm" }),
-        matrix(joinRows(true, 1 / FADE, 1), { in: "calm", result: "flipped" }),
-        matrix(joinRows(true, 1 / FADE, 0), { in: "calm", result: "over" }),
-        matrix(each(0, -PULL, 1), { in: "over", result: "keep" }),
-        matrix(each(1, PULL * MIDDLE, 0), { in: "over", result: "add" }),
-        make("feComposite", { operator: "arithmetic", in: "flipped", in2: "keep", k1: "1", k2: "0", k3: "0", k4: "0", result: "pulled" }),
-        make("feComposite", { operator: "arithmetic", in: "pulled", in2: "add", k1: "0", k2: "1", k3: "1", k4: "0" }),
-        byTable(LIGHTEN, "RGB", { result: "light" }),
-        make("feComposite", { operator: "in", in: "light", in2: "SourceGraphic" })
+        matrix(splitRows(false, 1), { in: "SourceGraphic" }),
+        byTable(CALM, "GB"),
+        matrix(joinRows(true, 1 / FADE, 1)),
+        byTable(LIGHTEN, "RGB", { result: "flipped" }),
+        matrix(rows(OVERFLOW, [0, 0, 0, 1]), { in: "SourceGraphic" }),
+        matrix(rows(PULLED, SHARE), { result: "pull" }),
+        make("feComposite", { operator: "atop", in: "pull", in2: "flipped" })
       ]),
       makeFilter(BACK, [byTable(LOWER, "RGB", { in: "SourceGraphic" }), matrix(splitRows(true, FADE)), byTable(REVIVE, "GB"), matrix(joinRows(false, 1, 0))]),
       makeFilter(DEEPEN, [greyStep(), ...darken(DIM, "dim")])
