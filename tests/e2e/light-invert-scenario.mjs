@@ -410,6 +410,15 @@ export async function lightInvertScenario({ send, page, site, check, setSettings
   }
   await reads("copy below those photos", "copy", true);
 
+  await page.go(url("pattern-drawn-lines.html"));
+  await sleep(1200);
+  for (const [id, label] of [["below", "a line drawn below it"], ["upward", "a line drawn upward"], ["share", "a line in a share of it"], ["filled", "a gradient fill"]])
+    await reads(`a link with ${label}`, id, id === "filled" ? undefined : true);
+  const sized = (await look("spot")).face;
+  check("light invert: a background photo sized in pixels keeps its colors", near(sized, PHOTO, 12), show(sized));
+  await reads("words over a background photo sized in pixels", "sizedWords");
+  await reads("copy below that photo", "copy", true);
+
   await page.go(url("pattern-photo-panels.html"));
   await reads("a choice on a light panel over a photo", "choice", true);
   await reads("copy on a light panel over a photo", "note", true);

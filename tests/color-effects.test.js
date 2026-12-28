@@ -49,6 +49,24 @@ assert.equal(colors.mapShadow("none", "oled"), null);
 
 // Gradient backdrop reports the lightest opaque stop.
 assert.deepEqual(colors.gradientBackdrop("linear-gradient(rgb(0, 0, 0), rgb(250, 250, 250))"), { r: 250, g: 250, b: 250, a: 1 });
+
+// A gradient that only draws a line leaves the text on what is behind it.
+for (const line of [
+  "linear-gradient(rgba(0, 0, 0, 0) calc(100% - 2px), rgb(140, 14, 22) 0px)",
+  "linear-gradient(to top, rgb(140, 14, 22) 2px, rgba(0, 0, 0, 0) 2px)",
+  "linear-gradient(90deg, rgb(140, 14, 22) 0px, rgb(140, 14, 22) 4px, rgba(0, 0, 0, 0) 4px)",
+  "linear-gradient(rgba(0, 0, 0, 0) 92%, rgb(20, 40, 120) 92%)",
+]) assert.equal(colors.gradientSurface(line), null, line);
+for (const fill of [
+  "linear-gradient(rgb(140, 14, 22), rgb(140, 14, 22))",
+  "linear-gradient(rgba(0, 0, 0, 0) 60%, rgb(140, 14, 22) 60%)",
+  "linear-gradient(rgba(0, 0, 0, 0), rgb(140, 14, 22))",
+  "linear-gradient(rgba(0, 0, 0, 0), rgb(140, 14, 22) 50%, rgba(0, 0, 0, 0))",
+  "linear-gradient(rgb(140, 14, 22) 2px, rgb(140, 14, 22) 90%)",
+  "linear-gradient(rgba(0, 0, 0, 0) 1em, rgb(140, 14, 22) 1em)",
+  "radial-gradient(rgb(140, 14, 22) 5%, rgba(0, 0, 0, 0) 5%)",
+  "linear-gradient(rgba(0, 0, 0, 0) 95%, rgb(1, 2, 3) 95%), linear-gradient(rgb(140, 14, 22), rgb(140, 14, 22))",
+]) assert.deepEqual(colors.gradientSurface(fill), { r: 140, g: 14, b: 22, a: 1 }, fill);
 assert.equal(colors.parseColor("rgb(1 2 3 / 50%)").a, 0.5);
 console.log("color-effects: 11 assertions passed");
 

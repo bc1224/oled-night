@@ -468,6 +468,52 @@
     return lightest;
   }
 
+  // A gradient can draw nothing but a thin line: an underline, an accent down
+  // one side, a grid. It is no surface for the text of its box. Lengths count
+  // against a short box, so a line in pixels has to be thin there as well.
+  const LINE_SHARE = .2, SHORT_BOX = 24;
+
+  function drawsLine(layer) {
+    const inside = /^\s*(?:repeating-)?linear-gradient\((.*)\)\s*$/is.exec(layer)?.[1];
+    if (!inside) return false;
+    const stops = [];
+    for (const part of imageLayers(inside)) {
+      const token = (part.match(COLOR_TOKEN) || [])[0], color = token && parseColor(token);
+      if (!color) {
+        if (stops.length) return false;
+        continue;
+      }
+      const at = part.replace(token, "").trim();
+      const spots = at ? at.match(/calc\([^()]*\)|\S+/gi).map(stopShare) : [null];
+      if (spots.some(Number.isNaN)) return false;
+      for (const spot of spots) stops.push({ clear: color.a < .08, at: spot });
+    }
+    if (stops.length < 2 || stops.slice(1, -1).some(stop => stop.at === null)) return false;
+    stops[0].at ??= 0;
+    stops.at(-1).at ??= 1;
+    // A stop placed before the one ahead of it moves up to it.
+    let last = 0, painted = stops[0].clear ? 0 : Math.max(0, stops[0].at);
+    for (const [index, stop] of stops.entries()) {
+      const at = Math.min(1, Math.max(last, stop.at));
+      if (index && !(stop.clear && stops[index - 1].clear)) painted += at - last;
+      last = at;
+    }
+    if (!stops.at(-1).clear) painted += 1 - last;
+    return painted > 0 && painted <= LINE_SHARE;
+  }
+
+  function stopShare(text) {
+    const sum = /^calc\(\s*(-?[\d.]+)%\s*([+-])\s*([\d.]+)px\s*\)$/i.exec(text);
+    if (sum) return parseFloat(sum[1]) / 100 + (sum[2] === "-" ? -1 : 1) * parseFloat(sum[3]) / SHORT_BOX;
+    const plain = /^(-?[\d.]+)(px|%)$/i.exec(text);
+    return plain ? parseFloat(plain[1]) / (plain[2] === "%" ? 100 : SHORT_BOX) : NaN;
+  }
+
+  // What a gradient puts behind the text of its box, if anything.
+  function gradientSurface(value) {
+    return gradientBackdrop(imageLayers(String(value || "")).filter(layer => !drawsLine(layer)).join(","));
+  }
+
   function isProtectedMediaTag(tagName) {
     const tag = String(tagName || "").toLowerCase();
     return ["img", "picture", "video", "canvas", "svg", "iframe", "object", "embed", "shreddit-player", "shreddit-async-loader", "shreddit-media-lightbox", "zoomable-img"].includes(tag)
@@ -503,5 +549,5 @@
     return "";
   }
 
-  scope.OledNightColors = { siteProfile, isAmazonStore, parseColor, luminance, chroma, textTier, mapBrandBand, mapIconPaint, mapDataPaint, mapBackground, mapForeground, mapBorder, mapGradient, mapShadow, liftShadow, liftControlFace, softenControlFace, gradientBackdrop, provenDarkColor, provenDarkImage, isProtectedMediaTag, usesNativeSafeMode, usesNativeChatTheme };
+  scope.OledNightColors = { siteProfile, isAmazonStore, parseColor, luminance, chroma, textTier, mapBrandBand, mapIconPaint, mapDataPaint, mapBackground, mapForeground, mapBorder, mapGradient, mapShadow, liftShadow, liftControlFace, softenControlFace, gradientSurface, gradientBackdrop, provenDarkColor, provenDarkImage, isProtectedMediaTag, usesNativeSafeMode, usesNativeChatTheme };
 })(globalThis);

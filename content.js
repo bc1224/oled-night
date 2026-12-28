@@ -682,7 +682,7 @@
     let picture = pictures.get(url);
     if (picture) return picture;
     if (pictures.size >= MAX_PICTURES) pictures.delete(pictures.keys().next().value);
-    picture = { state: "pending", settled: false, width: 0, height: 0, opaque: false, flat: null, users: new Set() };
+    picture = { state: "pending", settled: false, read: false, width: 0, height: 0, opaque: false, flat: null, users: new Set() };
     pictures.set(url, picture);
     const image = new Image();
     image.onerror = () => { picture.state = "failed"; picture.settled = true; repaintPictureUsers(picture); };
@@ -694,7 +694,7 @@
         const context = new OffscreenCanvas(size, size).getContext("2d", { willReadFrequently: true });
         context.drawImage(bitmap, 0, 0);
         bitmap.close();
-        Object.assign(picture, describePixels(context.getImageData(0, 0, size, size).data));
+        Object.assign(picture, { read: true }, describePixels(context.getImageData(0, 0, size, size).data));
         if (picture.opaque) repaintPictureUsers(picture);
       } catch {} finally { picture.settled = true; picture.users.clear(); }
     };
@@ -753,7 +753,9 @@
     if (picture?.state === "failed") return "void";
     if (picture && element && picture.users.size < 256 && !picture.settled) picture.users.add(element);
     const fills = layer.size === "cover" || layer.size === "100% 100%" || !layer.across && !layer.down && /contain|100%/.test(layer.size);
-    if (!fills) {
+    // The pixels of a photo from another host can't be read, so nothing more
+    // will be known about it. One sized to its box is there to fill it.
+    if (!fills && !(picture && !picture.read && !layer.washed && sizedToBox(layer.size, width, height))) {
       // A repeating tile under a nearly solid wash is only a faint texture.
       if (!picture?.opaque || layer.washed) return null;
       const [x, y = "auto"] = layer.size.split(/\s+/), natural = picture.width / picture.height;
@@ -766,6 +768,12 @@
       if (!(layer.across || tileWidth >= width * .9) || !(layer.down || tileHeight >= height * .9)) return null;
     }
     return picture?.flat || "photo";
+  }
+
+  function sizedToBox(size, width, height) {
+    const sides = /^([\d.]+)px\s+([\d.]+)px$/.exec(size);
+    if (!sides || width < 120 || height < 60) return false;
+    return [parseFloat(sides[1]) / width, parseFloat(sides[2]) / height].every(share => share >= .9 && share <= 1.1);
   }
 
   function backgroundPaint(computed, element = null) {
@@ -883,7 +891,7 @@
         if (paint.image) return { image: true };
         if (paint.flat) return { color: paint.flat };
       } else if (!thinBackgroundLayers(computed)) {
-        const stop = colors.gradientBackdrop(image);
+        const stop = colors.gradientSurface(image);
         if (stop) return { color: stop };
       }
     }
