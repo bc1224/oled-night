@@ -619,7 +619,8 @@ try {
       const covers = await page.eval(`(() => {
         const css = (id, pseudo) => getComputedStyle(document.getElementById(id), pseudo);
         return { border: css("borderCover").borderTopColor, shadow: css("shadowCover").boxShadow, outline: css("outlineCover").outlineColor,
-          gradient: css("gradientCover").backgroundImage, block: css("blockCover").backgroundColor, tail: css("tail", "::after").backgroundColor,
+          gradient: css("gradientCover").backgroundImage, block: css("blockCover").backgroundColor,
+          "text-height block": css("fittedCover").backgroundColor, "small block": css("smallCover").backgroundColor, tail: css("tail", "::after").backgroundColor,
           edge: css("edge", "::after").borderTopColor, wrapper: css("wrapCover").backgroundColor, shell: css("shell").backgroundColor, ring: css("ring").borderTopColor };
       })()`);
       // A ring that separates two overlapping faces on a light page stays a line.
@@ -628,6 +629,10 @@ try {
         check(`${theme} page: ${kind} cover matches the black page`, /rgb\(0, 0, 0\)/.test(value), value);
       const card = await paint("card", "borderTopColor");
       check(`${theme} page: a card outline is not mistaken for a cover`, card !== "rgb(0, 0, 0)", card);
+      if (theme === "light") {
+        const fill = await paint("fill", "backgroundColor");
+        check("light page: a bar in the page's color stays visible in its track", lum(fill) > .4, fill);
+      }
     }
     // Dark pages often leave inherited text in the page's own color. The text is
     // lightened, so marks drawn in that color must follow it, not the page.

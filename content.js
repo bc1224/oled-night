@@ -828,6 +828,16 @@
       (parseFloat(style.borderTopWidth) >= 4 || parseFloat(style.outlineWidth) >= 4 && style.outlineStyle !== "none");
   }
 
+  // The same cut made with a filled patch: page-colored, laid over a shape and
+  // rounded on the one corner that faces it. Bars and dots round none, two or
+  // four corners, so a patch that happens to be their size is not one of them.
+  function isCornerPatch(style, ctx) {
+    if (style.position !== "absolute" || style.backgroundImage !== "none") return false;
+    const page = ctx.pageColor, paint = colorsApi().parseColor(style.backgroundColor);
+    return page?.a >= .95 && paint?.a >= .95 && ["r", "g", "b"].every(channel => paint[channel] === page[channel]) &&
+      ["TopLeft", "TopRight", "BottomRight", "BottomLeft"].filter(corner => parseFloat(style[`border${corner}Radius`]) > 0).length === 1;
+  }
+
   function hasImageBackdrop(computed) {
     return backgroundPaint(computed).image;
   }
@@ -1434,7 +1444,7 @@
   // or extra layout measurements. Ordinary panels and standalone separators
   // do not have this nested thin-track shape.
   function isDataFill(element, computed, ctx, pseudo = false) {
-    if (computed.backgroundImage !== "none" || paintsInk(computed, pseudo ? undefined : element)) return false;
+    if (computed.backgroundImage !== "none" || paintsInk(computed, pseudo ? undefined : element) || isCornerPatch(computed, ctx)) return false;
     if (!pseudo && (element.childElementCount || element.textContent.trim())) return false;
     if (!pseudo && element.matches("input, select, textarea")) return false;
     const paint = colorsApi().parseColor(computed.backgroundColor);
@@ -1554,7 +1564,7 @@
   function smallMark(element, computed, ctx) {
     if (element.childElementCount || computed.backgroundImage !== "none" || element.textContent.trim()) return null;
     const w = parseFloat(computed.width), h = parseFloat(computed.height);
-    if (!(w >= 4 && w <= 12 && h >= 4 && h <= 12)) return null;
+    if (!(w >= 4 && w <= 12 && h >= 4 && h <= 12) || isCornerPatch(computed, ctx)) return null;
     const colors = colorsApi(), paint = colors.parseColor(computed.backgroundColor);
     if (!paint || paint.a < .5 || colors.chroma(paint) > .15 || paintsInk(computed, element) || isStateMarker(element, computed) ||
         SIDES.some(([side]) => computed[`border${side}Style`] !== "none" && parseFloat(computed[`border${side}Width`]) > 0) ||
