@@ -210,6 +210,25 @@ export async function lightInvertScenario({ send, page, site, check, setSettings
   await reads("a dark section added later stays dark with light text", "lateText", true);
   await isPhoto("a photo added later", "latePhoto");
 
+  // The same rows must cost the same in one long list as in many short ones:
+  // reading a row may not depend on how many rows stand beside it.
+  await send("Performance.enable", {}, page.sessionId);
+  const scriptTime = async () => (await send("Performance.getMetrics", {}, page.sessionId)).result.metrics.find(metric => metric.name === "ScriptDuration").value * 1000;
+  const addRows = async lists => {
+    await page.eval("(() => { const list = document.createElement('div'); list.id = 'list'; document.body.append(list); })()");
+    await sleep(500);
+    const before = await scriptTime();
+    await page.eval(`(() => { const rows = "<div><p><b>x</b></p></div>".repeat(6000 / ${lists}); document.getElementById("list").innerHTML = ${lists} > 1 ? ("<section>" + rows + "</section>").repeat(${lists}) : rows; })()`);
+    await sleep(800);
+    const spent = await scriptTime() - before;
+    await page.eval("document.getElementById('list').remove(); 1");
+    await sleep(200);
+    return spent;
+  };
+  const oneList = [], manyLists = [];
+  for (let round = 0; round < 4; round++) { oneList.push(await addRows(1)); manyLists.push(await addRows(100)); }
+  check("light invert: a long list costs no more to read than the same rows in short lists", Math.min(...oneList) < Math.min(...manyLists) * 1.8, `one list ${oneList.map(Math.round).join(" ")} ms, short lists ${manyLists.map(Math.round).join(" ")} ms`);
+
   await page.eval("const many = document.createElement('div'); many.id = 'many'; many.innerHTML = '<div><p><b>x</b></p></div>'.repeat(3000); document.body.append(many); window.ticks = 0; window.ticker = setInterval(() => { document.body.className = 'tick' + ticks++; }, 8); 1");
   await sleep(300);
   await page.eval(`(() => { document.getElementById("slot").insertAdjacentHTML("beforeend", '<button id="busy" class="btn" style="background:#e20074;color:#fff">Buy</button>'); return 1; })()`);

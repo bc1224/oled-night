@@ -15,8 +15,6 @@
     firstChild = own("Element", "firstElementChild"), parent = own("Node", "parentElement"), text = own("Node", "textContent");
   const isForm = node => node.localName === "form";
 
-  // Each property is read by name on purpose: whole-page readings run these
-  // for every element, and one shared lookup by variable name is far slower.
   scope.OledNightRead = {
     idOf: node => isForm(node) ? id(node) : node.id,
     classOf: node => isForm(node) ? className(node) : node.className,

@@ -982,9 +982,18 @@
       for (const child of children) pending.push([child, next]);
     }
 
-    function plan(root, writes) {
+    function coveredIn(parent, batch) {
+      const layered = batch.layered ||= new Map();
+      if (!layered.has(parent)) { const covered = new Set(); findLayered([...flatChildren(parent)], covered); layered.set(parent, covered); }
+      return layered.get(parent);
+    }
+
+    // Roots read together share what is the same for all of them. A list can
+    // add thousands of rows at once, and each would search the whole page.
+    function plan(root, writes, batch = {}) {
       choices = new WeakMap();
-      const backdrops = new Map(), job = { pending: [], writes, backdrops, canvases: [...document.querySelectorAll("canvas")].filter(canvas => !canvasKinds.get(canvas)?.own).slice(0, 12), overlays: findOverlays(root, backdrops), kept: gather(root, preserve), raised: gather(root, ":modal, :popover-open, :fullscreen") };
+      batch.canvases ||= [...document.querySelectorAll("canvas")].filter(canvas => !canvasKinds.get(canvas)?.own).slice(0, 12);
+      const backdrops = new Map(), job = { pending: [], writes, backdrops, canvases: batch.canvases, overlays: findOverlays(root, backdrops), kept: gather(root, preserve), raised: gather(root, ":modal, :popover-open, :fullscreen") };
       const state = root === document.body ? { flipped: true, own: false } : inside.get(flatParent(root)) || { flipped: true, own: false };
       if (root === document.body) {
         inside.set(root, state);
@@ -999,7 +1008,7 @@
       else {
         // The layer or photo behind this root may lie outside it.
         if (drawnOver.has(root)) job.overlays.add(root);
-        else if (state.flipped && !state.own) findLayered([...flatChildren(flatParent(root))], job.overlays);
+        else if (state.flipped && !state.own && coveredIn(flatParent(root), batch).has(root)) job.overlays.add(root);
         job.pending.push([root, state]);
       }
       return job;
@@ -1105,10 +1114,11 @@
           settled = true;
         }
       }
+      const batch = {};
       if (!roots.has(document.body)) for (const root of roots) {
         let covered = false;
         for (let parent = flatParent(root); parent && !covered; parent = flatParent(parent)) covered = roots.has(parent);
-        if (!covered) walk(plan(root, writes));
+        if (!covered) walk(plan(root, writes, batch));
       }
       apply(writes);
       if (recheck) for (const [element] of writes) newer.add(element);
