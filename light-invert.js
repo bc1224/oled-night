@@ -1,5 +1,6 @@
 (function () {
   "use strict";
+  const { idOf, childrenOf, childCountOf, childNodesOf, textOf, styleOf, parentOf } = globalThis.OledNightRead;
 
   // Invert for light pages. One filter on the root flips the whole page, and a
   // second flip ("turn") gives a region its own colors back: photos, dark
@@ -207,11 +208,11 @@
     sheet.textContent = pageRules(layer);
     let shadowSheet = null, frame = 0, timer = 0, stopped = false, backed = false, settled = false;
 
-    const flatParent = node => node.assignedSlot || (node.parentNode instanceof ShadowRoot ? node.parentNode.host : node.parentElement);
+    const flatParent = node => node.assignedSlot || (node.parentNode instanceof ShadowRoot ? node.parentNode.host : parentOf(node));
     const flatChildren = node => {
       if (node.shadowRoot) return node.shadowRoot.children;
       if (node.localName === "slot") { const given = node.assignedElements(); if (given.length) return given; }
-      return node.children;
+      return childrenOf(node);
     };
     const dark = color => colors.luminance(color) < .2;
     const vivid = color => colors.chroma(color) > .45;
@@ -237,7 +238,7 @@
       const placed = new Map([[element, position !== "static"]]);
       const walker = document.createTreeWalker(element, NodeFilter.SHOW_ELEMENT);
       for (let node = walker.nextNode(), seen = 0; node && seen < 4000 && !moves; node = walker.nextNode(), seen++) {
-        const own = getComputedStyle(node), anchored = placed.get(node.parentElement);
+        const own = getComputedStyle(node), anchored = placed.get(parentOf(node));
         placed.set(node, anchored || own.position !== "static" || own.transform !== "none");
         if (own.position === "static") continue;
         if (!holds && own.position === "fixed" && own.display !== "none") moves = true;
@@ -251,11 +252,11 @@
     // pulls up over it, such as a row of cards over the lower edge of a hero.
     // The parts of such a region are then given their own colors one by one.
     // A box without height can still hold content, such as a logo over a menu.
-    const extent = element => { const box = element.getBoundingClientRect(); return box.height > 1 ? box : [...element.children].slice(0, 6).map(child => child.getBoundingClientRect()).find(r => r.height > 1 && r.width > 1) || box; };
+    const extent = element => { const box = element.getBoundingClientRect(); return box.height > 1 ? box : [...childrenOf(element)].slice(0, 6).map(child => child.getBoundingClientRect()).find(r => r.height > 1 && r.width > 1) || box; };
     function isOverlapped(element, raise, flat) {
       const box = element.getBoundingClientRect();
       let onTop = null;
-      for (let node = element, depth = 0; node && node !== document.body && depth < 8; node = node.parentElement, depth++) {
+      for (let node = element, depth = 0; node && node !== document.body && depth < 8; node = parentOf(node), depth++) {
         if (depth) { const facts = layering(node, getComputedStyle(node)); if (facts.stacks) return false; }
         // Such as a logo before a menu that has items as wide as the header.
         if (flat) for (let other = node.previousElementSibling, seen = 0; other && seen < 12; other = other.previousElementSibling, seen++) {
@@ -292,7 +293,7 @@
       const box = element.getBoundingClientRect();
       if (!box.width || !box.height) return;
       let onTop = null;
-      for (let node = element, depth = 0; node && node !== document.body && depth < 14; node = node.parentElement, depth++) {
+      for (let node = element, depth = 0; node && node !== document.body && depth < 14; node = parentOf(node), depth++) {
         if (depth) { const facts = layering(node, getComputedStyle(node)); if (facts.stacks || facts.position !== "static") return; }
         for (let other = node.previousElementSibling, seen = 0; other && seen < 12; other = other.previousElementSibling, seen++) {
           if (SKIP.test(other.localName)) continue;
@@ -321,12 +322,12 @@
       for (const layer of layers) {
         const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
         for (let seen = 0; seen < 300 && all < 600 && walker.nextNode(); seen++) {
-          const length = walker.currentNode.data.trim().length, holder = walker.currentNode.parentElement;
+          const length = walker.currentNode.data.trim().length, holder = parentOf(walker.currentNode);
           if (!length || !holder || SKIP.test(holder.localName)) continue;
           const r = holder.getBoundingClientRect();
           if (r.width <= 2 || r.height <= 2 || r.right <= box.left || r.left >= box.right || r.bottom <= box.top || r.top >= box.bottom || !shown(holder)) continue;
           let plate = false;
-          for (let node = holder; node && node !== photo && !plate; node = node === layer ? null : node.parentElement) {
+          for (let node = holder; node && node !== photo && !plate; node = node === layer ? null : parentOf(node)) {
             const style = getComputedStyle(node);
             plate = style.backgroundImage !== "none" || (colors.parseColor(style.backgroundColor)?.a ?? 0) >= .5;
           }
@@ -354,11 +355,11 @@
         const box = photo.getBoundingClientRect();
         if (box.width < 160 || box.height < 90 || !shown(photo) || photo.localName === "img" && staysFlipped(photo) || photo.localName === "canvas" && !canvasKinds.get(photo)?.own) continue;
         const over = [], near = [];
-        for (let node = photo, depth = 0; node.parentElement && node.parentElement !== document.body && depth < 8; node = node.parentElement, depth++) {
-          const frame = node.parentElement.getBoundingClientRect();
+        for (let node = photo, depth = 0; parentOf(node) && parentOf(node) !== document.body && depth < 8; node = parentOf(node), depth++) {
+          const frame = parentOf(node).getBoundingClientRect();
           if (frame.width * frame.height > box.width * box.height * 3) break;
-          if ([...node.parentElement.children].filter(other => !SKIP.test(other.localName)).length > 12) continue;
-          for (const other of node.parentElement.children) {
+          if ([...childrenOf(parentOf(node))].filter(other => !SKIP.test(other.localName)).length > 12) continue;
+          for (const other of childrenOf(parentOf(node))) {
             if (other === node || SKIP.test(other.localName)) continue;
             const r = other.getBoundingClientRect(), area = r.width * r.height;
             if (!area) continue;
@@ -560,14 +561,14 @@
       const box = element.getBoundingClientRect();
       if (URL_PAINT.test(style.content) && !/\.svg|image\/svg/i.test(style.content)) return box.width >= 60 && box.height >= 40;
       if (box.width < 24 || box.height < 24) return false;
-      const bare = !element.textContent.trim(), large = box.width >= 120 && box.height >= 60;
+      const bare = !textOf(element).trim(), large = box.width >= 120 && box.height >= 60;
       if (URL_PAINT.test(style.backgroundImage) && !/\.svg|image\/svg/i.test(style.backgroundImage)) {
         if (large && style.backgroundImage.includes("image-set(")) return bare || !darkText([element], element, box);
         if (bare && (style.backgroundSize === "cover" || /\.(?:jpe?g|webp|avif)\b/i.test(style.backgroundImage))) return true;
       }
       if (!large) return false;
       if (bare && URL_PAINT.test(style.borderImageSource)) return true;
-      if (element.childElementCount > 12) return false;
+      if (childCountOf(element) > 12) return false;
       for (const pseudo of pseudosOf(element)) {
         if (bare && URL_PAINT.test(pseudo.content) && !/\.svg|image\/svg/i.test(pseudo.content)) return true;
         if (URL_PAINT.test(pseudo.backgroundImage) && surfaceOf(pseudo)?.image && parseFloat(pseudo.width) >= box.width * .95 && parseFloat(pseudo.height) >= box.height * .95 && +pseudo.opacity >= .5) return !darkText([element], element, box);
@@ -607,9 +608,9 @@
     function findLayered(children, overlays) {
       if (children.length < 2 || children.length > 12) return;
       for (const layer of children) {
-        if (layer.childElementCount > 1 || SKIP.test(layer.localName) || layer.matches(MEDIA)) continue;
+        if (childCountOf(layer) > 1 || SKIP.test(layer.localName) || layer.matches(MEDIA)) continue;
         const style = getComputedStyle(layer);
-        if (style.position !== "absolute" && style.position !== "fixed" || layer.textContent.trim()) continue;
+        if (style.position !== "absolute" && style.position !== "fixed" || textOf(layer).trim()) continue;
         const box = layer.getBoundingClientRect(), drawn = layer.localName === "svg" ? layer : layer.querySelector(":scope > svg");
         const color = drawn ? shapeColor(drawn, box) : surfaceOf(style)?.color;
         if (!color || !dark(color) && !vivid(color)) continue;
@@ -661,7 +662,7 @@
     // colors of a product. Black and white ones keep their colors as well.
     let choices = new WeakMap();
     function isChoice(element) {
-      for (let node = element.parentElement, depth = 0; node && depth < 6; node = node.parentElement, depth++) {
+      for (let node = parentOf(element), depth = 0; node && depth < 6; node = parentOf(node), depth++) {
         const peers = node.getElementsByTagName(element.localName), key = `${element.localName} ${element.offsetWidth} ${element.offsetHeight}`;
         if (peers.length > 120) return false;
         let known = choices.get(node);
@@ -670,7 +671,7 @@
         const seen = new Set();
         let colored = 0;
         for (const peer of peers) {
-          if (peer.childElementCount > 1 || peer.textContent.trim() || Math.abs(peer.offsetWidth - element.offsetWidth) > 1 || Math.abs(peer.offsetHeight - element.offsetHeight) > 1) continue;
+          if (childCountOf(peer) > 1 || textOf(peer).trim() || Math.abs(peer.offsetWidth - element.offsetWidth) > 1 || Math.abs(peer.offsetHeight - element.offsetHeight) > 1) continue;
           const paint = getComputedStyle(peer).backgroundColor, color = seen.has(paint) ? null : colors.parseColor(paint);
           if (!(color?.a >= .9)) continue;
           seen.add(paint);
@@ -685,23 +686,23 @@
     const ratio = (a, b) => { const [x, y] = [colors.luminance(a), colors.luminance(b)]; return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
     const rgbOf = value => typeof value === "string" ? colors.parseColor(value) : value;
     const CLEAR = "rgba(0, 0, 0, 0)", BUTTON = 'button, a, [role="button"], input[type="submit"], input[type="button"]';
-    const mayWearCoat = (element, style) => element.matches(BUTTON) || style.position !== "static" && element.childElementCount <= 3 && element.offsetHeight <= 200 && (hasText(element) ? pale(colors.parseColor(style.color)) : element.offsetHeight <= 88 && element.offsetHeight > 12);
+    const mayWearCoat = (element, style) => element.matches(BUTTON) || style.position !== "static" && childCountOf(element) <= 3 && element.offsetHeight <= 200 && (hasText(element) ? pale(colors.parseColor(style.color)) : element.offsetHeight <= 88 && element.offsetHeight > 12);
     function wantsOwnColors(element, style, own) {
       const bare = style.backgroundColor === CLEAR && style.backgroundImage === "none";
       const surface = bare ? (own || mayWearCoat(element, style) ? coatOf(element) : null) || (!own && style.position !== "static" ? nightCoat(element) : null) : surfaceOf(style);
       if (!surface) return { own };
       const box = element.getBoundingClientRect(), unknown = !box.width;
-      const small = unknown ? !element.childElementCount : box.height <= 88 && box.width <= (element.matches(BUTTON) ? 960 : 480);
+      const small = unknown ? !childCountOf(element) : box.height <= 88 && box.width <= (element.matches(BUTTON) ? 960 : 480);
       if (surface.image) return { image: true, own: own || unknown || box.width >= 120 && box.height >= 60 };
       const color = surface.color;
       const field = () => element.matches("input, textarea, select") || small && !!element.querySelector("input:not([type=hidden]), textarea");
       if (own) return { own: vivid(color) || colors.luminance(color) <= .45 || small && !field(), color };
       // A small empty block of color is a key or a choice of color.
-      const swatch = !unknown && box.width <= 40 && box.height <= 40 && colors.chroma(color) > .15 && element.childElementCount < 2 && !element.textContent.trim();
+      const swatch = !unknown && box.width <= 40 && box.height <= 40 && colors.chroma(color) > .15 && childCountOf(element) < 2 && !textOf(element).trim();
       // A dark brand color, such as a green logo plate or a bar, stays as it is
       // while it is light enough to see on black.
       const tinted = dark(color) && colors.chroma(color) > .2 && (colors.luminance(color) >= .06 || (unknown || box.width > 240) && !element.matches(BUTTON));
-      const choice = !swatch && !unknown && box.width >= 8 && box.width <= 40 && box.height >= 8 && box.height <= 40 && element.childElementCount < 2 && !element.textContent.trim() && isChoice(element);
+      const choice = !swatch && !unknown && box.width >= 8 && box.width <= 40 && box.height >= 8 && box.height <= 40 && childCountOf(element) < 2 && !textOf(element).trim() && isChoice(element);
       // A tone in the middle hardly changes when flipped, but its label does.
       const tint = colors.chroma(color) > .2 && hasText(element) ? colors.parseColor(style.color) : null;
       const label = tint && ratio(color, tint) >= 4 && ratio(rgbOf(flipColor(color)), rgbOf(flipColor(tint))) < 3.5;
@@ -747,7 +748,7 @@
           const style = getComputedStyle(node, side);
           if (style.content !== "none" && paints(style) && parseFloat(style.width) >= box.width * .6) return true;
         }
-        const row = node.parentElement?.childElementCount <= 6 ? node.parentElement.children : [];
+        const holder = parentOf(node), row = holder && childCountOf(holder) <= 6 ? childrenOf(holder) : [];
         for (const other of row) {
           if (other === node || SKIP.test(other.localName)) continue;
           const style = getComputedStyle(other);
@@ -768,7 +769,7 @@
       const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
       let light = 0, all = 0;
       for (let seen = 0; seen < 400 && all < 16 && walker.nextNode(); seen++) {
-        const holder = walker.currentNode.parentElement;
+        const holder = parentOf(walker.currentNode);
         if (!walker.currentNode.data.trim() || !holder || SKIP.test(holder.localName)) continue;
         const r = holder.getBoundingClientRect();
         if (r.width <= 2 || r.height <= 2 || r.top < box.top - 1 || r.bottom > box.bottom + 1 || !shown(holder)) continue;
@@ -780,11 +781,11 @@
 
     // An icon painted in its label's color goes with the label.
     function besideLabel(svg) {
-      const home = svg.closest(BUTTON) || svg.parentElement;
+      const home = svg.closest(BUTTON) || parentOf(svg);
       if (!home) return false;
       const walker = document.createTreeWalker(home, NodeFilter.SHOW_TEXT);
       for (let seen = 0; seen < 12 && walker.nextNode(); seen++) {
-        const holder = walker.currentNode.parentElement;
+        const holder = parentOf(walker.currentNode);
         if (!walker.currentNode.data.trim() || !holder || svg.contains(holder)) continue;
         const box = holder.getBoundingClientRect();
         if (box.width > 2 && box.height > 2) return true;
@@ -857,7 +858,7 @@
       if (svg.hasAttribute(TURN)) writes.push([svg, {}]);
     }
 
-    const hasText = element => { for (const node of element.childNodes) if (node.nodeType === 3 && node.data.trim()) return true; return false; };
+    const hasText = element => { for (const node of childNodesOf(element)) if (node.nodeType === 3 && node.data.trim()) return true; return false; };
 
     function decideMedia(element, state, backdrops) {
       if (state.own) return state.flipped ? "1" : "0";
@@ -875,96 +876,110 @@
     const gather = (root, selector) => new Set([...root.matches(selector) ? [root] : [], ...root.querySelectorAll(selector)]);
 
     // Returns false when the time runs out with elements left to read.
-    function walk({ pending, writes, overlays, kept, raised, canvases, backdrops }, deadline = Infinity) {
-      for (let read = 1; pending.length; read++) {
+    function walk(job, deadline = Infinity) {
+      for (let read = 1; job.pending.length; read++) {
         if (read % 32 === 0 && performance.now() > deadline) return false;
-        const [element, state] = pending.pop();
-        if (SKIP.test(element.localName) || element.id?.startsWith("oled-night-")) continue;
-        if (element.matches(MEDIA)) {
-          const turn = decideMedia(element, state, backdrops);
-          // Until it is marked, our own filter hides the page's filter for it.
-          if (!authored.has(element) && !element.hasAttribute(TURN)) element.setAttribute(TURN, "read");
-          const facts = layering(element, getComputedStyle(element));
-          if (turn !== "0" && !facts.stacks && facts.position === "static") uncover(element);
-          writes.push([element, { turn, filter: facts.filter, photo: turn === "deep" ? photoFilter(element, backdrops.get(element)) : null }]);
-          continue;
-        }
-        if (element.localName === "svg") { (state.flipped && !state.own ? paintDrawing : clearDrawing)(element, writes, state, canvases); continue; }
-        if (element.localName === "canvas") {
-          sight.observe(element);
-          const turn = !state.flipped ? null : backdrops.has(element) ? "deep" : state.own || canvasKinds.get(element)?.own ? "1" : null;
-          const facts = turn ? layering(element, getComputedStyle(element)) : null;
-          if (facts && !facts.stacks && facts.position === "static") uncover(element);
-          if (turn || element.hasAttribute(TURN)) writes.push([element, turn ? { turn, filter: facts.filter } : {}]);
-          continue;
-        }
-        if (element.localName.includes("-")) { if (element.shadowRoot) watch(element.shadowRoot); else waitingHosts.add(element); }
-        const painted = element.hasAttribute(PAINT);
-        if (painted) element.setAttribute(PAINT, "read");
-        const style = getComputedStyle(element);
-        const above = raised.has(element);
-        if (overlays.has(element)) drawnOver.add(element); else drawnOver.delete(element);
-        const flipped = above ? false : state.flipped;
-        const base = element.matches(":fullscreen") || (above ? false : state.own || overlays.has(element) || flipped && !state.dim && overDark(element, style, canvases));
-        let { own, color, image } = kept.has(element) ? { own: true } : wantsOwnColors(element, style, base);
-        // A dialog that dims the page is no dark surface for what it holds.
-        const haze = above ? scrimOf(style, .95) : null;
-        if (haze) { own = false; color = null; }
-        if (!own && color && filledByPhoto(element, backdrops)) own = image = true;
-        if (!own && flipped && holdsPicture(element, style)) own = image = true;
-        if (!own && flipped && !color && !element.childElementCount && onlyEmoji(element.textContent)) own = true;
-        // A pale picture in the background is repainted dark, as the flip will
-        // show it, so that everything placed on it flips with the page.
-        let back = null;
-        if (own && image && flipped && !base && /^url\((?:"[^"]*"|[^)"]*)\)$/.test(style.backgroundImage) && darkText([element], element, element.getBoundingClientRect())) {
-          back = `linear-gradient(rgb(232 232 232 / .5), rgb(232 232 232 / .5)), ${style.backgroundImage}, linear-gradient(#fff, #fff), ${style.backgroundImage}`;
-          own = image = false;
-        }
-        const marks = back ? { back } : {}, dim = image || (color ? colors.luminance(color) < .5 : !!state.dim);
-        let next = { flipped, own };
-        if (own === flipped && (own !== base || above || color || base !== state.own || own)) {
-          const facts = layering(element, style), { moves, raise } = reach(element, facts);
-          const split = !moves && raise > 1 && color && style.backgroundImage === "none" && !hasText(element) && isOverlapped(element, raise, facts.position === "static");
-          if (split) for (const side of ["before", "after"]) {
-            const pseudo = getComputedStyle(element, `::${side}`), paint = pseudo.content === "none" ? null : colors.parseColor(pseudo.backgroundColor);
-            if (paint?.a >= .08) marks[side] = (flipped ? restoreColor : flipColor)(paint);
-          }
-          if (!moves && !split && style.display !== "contents") {
-            marks.turn = flipped ? "1" : "2";
-            if (!facts.stacks && facts.position === "static") uncover(element, raise || 1);
-            if (raise) marks.raise = [facts.position === "static" ? "static" : "", raise];
-            marks.filter = facts.filter;
-            next = { flipped: !flipped, own };
-          } else if (color && style.backgroundImage === "none" && !hasText(element)) marks.paint = (flipped ? restoreColor : flipColor)(color);
-          else if (color && style.backgroundImage === "none" && ![...element.children].some(child => child.textContent.trim())) {
-            marks.paint = (flipped ? restoreColor : flipColor)(color);
-            marks.ink = (flipped ? restoreColor : flipColor)(colors.parseColor(style.color));
-          } else if (hasText(element)) next = { flipped, own: !flipped };
-        }
-        // Until it has a mark, the sheet itself flips what lies above the page.
-        if (above && !marks.turn) marks.turn = "0";
-        if (haze && marks.turn === "2") marks.paint = haze;
-        if (!marks.turn && !marks.paint && !back && flipped && !own) {
-          marks.paint = scrimOf(style, .5) || plainTint(element, style, color);
-          const cover = style.position === "fixed";
-          if (cover || element.childElementCount < 40 && element.offsetHeight > 88 && element.offsetWidth > 480) for (const side of ["before", "after"]) {
-            const pseudo = getComputedStyle(element, `::${side}`);
-            if (pseudo.content !== "none") marks[side] = cover && scrimOf(pseudo, 1.01) || plainTint(element, pseudo, colors.parseColor(pseudo.backgroundColor), { width: parseFloat(pseudo.width) || 0, height: parseFloat(pseudo.height) || 0 });
-          }
-        }
-        next.dim = dim;
-        if (!marks.turn && !marks.ink && next.flipped && !next.own && !dim && hasText(element)) {
-          const color = colors.parseColor(style.color);
-          if (pale(color) && !/text/.test(style.webkitBackgroundClip) && !onPlate(element, canvases)) marks.ink = restoreColor(color);
-        }
-        if (lifts.has(element) && !marks.raise) marks.raise = ["", lifts.get(element)];
-        if (Object.values(marks).some(Boolean) || element.hasAttribute(TURN) || element.hasAttribute(RAISE) || painted) writes.push([element, marks]);
-        inside.set(element, next);
-        const children = [...flatChildren(element)];
-        if (next.flipped && !next.own) findLayered(children, overlays);
-        for (const child of children) pending.push([child, next]);
+        const [element, state] = job.pending.pop();
+        guard(element, () => readElement(element, state, job));
       }
       return true;
+    }
+
+    // One element that can't be read must not cost the page its whole reading.
+    // It keeps what the sheet gives it, and the error still gets reported.
+    function guard(element, step) {
+      try { step(); }
+      catch (error) {
+        for (const name of [TURN, PAINT]) if (element.getAttribute(name) === "read") element.removeAttribute(name);
+        reportError(error);
+      }
+    }
+
+    function readElement(element, state, { pending, writes, overlays, kept, raised, canvases, backdrops }) {
+      if (SKIP.test(element.localName) || idOf(element).startsWith("oled-night-")) return;
+      if (element.matches(MEDIA)) {
+        const turn = decideMedia(element, state, backdrops);
+        // Until it is marked, our own filter hides the page's filter for it.
+        if (!authored.has(element) && !element.hasAttribute(TURN)) element.setAttribute(TURN, "read");
+        const facts = layering(element, getComputedStyle(element));
+        if (turn !== "0" && !facts.stacks && facts.position === "static") uncover(element);
+        writes.push([element, { turn, filter: facts.filter, photo: turn === "deep" ? photoFilter(element, backdrops.get(element)) : null }]);
+        return;
+      }
+      if (element.localName === "svg") { (state.flipped && !state.own ? paintDrawing : clearDrawing)(element, writes, state, canvases); return; }
+      if (element.localName === "canvas") {
+        sight.observe(element);
+        const turn = !state.flipped ? null : backdrops.has(element) ? "deep" : state.own || canvasKinds.get(element)?.own ? "1" : null;
+        const facts = turn ? layering(element, getComputedStyle(element)) : null;
+        if (facts && !facts.stacks && facts.position === "static") uncover(element);
+        if (turn || element.hasAttribute(TURN)) writes.push([element, turn ? { turn, filter: facts.filter } : {}]);
+        return;
+      }
+      if (element.localName.includes("-")) { if (element.shadowRoot) watch(element.shadowRoot); else waitingHosts.add(element); }
+      const painted = element.hasAttribute(PAINT);
+      if (painted) element.setAttribute(PAINT, "read");
+      const style = getComputedStyle(element);
+      const above = raised.has(element);
+      if (overlays.has(element)) drawnOver.add(element); else drawnOver.delete(element);
+      const flipped = above ? false : state.flipped;
+      const base = element.matches(":fullscreen") || (above ? false : state.own || overlays.has(element) || flipped && !state.dim && overDark(element, style, canvases));
+      let { own, color, image } = kept.has(element) ? { own: true } : wantsOwnColors(element, style, base);
+      // A dialog that dims the page is no dark surface for what it holds.
+      const haze = above ? scrimOf(style, .95) : null;
+      if (haze) { own = false; color = null; }
+      if (!own && color && filledByPhoto(element, backdrops)) own = image = true;
+      if (!own && flipped && holdsPicture(element, style)) own = image = true;
+      if (!own && flipped && !color && !childCountOf(element) && onlyEmoji(textOf(element))) own = true;
+      // A pale picture in the background is repainted dark, as the flip will
+      // show it, so that everything placed on it flips with the page.
+      let back = null;
+      if (own && image && flipped && !base && /^url\((?:"[^"]*"|[^)"]*)\)$/.test(style.backgroundImage) && darkText([element], element, element.getBoundingClientRect())) {
+        back = `linear-gradient(rgb(232 232 232 / .5), rgb(232 232 232 / .5)), ${style.backgroundImage}, linear-gradient(#fff, #fff), ${style.backgroundImage}`;
+        own = image = false;
+      }
+      const marks = back ? { back } : {}, dim = image || (color ? colors.luminance(color) < .5 : !!state.dim);
+      let next = { flipped, own };
+      if (own === flipped && (own !== base || above || color || base !== state.own || own)) {
+        const facts = layering(element, style), { moves, raise } = reach(element, facts);
+        const split = !moves && raise > 1 && color && style.backgroundImage === "none" && !hasText(element) && isOverlapped(element, raise, facts.position === "static");
+        if (split) for (const side of ["before", "after"]) {
+          const pseudo = getComputedStyle(element, `::${side}`), paint = pseudo.content === "none" ? null : colors.parseColor(pseudo.backgroundColor);
+          if (paint?.a >= .08) marks[side] = (flipped ? restoreColor : flipColor)(paint);
+        }
+        if (!moves && !split && style.display !== "contents") {
+          marks.turn = flipped ? "1" : "2";
+          if (!facts.stacks && facts.position === "static") uncover(element, raise || 1);
+          if (raise) marks.raise = [facts.position === "static" ? "static" : "", raise];
+          marks.filter = facts.filter;
+          next = { flipped: !flipped, own };
+        } else if (color && style.backgroundImage === "none" && !hasText(element)) marks.paint = (flipped ? restoreColor : flipColor)(color);
+        else if (color && style.backgroundImage === "none" && ![...childrenOf(element)].some(child => textOf(child).trim())) {
+          marks.paint = (flipped ? restoreColor : flipColor)(color);
+          marks.ink = (flipped ? restoreColor : flipColor)(colors.parseColor(style.color));
+        } else if (hasText(element)) next = { flipped, own: !flipped };
+      }
+      // Until it has a mark, the sheet itself flips what lies above the page.
+      if (above && !marks.turn) marks.turn = "0";
+      if (haze && marks.turn === "2") marks.paint = haze;
+      if (!marks.turn && !marks.paint && !back && flipped && !own) {
+        marks.paint = scrimOf(style, .5) || plainTint(element, style, color);
+        const cover = style.position === "fixed";
+        if (cover || childCountOf(element) < 40 && element.offsetHeight > 88 && element.offsetWidth > 480) for (const side of ["before", "after"]) {
+          const pseudo = getComputedStyle(element, `::${side}`);
+          if (pseudo.content !== "none") marks[side] = cover && scrimOf(pseudo, 1.01) || plainTint(element, pseudo, colors.parseColor(pseudo.backgroundColor), { width: parseFloat(pseudo.width) || 0, height: parseFloat(pseudo.height) || 0 });
+        }
+      }
+      next.dim = dim;
+      if (!marks.turn && !marks.ink && next.flipped && !next.own && !dim && hasText(element)) {
+        const color = colors.parseColor(style.color);
+        if (pale(color) && !/text/.test(style.webkitBackgroundClip) && !onPlate(element, canvases)) marks.ink = restoreColor(color);
+      }
+      if (lifts.has(element) && !marks.raise) marks.raise = ["", lifts.get(element)];
+      if (Object.values(marks).some(Boolean) || element.hasAttribute(TURN) || element.hasAttribute(RAISE) || painted) writes.push([element, marks]);
+      inside.set(element, next);
+      const children = [...flatChildren(element)];
+      if (next.flipped && !next.own) findLayered(children, overlays);
+      for (const child of children) pending.push([child, next]);
     }
 
     function plan(root, writes) {
@@ -1032,15 +1047,15 @@
     };
 
     function apply(writes) {
-      for (const [element, marks] of writes) {
+      for (const [element, marks] of writes) guard(element, () => {
         setMark(element, TURN, marks.turn);
         setMark(element, RAISE, marks.raise?.[0]);
         setMark(element, PAINT, [marks.ink && "ink", marks.fill && "fill", marks.stroke && "stroke", marks.paint && "self", marks.back && "back", marks.before && "before", marks.after && "after"].filter(Boolean).join(" ") || null);
         const styles = new Map();
         for (const [name, value] of [["--oln-own-filter", marks.filter || null], ["--oln-photo", marks.photo || null], ["--oln-raise", marks.raise ? String(marks.raise[1]) : null], ["--oln-ink", marks.ink || null], ["--oln-fill", marks.fill || null], ["--oln-stroke", marks.stroke || null], ["--oln-scrim", marks.paint || null], ["--oln-back", marks.back || null], ["--oln-scrim-before", marks.before || null], ["--oln-scrim-after", marks.after || null]])
-          if (value !== null || element.style.getPropertyValue(name)) styles.set(name, value);
+          if (value !== null || styleOf(element).getPropertyValue(name)) styles.set(name, value);
         writeInline(element, styles);
-      }
+      });
       for (const element of lifted) if (!element.hasAttribute(RAISE)) {
         setMark(element, RAISE, "");
         writeInline(element, new Map([["--oln-raise", String(lifts.get(element))]]));
@@ -1062,7 +1077,7 @@
     function scopeOf(node) {
       let scope = node;
       for (let depth = 0; depth < 3; depth++) {
-        const parent = scope.parentElement;
+        const parent = parentOf(scope);
         if (!parent || parent === document.body || parent === document.documentElement || parent.getElementsByTagName("*").length > 150) break;
         scope = parent;
       }
@@ -1118,12 +1133,12 @@
     const looks = new WeakMap();
     // Animations rewrite inline styles every frame; only paint, visibility and
     // placement can change a region.
-    const look = element => { const { backgroundColor, backgroundImage, display, position, visibility } = element.style; return [backgroundColor, backgroundImage, display, position, visibility].join("|"); };
+    const look = element => { const { backgroundColor, backgroundImage, display, position, visibility } = styleOf(element); return [backgroundColor, backgroundImage, display, position, visibility].join("|"); };
     const onMutations = records => {
       for (const record of records) {
         const node = record.target;
         if (record.type === "childList") {
-          for (const added of record.addedNodes) if (added.nodeType === 1 && !added.id?.startsWith("oled-night-")) queue.add(added);
+          for (const added of record.addedNodes) if (added.nodeType === 1 && !idOf(added).startsWith("oled-night-")) queue.add(added);
         } else if (record.attributeName === "style") {
           const now = look(node);
           if (looks.get(node) === now || !looks.has(node) && now === "||||") continue;

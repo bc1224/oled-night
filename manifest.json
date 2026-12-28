@@ -84,6 +84,7 @@
       "js": [
         "settings.js",
         "color-utils.js",
+        "page-read.js",
         "youtube-theme.js",
         "light-invert.js",
         "content.js"

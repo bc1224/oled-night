@@ -1865,10 +1865,10 @@ try {
   const capture=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true},popup.sessionId);
   writeFileSync(join(EXT,'dist','popup-audit.png'),Buffer.from(capture.result.data,'base64'));
 
-  check("no uncaught errors in extension pages or test pages", exceptions.length === 0, exceptions.slice(0, 3).join(" | "));
 
   await handoverScenario({ send, openTab, site, check, extId, path: EXT });
   }
+  check("no uncaught errors in extension pages or test pages", exceptions.length === 0, exceptions.slice(0, 3).join(" | "));
 } catch (error) {
   failures++;
   console.log(`FAIL  suite aborted: ${error.message}`);

@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 globalThis.window = globalThis;
+require("../page-read.js");
 require("../color-utils.js");
 require("../light-invert.js");
 const { flipColor, restoreColor } = globalThis.OledNightLightInvert, colors = globalThis.OledNightColors;

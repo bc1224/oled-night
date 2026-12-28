@@ -308,6 +308,28 @@ export async function lightInvertScenario({ send, page, site, check, setSettings
   check("light invert: no filter runs on the protected video", await page.eval(`getComputedStyle(document.getElementById("protected")).filter`) === "none", await page.eval(`getComputedStyle(document.getElementById("protected")).filter`));
   check("light invert: a page with a protected video is still dark", await page.eval("getComputedStyle(document.body).backgroundColor") === "rgb(0, 0, 0)", await page.eval("getComputedStyle(document.body).backgroundColor"));
 
+  // A form hands out its fields under their names, so a field named "id" or
+  // "children" hides the form's own. One such form used to end the reading.
+  await page.go(url("pattern-shadowing-fields.html"));
+  const settled = async (label, late) => {
+    const [text, photo, field] = late ? ["lateText", "latePhoto", "lateInForm"] : ["storyText", "storyPhoto", "inForm"];
+    await reads(`copy in a form with shadowing field names (${label})`, field, true);
+    await isPhoto(`a photo in a dark section beside that form (${label})`, photo);
+    await reads(`copy in that dark section (${label})`, text, true);
+    const waiting = await page.eval("document.querySelectorAll('[data-oled-night-turn=read]').length");
+    check(`light invert: no picture is left half read (${label})`, waiting === 0, `${waiting} left`);
+  };
+  await isPhoto("a photo above a form with shadowing field names", "plain");
+  await settled("at load");
+  await page.eval("dispatchEvent(new Event('add-late'))");
+  await sleep(900);
+  await settled("added later", true);
+  await setSettings({ lightInvert: false });
+  await sleep(500);
+  await reads("with invert off, copy in a form with shadowing field names", "lateInForm", true);
+  await isPhoto("with invert off, a photo beside that form", "latePhoto");
+  await setSettings({ lightInvert: true });
+
   await page.go(url("light-invert-short.html"));
   const short = await shot(), below = mode(pixels(short, { x: 40, y: short.height - 60, width: 200, height: 40 }))?.c;
   check("light invert: a short page is dark all the way down", near(below, black, 4), show(below));
