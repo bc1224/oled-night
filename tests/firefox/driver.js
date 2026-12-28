@@ -406,6 +406,7 @@
       const covers = await inspect(() => {
         const css = (id, pseudo) => getComputedStyle(document.getElementById(id), pseudo);
         return {border: css('borderCover').borderTopColor, shadow: css('shadowCover').boxShadow, block: css('blockCover').backgroundColor,
+          fitted: css('fittedCover').backgroundColor, small: css('smallCover').backgroundColor,
           tail: css('tail', '::after').backgroundColor, edge: css('edge', '::after').borderTopColor};
       });
       check('corner covers match the black page (' + theme + ')', Object.values(covers).every(value => value.includes('rgb(0, 0, 0)')),

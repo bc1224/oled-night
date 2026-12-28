@@ -14,6 +14,13 @@ body { margin: 0; padding: 40px; min-height: 100vh; background: var(--page); col
 #outlineCover { inset: 0; border-radius: 18px; outline: 9px solid var(--page) }
 #gradientCover { left: 0; top: 0; width: 18px; height: 18px; background: radial-gradient(circle at 100% 100%, transparent 18px, var(--page) 18px) }
 #blockCover { right: -10px; bottom: 0; width: 10px; height: 20px; background: var(--page); border-bottom-left-radius: 10px }
+/* The patch is as tall as the line of text beside it, like a bar in its track. */
+#fitted { line-height: 20px }
+#fittedCover { right: -10px; bottom: 0; width: 10px; height: 20px; background: var(--page); border-bottom-left-radius: 10px }
+#sent { background: rgb(52 58 70); color: rgb(245 245 245) }
+#smallCover { right: 0; bottom: 0; width: 10px; height: 10px; background: var(--page); border-top-left-radius: 10px }
+#track { width: 150px; height: 8px; border-radius: 4px; background: rgb(200 200 200) }
+#fill { width: 60px; height: 8px; border-radius: 4px; background: var(--page) }
 #tail::before { content: ""; position: absolute; left: -7px; bottom: 0; width: 20px; height: 20px; background: var(--bubble); border-bottom-right-radius: 15px }
 #tail::after { content: ""; position: absolute; left: -10px; bottom: 0; width: 10px; height: 20px; background: var(--page); border-bottom-right-radius: 10px }
 #edge { overflow: hidden }
@@ -30,6 +37,9 @@ body { margin: 0; padding: 40px; min-height: 100vh; background: var(--page); col
 <div class="row"><div class="bubble">Are you there<span class="cover" id="shadowCover"></span></div></div>
 <div class="row"><div class="bubble">Are you there<span class="cover" id="outlineCover"></span></div></div>
 <div class="row"><div class="bubble">Are you there<span class="cover" id="gradientCover"></span><span class="cover" id="blockCover"></span></div></div>
+<div class="row"><div class="bubble" id="fitted">Are you there<span class="cover" id="fittedCover"></span></div></div>
+<div class="row"><div class="bubble" id="sent">Are you there<span class="cover" id="smallCover"></span></div></div>
+<div class="row"><div id="track"><div id="fill"></div></div></div>
 <div class="row"><div class="bubble round" id="tail">Are you there</div></div>
 <div class="row"><div class="bubble" id="edge">Are you there</div></div>
 <div class="row"><div id="shell"><div class="bubble round" id="shelled">Are you there</div></div></div>
