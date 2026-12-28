@@ -4,6 +4,7 @@
 // by V8 coverage, and every case also checks that the update itself is painted.
 import { resolve } from "node:path";
 import { launchChrome, wait } from "../lab/browser.mjs";
+import { readCounts } from "../lab/engine.mjs";
 
 const rowList = n => Array.from({ length: n }, (_, i) => `<div class="row"><span>Item ${i}</span><b>Name</b></div>`).join("");
 const rows = rowList(600);
@@ -52,9 +53,7 @@ try {
   await browser.send("Target.activateTarget", { targetId: tab.targetId });
   await browser.send("Profiler.enable", {}, S);
   await browser.send("Profiler.startPreciseCoverage", { callCount: true, detailed: false }, S);
-  const counts = async () => { const { result } = await browser.send("Profiler.takePreciseCoverage", {}, S), n = {};
-    for (const script of result) if (script.url.endsWith("/content.js")) for (const fn of script.functions) n[fn.functionName] = (n[fn.functionName] || 0) + fn.ranges[0].count;
-    return n; };
+  const counts = async () => { const { result } = await browser.send("Profiler.takePreciseCoverage", {}, S); return readCounts(result); };
   // Waits until no element has been read for a while, then measures one action.
   const settle = async () => { for (let quiet = 0, i = 0; quiet < 3 && i < 60; i++) { await wait(200); quiet = (await counts()).decide ? 0 : quiet + 1; } };
   const work = async (action, pause = 1200) => { await settle(); await tab.eval(action); await wait(pause); return counts(); };
@@ -64,7 +63,7 @@ try {
   const elements = await tab.eval("document.querySelectorAll('body *').length");
 
   const nested = await work("nest(12)");
-  check("page updates: nested inserts look at each new sheet a bounded number of times", nested.pageSheetFingerprint <= 12 * 3, `${nested.pageSheetFingerprint} looks at 12 sheets`);
+  check("page updates: nested inserts look at each new sheet a bounded number of times", (nested.pageSheetFingerprint || 0) <= 12 * 3, `${nested.pageSheetFingerprint || 0} looks at 12 sheets`);
   const deepest = await dark("#deepest"); check("page updates: nested inserts are dark", deepest.ok, deepest.detail);
 
   const nestedCss = await work(`sheet(".promo{background:#fafafa;& .tag{color:#333}&:hover{color:#111}}")`);

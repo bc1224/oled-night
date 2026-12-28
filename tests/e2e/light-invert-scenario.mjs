@@ -229,6 +229,28 @@ export async function lightInvertScenario({ send, page, site, check, setSettings
   for (let round = 0; round < 4; round++) { oneList.push(await addRows(1)); manyLists.push(await addRows(100)); }
   check("light invert: a long list costs no more to read than the same rows in short lists", Math.min(...oneList) < Math.min(...manyLists) * 1.8, `one list ${oneList.map(Math.round).join(" ")} ms, short lists ${manyLists.map(Math.round).join(" ")} ms`);
 
+  // On a long page the whole-page reread is spaced out over seconds. A sheet
+  // that changes the page's ground must not leave it wrong until then.
+  const ground = await page.eval(`(async () => {
+    const wait = ms => new Promise(done => setTimeout(done, ms)), list = document.createElement("div"), sheet = document.createElement("style");
+    list.innerHTML = "<div><p><b>x</b></p></div>".repeat(6000);
+    document.body.append(list, sheet);
+    await wait(500);
+    sheet.textContent = "body { background-color: #e6f0ff !important }";
+    await wait(600);
+    const begun = performance.now(), seen = [];
+    sheet.textContent = "body { background-color: #f8f9fa !important }";
+    while (performance.now() - begun < 5000) {
+      const now = getComputedStyle(document.body).backgroundColor;
+      if (seen.at(-1)?.[0] !== now) seen.push([now, Math.round(performance.now() - begun)]);
+      await new Promise(requestAnimationFrame);
+    }
+    list.remove();
+    sheet.remove();
+    return seen;
+  })()`);
+  check("light invert: a new page ground doesn't wait for the paced reread of a long page", ground.length && ground.at(-1)[1] < 700 && ground.at(-1)[0] !== "rgb(248, 249, 250)", JSON.stringify(ground));
+
   await page.eval("const many = document.createElement('div'); many.id = 'many'; many.innerHTML = '<div><p><b>x</b></p></div>'.repeat(3000); document.body.append(many); window.ticks = 0; window.ticker = setInterval(() => { document.body.className = 'tick' + ticks++; }, 8); 1");
   await sleep(300);
   await page.eval(`(() => { document.getElementById("slot").insertAdjacentHTML("beforeend", '<button id="busy" class="btn" style="background:#e20074;color:#fff">Buy</button>'); return 1; })()`);
@@ -370,6 +392,13 @@ export async function lightInvertScenario({ send, page, site, check, setSettings
   await isPhoto("with invert off, a photo beside that form", "latePhoto");
   await setSettings({ lightInvert: true });
 
+  // The hero stays blank until its script draws, well after the menu is read.
+  await page.go(url("pattern-canvas-hero.html"));
+  await sleep(2500);
+  await reads("a see-through menu over a hero drawn late on a canvas", "menuOne", true);
+  await reads("another label of that menu", "menuTwo", true);
+  await reads("copy below that hero", "copy", true);
+
   await page.go(url("pattern-photo-panels.html"));
   await reads("a choice on a light panel over a photo", "choice", true);
   await reads("copy on a light panel over a photo", "note", true);
@@ -386,6 +415,11 @@ export async function lightInvertScenario({ send, page, site, check, setSettings
   await reads("copy beside that photo panel", "offer", true);
   await keeps("a photo panel with copy and a hidden layer keeps its real colors", "sideTop", PHOTO);
   await reads("white text on that photo panel", "sideText", undefined);
+  await reads("dark text on a small picture that fills its label", "chip", undefined);
+  await reads("dark text on a one-line picture label", "slimChip", undefined);
+  await reads("dark text on a small label whose picture only underlines it", "underlined", undefined);
+  await reads("dark text laid over a pale background photo in another layer", "bannerText", undefined);
+  await reads("a menu beside a page mask that is hidden", "menuText", true);
   // Ad code builds a block here and then moves it into a frame. A block moved
   // to another document must not stop what else is new from being read.
   const besideMoved = name => `(async () => {
@@ -487,6 +521,15 @@ export async function lightInvertScenario({ send, page, site, check, setSettings
   await setSettings({ lightInvert: true });
   await sleep(500);
   check("light invert: turning it on applies without a reload", (await state()).light, JSON.stringify(await state()));
+  await page.go(url("light-invert-short.html"));
+  await setSettings({ appearance: "soft" });
+  await sleep(500);
+  const soft = await shot(), softGround = mode(pixels(soft, { x: 40, y: soft.height - 60, width: 200, height: 40 }))?.c;
+  check("light invert: Soft Dark still gives a soft dark page, not a black one", near(softGround, { r: 16, g: 16, b: 20 }, 2), show(softGround));
+  await setSettings({ appearance: "oled" });
+  await sleep(500);
+  check("light invert: leaving Soft Dark inverts the page again", (await state()).light, JSON.stringify(await state()));
+  await page.go(url("light-invert.html"));
   await setSettings({ extensionEnabled: false });
   await sleep(500);
   const left = await page.eval(`(() => { const marked = '[data-oled-night-turn],[data-oled-night-raise],[data-oled-night-scrim]'; return { marks: document.querySelectorAll(marked).length + document.getElementById('card').shadowRoot.querySelectorAll(marked).length, styled: [...document.querySelectorAll('[style]')].filter(n => /--ol/.test(n.getAttribute('style'))).length, filter: getComputedStyle(document.documentElement).filter, helpers: document.querySelectorAll('[id^="oled-night"]').length }; })()`);

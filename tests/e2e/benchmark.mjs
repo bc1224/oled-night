@@ -106,7 +106,7 @@ try {
     for(let repeat=0;repeat<3;repeat++) {
       const navStart=performance.now();
       await page.go(site('127.0.0.1',file),2000);
-      const pageState=await page.eval("({bg:getComputedStyle(document.body).backgroundColor,oln:document.documentElement.hasAttribute('data-oled-night-root'),dr:!!document.querySelector('style.darkreader'),mode:document.documentElement.dataset.darkreaderMode,loadMs:performance.getEntriesByType('navigation')[0].loadEventEnd})");
+      const pageState=await page.eval("({bg:getComputedStyle(document.body).backgroundColor,oln:document.documentElement.hasAttribute('data-oled-night-root')||document.documentElement.hasAttribute('data-oled-night-light-invert'),dr:!!document.querySelector('style.darkreader'),mode:document.documentElement.dataset.darkreaderMode,loadMs:performance.getEntriesByType('navigation')[0].loadEventEnd})");
       if(variant==='oled'&&!pageState.oln || variant==='darkreader'&&!pageState.dr || variant==='base'&&(pageState.oln||pageState.dr))throw Error('Invalid variant activation '+JSON.stringify(pageState));
       await send('HeapProfiler.collectGarbage',{},page.sessionId);
       const ids=(await processes()).map(p=>p.id);

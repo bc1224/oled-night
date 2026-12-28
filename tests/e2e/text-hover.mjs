@@ -5,6 +5,7 @@ import {readFileSync,mkdirSync,writeFileSync} from 'node:fs';
 import {resolve,join} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {launchChrome,wait} from '../lab/browser.mjs';
+import {ACTIVE,ENGINE} from '../lab/engine.mjs';
 import {runtimeDigest} from '../lab/runtime-proof.mjs';
 import {textHoverEvents} from './text-hover-scenario.mjs';
 import {startReplyTyping} from './reply-typing-scenario.mjs';
@@ -62,7 +63,9 @@ try {
   const status=await options.eval(`(async()=>{const [tab]=await chrome.tabs.query({url:${JSON.stringify(url)}});return chrome.tabs.sendMessage(tab.id,{type:'oled-night-status'})})()`);
   assert.equal(status.version,version);
   assert.equal(status.active,true);
-  const expectedMode=test.mode==='recolor'||test.original==='light'?(test.appearance==='soft'?'soft':'oled'):test.mode==='deepen'||test.appearance==='oled'?'crush':'none';
+  // Soft Dark always recolors, whichever engine the suite runs on.
+  const inverts=ENGINE.lightInvert&&test.mode==='global'&&test.original==='light'&&test.appearance!=='soft';
+  const expectedMode=inverts?'invert':test.mode==='recolor'||test.original==='light'?(test.appearance==='soft'?'soft':'oled'):test.mode==='deepen'||test.appearance==='oled'?'crush':'none';
   assert.equal(status.mode,expectedMode,`${test.name} must exercise its intended mode`);
   if(test.host==='mail.google.com')assert.equal(await page.eval(`document.documentElement.getAttribute('data-oled-night-site')`),'gmail');
   const snapshotExpression=`Object.fromEntries(${JSON.stringify(ids)}.map(id=>{const node=document.getElementById(id)||document.getElementById('shadowHost').shadowRoot.getElementById(id),style=getComputedStyle(node);return[id,node instanceof SVGElement?style.fill+';'+style.stroke:style.color]}))`;
@@ -92,12 +95,23 @@ try {
   checks.push({name:`${test.name}: genuine authored hover still changes and restores text`,ok:activeLink.hover&&activeLink.color!==restingLink&&restoredLink===restingLink,restingLink,activeLink,restoredLink,status});
   if(test.mode==='recolor'||test.original==='light'){
     const restingPanel=await page.eval(`getComputedStyle(document.getElementById('stateCopy')).color`);
+    const restingBackdrop=await page.eval(`getComputedStyle(document.getElementById('statePanel')).backgroundColor`);
     const point=await page.eval(`(()=>{const r=document.getElementById('stateCopy').getBoundingClientRect();return{x:r.x+10,y:r.y+r.height/2}})()`);
     await page.hover(point.x,point.y);await wait(250);
     const activePanel=await page.eval(`getComputedStyle(document.getElementById('stateCopy')).color`);
+    const activeBackdrop=await page.eval(`getComputedStyle(document.getElementById('statePanel')).backgroundColor`);
     await page.hover(1,1);await wait(250);
     const restoredPanel=await page.eval(`getComputedStyle(document.getElementById('stateCopy')).color`);
-    checks.push({name:`${test.name}: a genuinely darkened hover backdrop remeasures its original text`,ok:activePanel!==restingPanel&&restoredPanel===restingPanel,restingPanel,activePanel,restoredPanel,status});
+    const restoredBackdrop=await page.eval(`getComputedStyle(document.getElementById('statePanel')).backgroundColor`);
+    // The recolor engine repairs this text. An inverted page promises something else: the
+    // hover shows exactly the contrast the site chose, never less.
+    if(inverts){
+      const luminance=color=>{const [r,g,b]=color.match(/[\d.]+/g).slice(0,3).map(v=>(v/=255)<=.04045?v/12.92:((v+.055)/1.055)**2.4);return .2126*r+.7152*g+.0722*b};
+      const contrast=(a,b)=>{const [x,y]=[luminance(a),luminance(b)].sort((m,n)=>n-m);return (x+.05)/(y+.05)};
+      checks.push({name:`${test.name}: a hover backdrop changes with the page and keeps the site's own contrast`,
+        ok:restingBackdrop!==activeBackdrop&&restoredBackdrop===restingBackdrop&&contrast(restingPanel,restingBackdrop)>=7&&contrast(activePanel,activeBackdrop)>=contrast('rgb(34, 34, 34)','rgb(23, 23, 23)')*.95,
+        restingPanel,restingBackdrop,activePanel,activeBackdrop,restoredPanel,restoredBackdrop,status});
+    } else checks.push({name:`${test.name}: a genuinely darkened hover backdrop remeasures its original text`,ok:activePanel!==restingPanel&&restoredPanel===restingPanel,restingPanel,activePanel,restoredPanel,status});
   }
   await options.eval('chrome.storage.sync.set({extensionEnabled:false})');await wait(450);
   const original=await snapshot(),expected=test.original==='light'?'rgb(85, 85, 85)':'rgb(34, 34, 34)';
@@ -115,7 +129,7 @@ try {
         await page.eval(`(()=>{const rows=Array.from({length:1500},(_,i)=>'<p><span>Synthetic message '+i+'</span></p>').join('');const history=document.createElement('div');history.id='replyHistory';history.innerHTML=rows;document.body.prepend(history);const box=document.createElement('div');box.className='a3s';box.innerHTML='<div id="replyEditor" role="textbox" aria-label="Synthetic reply" contenteditable="true" style="min-height:60px"><div id="replyDraft"></div><span id="replyFlag">Draft state</span><blockquote id="replyQuote">'+rows+'</blockquote></div>';document.body.prepend(box);const style=document.createElement('style');style.textContent='#replyFlag{background:#ffeedd;color:#111}#replyEditor:has(#replyDraft:empty) #replyFlag{background:#aaddff}';document.head.append(style)})()`);
         await page.eval(`document.getElementById('replyEditor').setAttribute('contenteditable',${JSON.stringify(editable)})`);
         await wait(650);
-        const enabled=await page.eval(`document.documentElement.hasAttribute('data-oled-night-root')`);
+        const enabled=await page.eval(ACTIVE);
         assert.equal(enabled,active,'typing comparison must use the intended extension state');
         await page.eval(`(${startReplyTyping.toString()})()`);await wait(500);
         const expected='Synthetic reply text. '.repeat(3).trimEnd();

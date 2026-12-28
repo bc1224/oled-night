@@ -5,12 +5,13 @@ import {launchChrome,wait} from './browser.mjs';
 import {smokePassed} from './smoke-policy.mjs';
 import {watchHover} from './cvs-scenario.mjs';
 import {summarizeLive} from '../../tools/live-report.mjs';
+import {ACTIVE} from './engine.mjs';
 const root=resolve(import.meta.dirname,'../..'),out=join(root,'dist/lab-results');mkdirSync(out,{recursive:true});const checks=[];let browser;
 // Anonymous public pages only. No transferred sign-ins, reports, text captures or screenshots.
 try{browser=await launchChrome();await browser.send('Extensions.loadUnpacked',{path:join(process.env.OLED_LAB_PACKAGE_ROOT||root,'dist/chrome')});
   for(const url of (process.argv.includes('--cvs')?['https://www.cvs.com/']:['https://www.apple.com/','https://www.cvs.com/','https://www.amazon.com/s?k=hawaiian+shirt','https://www.reddit.com/r/movies/'])){
     const host=new URL(url).hostname;let tab;
-    try{tab=await browser.open(url);await wait(3000);const ready=await tab.eval(`({active:document.documentElement.hasAttribute('data-oled-night-root'),blocked:/captcha|access denied|robot check|just a moment|blocked|unusual traffic/i.test(document.title),ready:document.querySelectorAll('a,button').length>10})`);
+    try{tab=await browser.open(url);await wait(3000);const ready=await tab.eval(`({active:${ACTIVE},blocked:/captcha|access denied|robot check|just a moment|blocked|unusual traffic/i.test(document.title),ready:document.querySelectorAll('a,button').length>10})`);
       if(!ready.active||ready.blocked||!ready.ready){checks.push({name:host+' live availability',kind:ready.ready&&!ready.blocked&&!ready.active?'regression':'unverified',ok:false,detail:'Unavailable, challenged, or extension inactive. Requires live verification; never counted as a pass.'});continue}
       const targets=await tab.eval(`(()=>{const all=root=>[...root.querySelectorAll('*')].flatMap(e=>e.shadowRoot?[e,...all(e.shadowRoot)]:[e]);return all(document).filter(e=>e.matches('nav a,header a,[role=navigation] a')&&e.getClientRects().length&&e.textContent.trim()&&!e.querySelector('img,svg')).map(e=>{const r=e.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}}).filter(p=>p.x>0&&p.x<innerWidth&&p.y>0&&p.y<innerHeight).slice(0,5)})()`);
       if(!targets.length){checks.push({name:host+' navigation targets',kind:'unverified',ok:false,detail:'No testable navigation control; manual verification required.'});continue}

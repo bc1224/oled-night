@@ -11,3 +11,21 @@ export async function pinEngine(call,id){
   if(exceptionDetails)throw Error('Could not choose the engine');
   await call('Target.closeTarget',{targetId});
 }
+
+// Page-side test that OLED Night is running, whichever engine drew the page.
+export const ACTIVE="(document.documentElement.hasAttribute('data-oled-night-root')||document.documentElement.hasAttribute('data-oled-night-light-invert'))";
+
+// Selector for elements either engine has marked.
+export const MARKED=ENGINE.lightInvert?['turn','raise','scrim'].map(name=>`[data-oled-night-${name}]`).join(','):'[data-oled-night]';
+
+// Precise-coverage counts by function name. Both engines read one element per call, so the
+// inverting engine's readElement counts as decide and the same bounds hold for both.
+export function readCounts(result){
+  const counts={};
+  const add=(name,fn)=>{counts[name]=(counts[name]||0)+fn.ranges[0].count};
+  for(const script of result)for(const fn of script.functions){
+    if(script.url.endsWith('/content.js'))add(fn.functionName,fn);
+    else if(script.url.endsWith('/light-invert.js')&&fn.functionName==='readElement')add('decide',fn);
+  }
+  return counts;
+}

@@ -77,7 +77,7 @@ async function inPage(expectExt, quick) {
   const frame = () => new Promise((r) => requestAnimationFrame(r));
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const h = document.documentElement;
-  if (expectExt !== h.hasAttribute("data-oled-night-root")) throw Error("activation mismatch");
+  if (expectExt !== (h.hasAttribute("data-oled-night-root") || h.hasAttribute("data-oled-night-light-invert"))) throw Error("activation mismatch");
   const cost = async (fn) => { await frame(); let a = 0, b = 0; requestAnimationFrame(() => { a = performance.now(); }); fn(); for (let i = 0; i < 3; i++) await Promise.resolve(); await new Promise((r) => requestAnimationFrame(() => { b = performance.now(); r(); })); return b - a; };
   const med = async (fn, n = 15) => { const o = []; for (let i = 0; i < n; i++) { o.push(await cost(fn)); await sleep(30); } o.sort((x, y) => x - y); return +o[n >> 1].toFixed(2); };
   const snap = () => [...document.querySelectorAll("body *")].map((e) => { const c = getComputedStyle(e); return `${e.localName}.${e.className}|${e.getAttribute("data-oled-night")}|${c.backgroundColor}|${c.color}|${c.borderBottomColor}|${c.boxShadow}`; }).join("\n");
@@ -107,7 +107,7 @@ async function inPage(expectExt, quick) {
   ed.focus(); ed.dispatchEvent(new FocusEvent("focusin", { bubbles: true })); await settle(); results.snaps.editorFocus = snap();
   h.classList.add("inverted"); await sleep(300); await settle(); results.snaps.inheritedTheme = snap();
   results.transitionsDuringChecks = transitions;
-  results.mode = h.getAttribute("data-oled-night-page") || (h.hasAttribute("data-oled-night-root") ? "on" : "off");
+  results.mode = h.getAttribute("data-oled-night-page") || (h.hasAttribute("data-oled-night-light-invert") ? "invert" : h.hasAttribute("data-oled-night-root") ? "on" : "off");
   return results;
 }
 

@@ -252,9 +252,30 @@ jobs:
           path: |
             dist/lab-results/reported-controls-*.json
             dist/reported-controls/*.png
+  invert-suites:
+    name: Shared suites on the inverted engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node tools/package.mjs
+      - name: Hover, typing, page updates, labs and search on the inverted engine
+        run: node tests/run-all.mjs --engine invert --lanes 1
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oled-invert-suites
+          path: dist/suites/invert/
   extension-regression-gate:
     name: CVS extension release gate
-    needs: [test, reported-controls, lab-evidence]
+    needs: [test, reported-controls, lab-evidence, invert-suites]
     runs-on: ubuntu-latest
     steps:
       - name: Require the known synthetic regression to pass for store submission
@@ -272,7 +293,7 @@ jobs:
           fi
   deploy:
     if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' }}
-    needs: [test, reported-controls, lab-evidence]
+    needs: [test, reported-controls, lab-evidence, invert-suites]
     runs-on: ubuntu-latest
     permissions:
       pages: write

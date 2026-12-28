@@ -5698,6 +5698,20 @@
     } catch {return null;}
   }
 
+  // The elements a sheet newly added to the document can restyle, or null when
+  // that is not known or is most of the page.
+  function sheetTargets(node) {
+    const selectors = pageSheetSelectors(node), targets = new Set();
+    if (!selectors) return null;
+    try {
+      for (const selector of new Set(selectors)) for (const target of document.querySelectorAll(selector)) {
+        if (target === document.body || target === document.documentElement || targets.size >= 200) return null;
+        targets.add(target);
+      }
+    } catch { return null; }
+    return targets;
+  }
+
   function pageSheetFingerprint(node) {
     try {
       if (!node.isConnected || !node.sheet) return null;
@@ -6280,8 +6294,9 @@
 
   // Firefox ignores SVG filters on the root element, so it keeps Automatic.
   const filtersRoot = () => !CSS.supports("-moz-appearance", "none");
+  // Inverting turns white into pure black, so Soft Dark recolors instead.
   function invertsLightPage(site) {
-    return settings.lightInvert && filtersRoot() && !darkPage && !sceneCanvas?.isConnected && !protectedPlayer?.isConnected && (site === "global" || site === "on") && !colorsApi().usesNativeSafeMode(hostname());
+    return settings.lightInvert && resolvedAppearance(settings) !== "soft" && filtersRoot() && !darkPage && !sceneCanvas?.isConnected && !protectedPlayer?.isConnected && (site === "global" || site === "on") && !colorsApi().usesNativeSafeMode(hostname());
   }
 
   // The page's filter covers its videos too, whatever they carry themselves, so
@@ -6366,7 +6381,7 @@
       needsLineLift: (img) => !vector(img) && foreign(img) && img.width >= 12 && img.height >= 12 && img.width <= 160 && img.height <= 160 &&
         !/\.jpe?g/i.test(img.currentSrc) && labelled(img.closest('a, button, [role="button"], [href]')) && !isProductMedia(img),
       addLiftFilter: (kind) => ensureInkFilter(document, kind),
-      isDarkPage: detectDarkPage, onDarkPage: enable,
+      isDarkPage: detectDarkPage, onDarkPage: enable, sheetTargets,
       onScene: (canvas) => { sceneCanvas = canvas; enable(); }
     });
   }

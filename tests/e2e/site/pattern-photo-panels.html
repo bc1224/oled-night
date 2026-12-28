@@ -27,10 +27,22 @@
   .dialog > p { align-self: start; }
   .side { width: 300px; background: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII=) 50% 50% / cover no-repeat; color: #fff; }
   .veil { position: absolute; left: 0; top: 0; width: 800px; height: 200px; background: #000; opacity: 0; pointer-events: none; }
+  .chip { display: inline-block; margin: 8px; padding: 4px 12px; color: #222; font: 16px/18px sans-serif; background: 0 0 / cover no-repeat; }
+  .full { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' preserveAspectRatio='none'%3E%3Cpath fill='%23ffd21f' d='M0 0h10v10H0z'/%3E%3C/svg%3E"); }
+  .line { background-size: 100% 100%; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' preserveAspectRatio='none'%3E%3Cpath fill='%23ffd21f' d='M0 9h10v1H0z'/%3E%3C/svg%3E"); }
+  .slim { padding: 0 6px; }
   .side i { display: block; width: 100px; height: 60px; margin: 40px; }
+  .banner { position: relative; height: 300px; }
+  .banner .art, .banner .scene { position: absolute; inset: 0; }
+  .banner .scene { background: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGO4/+wdVsQwtCQAe/Wswc5PwqUAAAAASUVORK5CYII=") 50% 50% / cover no-repeat; }
+  .banner .words { position: relative; height: 300px; color: #1d2329; }
+  .menu { position: relative; background: #fff; }
+  .menu .mask { position: fixed; inset: 0; background: rgba(0, 0, 0, .6); visibility: hidden; opacity: 0; }
+  .menu .row { color: #4d4d4d; }
 </style>
 </head>
 <body>
+  <div class="menu"><div class="row"><p id="menuText">Laptops and desktops</p></div><div class="mask"></div></div>
   <div class="hero"><img alt="" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII=">
     <div class="over"><div class="panel">
       <div class="mark"></div>
@@ -47,5 +59,7 @@
   <div class="panel plain"><button><span id="plainSearch">Search</span></button></div>
   <div class="dialog"><div class="side"><i id="side"></i><div class="veil"></div></div><p id="offer">Sign up and save</p></div>
   <div class="dialog"><div class="side"><i id="sideTop"></i><p id="sideText">Winter sale</p><div class="veil"></div></div></div>
+  <p><span class="chip full" id="chip">New season</span> <span class="chip full slim" id="slimChip">Today only</span> <span class="chip line" id="underlined">Member price</span></p>
+  <div class="banner"><div class="art"><div class="scene"></div></div><div class="words"><p id="bannerText">Get a new phone on us</p></div></div>
 </body>
 </html>

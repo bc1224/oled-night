@@ -202,8 +202,10 @@
     }`;
   };
 
-  function start({ colors, layer, preserve, surfaceOf, staysFlipped, needsLift, needsLineLift, addLiftFilter, writeInline, isDarkPage, onDarkPage, onScene }) {
+  function start({ colors, layer, preserve, surfaceOf, staysFlipped, needsLift, needsLineLift, addLiftFilter, writeInline, isDarkPage, onDarkPage, onScene, sheetTargets }) {
     const inside = new WeakMap(), authored = new WeakMap(), scopes = new Set(), waitingHosts = new Set(), queue = new Set();
+    // Pictures whose own attributes changed. A small one affects only itself.
+    const touched = new Set();
     const sheet = document.createElement("style");
     sheet.id = "oled-night-light-invert-sheet";
     sheet.textContent = pageRules(layer);
@@ -353,27 +355,45 @@
     }
 
     // Text placed beside a photo in the page but drawn on top of it.
+    // Only a picture this big can lie behind text or fill a card. One that was
+    // this big when it was last read may still have marks around it to undo.
+    const isBig = box => box.width >= 160 && box.height >= 90;
+    const backing = new WeakSet();
+    const canBack = image => backing.has(image) || isBig(image.getBoundingClientRect());
+    // What lies over a photo: its neighbors, and its wrappers' neighbors while the wrappers stay about its size.
+    function layersOver(photo, box) {
+      const over = [], near = [];
+      for (let node = photo, depth = 0; parentOf(node) && parentOf(node) !== document.body && depth < 8; node = parentOf(node), depth++) {
+        const frame = parentOf(node).getBoundingClientRect();
+        if (frame.width * frame.height > box.width * box.height * 3) break;
+        if ([...childrenOf(parentOf(node))].filter(other => !SKIP.test(other.localName)).length > 12) continue;
+        for (const other of childrenOf(parentOf(node))) {
+          if (other === node || SKIP.test(other.localName)) continue;
+          const r = other.getBoundingClientRect(), area = r.width * r.height;
+          if (!area) continue;
+          const across = Math.min(r.right, box.right) - Math.max(r.left, box.left), down = Math.min(r.bottom, box.bottom) - Math.max(r.top, box.top);
+          if (!(across > 0 && down > 0) || getComputedStyle(other).position === "fixed") continue;
+          near.push(other);
+          if (across * down >= area * .8) over.push(other);
+        }
+      }
+      return { over, near };
+    }
+
+    function hasDarkText(element) {
+      const box = element.getBoundingClientRect();
+      return darkText([element], element, box) || isBig(box) && darkText(layersOver(element, box).over, element, box);
+    }
+
     function findOverlays(root, backdrops) {
       const found = new Set();
       const photos = root.matches?.("img, video, canvas") ? [root] : [...root.querySelectorAll("img, video, canvas")];
       for (const photo of photos.slice(0, 400)) {
         const box = photo.getBoundingClientRect();
-        if (box.width < 160 || box.height < 90 || !shown(photo) || photo.localName === "img" && staysFlipped(photo) || photo.localName === "canvas" && !canvasKinds.get(photo)?.own) continue;
-        const over = [], near = [];
-        for (let node = photo, depth = 0; parentOf(node) && parentOf(node) !== document.body && depth < 8; node = parentOf(node), depth++) {
-          const frame = parentOf(node).getBoundingClientRect();
-          if (frame.width * frame.height > box.width * box.height * 3) break;
-          if ([...childrenOf(parentOf(node))].filter(other => !SKIP.test(other.localName)).length > 12) continue;
-          for (const other of childrenOf(parentOf(node))) {
-            if (other === node || SKIP.test(other.localName)) continue;
-            const r = other.getBoundingClientRect(), area = r.width * r.height;
-            if (!area) continue;
-            const across = Math.min(r.right, box.right) - Math.max(r.left, box.left), down = Math.min(r.bottom, box.bottom) - Math.max(r.top, box.top);
-            if (!(across > 0 && down > 0) || getComputedStyle(other).position === "fixed") continue;
-            near.push(other);
-            if (across * down >= area * .8) over.push(other);
-          }
-        }
+        const big = isBig(box);
+        if (big) backing.add(photo); else backing.delete(photo);
+        if (!big || !shown(photo) || photo.localName === "img" && staysFlipped(photo) || photo.localName === "canvas" && !canvasKinds.get(photo)?.own) continue;
+        const { over, near } = layersOver(photo, box);
         // A canvas can be read, so text counts only where something is drawn.
         const canvas = photo.localName === "canvas";
         const places = canvas ? darkText(near, photo, box, color => colors.luminance(color) < .5)?.filter(place => isDrawn(photo, place)) : darkText(over, photo, box);
@@ -568,6 +588,13 @@
       const inks = paints.map(colors.parseColor).filter(color => color?.a > .02);
       return inks.length > 0 && inks.every(dark) && inks.some(color => color.a >= .2);
     }
+    // A label drawn on a picture of its own size. The two were made to be read
+    // together, so they keep their colors together.
+    function isPictureLabel(element, style) {
+      if (!ONE_PICTURE.test(style.backgroundImage) || !/^(?:cover|100%)/.test(style.backgroundSize) || !textOf(element).trim()) return false;
+      const box = element.getBoundingClientRect();
+      return box.width >= 24 && box.height >= 14 && box.width <= 480 && box.height <= 88;
+    }
     function holdsPicture(element, style, backdrops) {
       const box = element.getBoundingClientRect();
       if (URL_PAINT.test(style.content) && !/\.svg|image\/svg/i.test(style.content)) return box.width >= 60 && box.height >= 40;
@@ -626,7 +653,7 @@
         if (style.position !== "absolute" && style.position !== "fixed" || textOf(layer).trim()) continue;
         const box = layer.getBoundingClientRect(), drawn = layer.localName === "svg" ? layer : layer.querySelector(":scope > svg");
         const color = drawn ? shapeColor(drawn, box) : surfaceOf(style)?.color;
-        if (!color || !dark(color) && !vivid(color)) continue;
+        if (!color || !dark(color) && !vivid(color) || !shown(layer)) continue;
         if (!drawn && box.height <= 88 && box.width <= 480) continue;
         for (const other of children) {
           if (other === layer) continue;
@@ -750,11 +777,12 @@
     // Near-white ink on a light page has something dark behind it that is not
     // an ancestor, such as a hero under a see-through header, so it keeps its
     // color. A small plate behind it, drawn by a pseudo element, a neighbor or
-    // a canvas, is flipped together with its label instead.
+    // a canvas, is flipped together with its label instead. Anything larger is
+    // the scene itself, even a canvas that has yet to draw.
     const pale = color => color && color.a >= .5 && colors.luminance(color) > .7;
     function onPlate(element, canvases) {
       const box = element.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2;
-      if (canvases.some(canvas => { const r = canvas.getBoundingClientRect(); return r.width >= box.width && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; })) return true;
+      if (canvases.some(canvas => { const r = canvas.getBoundingClientRect(); return r.height <= 88 && r.width >= box.width && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; })) return true;
       const paints = style => { const color = colors.parseColor(style.backgroundColor); return color?.a >= .3 || style.backgroundImage !== "none"; };
       for (let node = element, depth = 0; node && node !== document.body && depth < 5; node = flatParent(node), depth++) {
         for (const side of ["::before", "::after"]) {
@@ -973,12 +1001,13 @@
       const haze = above ? scrimOf(style, .95) : null;
       if (haze) { own = false; color = null; }
       if (!own && color && filledByPhoto(element, backdrops)) own = image = true;
-      if (!own && flipped && holdsPicture(element, style, backdrops)) own = image = true;
+      const label = !own && flipped && isPictureLabel(element, style);
+      if (label || !own && flipped && holdsPicture(element, style, backdrops)) own = image = true;
       if (!own && flipped && !color && !childCountOf(element) && onlyEmoji(textOf(element))) own = true;
       // A pale picture in the background is repainted dark, as the flip will
       // show it, so that everything placed on it flips with the page.
       let back = null;
-      if (own && image && flipped && !base && ONE_PICTURE.test(style.backgroundImage) && darkText([element], element, element.getBoundingClientRect())) {
+      if (own && image && flipped && !base && ONE_PICTURE.test(style.backgroundImage) && hasDarkText(element)) {
         back = `linear-gradient(rgb(232 232 232 / .5), rgb(232 232 232 / .5)), ${style.backgroundImage}, linear-gradient(#fff, #fff), ${style.backgroundImage}`;
         own = image = false;
       }
@@ -996,6 +1025,10 @@
           if (!facts.stacks && facts.position === "static") uncover(element, raise || 1);
           if (raise) marks.raise = [facts.position === "static" ? "static" : "", raise];
           marks.filter = facts.filter;
+          // The picture may be mostly clear, such as a drawn underline. Dark
+          // text on it then needs the light page that it was made for.
+          const lettering = label && !color && colors.parseColor(style.color);
+          if (lettering && dark(lettering)) marks.paint = "#fff";
           next = { flipped: !flipped, own };
         } else if (flipped && image && ONE_PICTURE.test(style.backgroundImage)) {
           marks.picture = negativeOf(style.backgroundImage);
@@ -1047,12 +1080,7 @@
       const state = root === document.body ? { flipped: true, own: false } : inside.get(flatParent(root)) || { flipped: true, own: false };
       if (root === document.body) {
         inside.set(root, state);
-        for (const element of [document.documentElement, root]) {
-          const painted = element.hasAttribute(PAINT);
-          if (painted) borrow(element, PAINT);
-          const style = getComputedStyle(element), paint = plainTint(element, style, colors.parseColor(style.backgroundColor));
-          if (paint || painted) writes.push([element, { paint }]);
-        }
+        readGround(writes);
         for (const child of flatChildren(root)) job.pending.push([child, state]);
       }
       else {
@@ -1088,6 +1116,14 @@
         if (covered) continue;
         if (recheck) newerRoots.set(root, readAs(root));
         walk(plan(root, writes, batch));
+      }
+    }
+    function readGround(writes) {
+      for (const element of [document.documentElement, document.body]) {
+        const painted = element.hasAttribute(PAINT);
+        if (painted) borrow(element, PAINT);
+        const style = getComputedStyle(element), paint = plainTint(element, style, colors.parseColor(style.backgroundColor));
+        if (paint || painted) writes.push([element, { paint }]);
       }
     }
     function askRecheck() {
@@ -1188,10 +1224,14 @@
       if (!sheet.isConnected) (document.head || document.documentElement).append(sheet);
       const roots = new Set();
       for (const node of queue) if (node.isConnected && node.ownerDocument === document) roots.add(node === document.body || node === document.documentElement ? document.body : scopeOf(node));
+      for (const image of touched) if (image.isConnected && image.ownerDocument === document) roots.add(canBack(image) ? scopeOf(image) : image);
       queue.clear();
+      touched.clear();
       const writes = [];
       if (roots.has(document.body)) {
-        if (settled) { askRecheck(); roots.delete(document.body); }
+        // The page's own ground is the largest thing on screen and only two
+        // elements, so it doesn't wait for the rest of the page.
+        if (settled) { askRecheck(); readGround(writes); roots.delete(document.body); }
         else {
           if (!backed) { backed = true; backPage(); }
           walk(plan(document.body, writes));
@@ -1234,9 +1274,9 @@
           if (looks.get(node) === now || !looks.has(node) && now === "||||") continue;
           looks.set(node, now);
           queue.add(node);
-        } else queue.add(node);
+        } else (node.localName === "img" ? touched : queue).add(node);
       }
-      if (queue.size) schedule();
+      if (queue.size || touched.size) schedule();
     };
     const observers = [];
     const observe = root => {
@@ -1259,6 +1299,22 @@
     }
 
     const rescan = () => schedule(document.body);
+    // A new sheet changes only what its rules match. Pages add small sheets all
+    // the time, so the whole page is read again only when that is not known.
+    // An edited sheet no longer names what its old rules matched.
+    const knownSheets = new WeakSet([...document.styleSheets].map(known => known.ownerNode).filter(Boolean));
+    const readSheet = node => {
+      if (!node.sheet) return;
+      sheets++;
+      if (!settled || !node.isConnected) return rescan();
+      const first = !knownSheets.has(node), scope = node.getRootNode();
+      knownSheets.add(node);
+      if (scope !== document) return schedule(scope.host || document.body);
+      const targets = first ? sheetTargets(node) : null;
+      if (!targets) return rescan();
+      for (const target of targets) queue.add(target);
+      if (queue.size) schedule();
+    };
     const themes = new MutationObserver(() => { sheets++; backed = false; schedule(document.body); });
     const onToggle = event => { if (isElement(event.target)) schedule(event.target); };
     // A color read while it fades is not the final one.
@@ -1276,7 +1332,7 @@
       if (recheck) { newer.add(image); newerRoots.set(image, state); }
       setMark(image, TURN, decideMedia(image, state, new Map()));
     });
-    const onSheet = event => { const name = event.target?.localName; if (name === "link" || name === "style") { sheets++; rescan(); } else if (name === "img") { judgeLoaded(event.target); schedule(event.target); } };
+    const onSheet = event => { const name = event.target?.localName; if (name === "link" || name === "style") readSheet(event.target); else if (name === "img") { judgeLoaded(event.target); if (canBack(event.target)) schedule(event.target); } };
     const VIDEO_EVENTS = ["loadeddata", "play", "pause", "ended"];
     const onVideo = event => { if (event.target?.getAttribute?.(TURN) === "deep") schedule(event.target); };
     const findHosts = () => {
