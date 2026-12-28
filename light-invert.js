@@ -939,7 +939,7 @@
     const plain = color => `linear-gradient(${color}, ${color})`;
     const negativeOf = picture => [plain("rgb(128 128 128 / .314)"), picture, plain("#fff"), plain("rgb(176 176 176)"), plain("rgb(128 128 128)"), plain("rgb(97 38 244)"), picture].join(", ");
 
-    function readElement(element, state, { pending, writes, overlays, kept, raised, canvases, backdrops }) {
+    function readElement(element, state, { pending, writes, overlays, kept, raised, canvases, backdrops, states }) {
       if (SKIP.test(element.localName) || idOf(element).startsWith("oled-night-")) return;
       if (element.matches(MEDIA)) {
         const turn = decideMedia(element, state, backdrops);
@@ -1025,7 +1025,8 @@
       }
       if (lifts.has(element) && !marks.raise) marks.raise = ["", lifts.get(element)];
       if (Object.values(marks).some(Boolean) || element.hasAttribute(TURN) || element.hasAttribute(RAISE) || painted) writes.push([element, marks]);
-      inside.set(element, next);
+      if (states) states.set(element, next);
+      else { inside.set(element, next); if (recheck) newer.add(element); }
       const children = [...flatChildren(element)];
       if (next.flipped && !next.own) findLayered(children, overlays);
       for (const child of children) pending.push([child, next]);
@@ -1073,7 +1074,22 @@
     let recheckCost = 0, recheckSize = 1, recheckDue = 0;
     const everything = document.getElementsByTagName("*");
     let recheck = null, recheckFrame = 0, recheckTimer = 0, recheckAgain = false, recheckDone = -Infinity;
-    const newer = new Set();
+    // A recheck keeps what it finds to itself until its marks are written.
+    // Until then a photo read on its own goes by the marks that are showing.
+    // Anything read meanwhile is newer, so it is kept, and read once more if
+    // the recheck turned the section around it.
+    const newer = new Set(), newerRoots = new Map();
+    const readAs = root => inside.get(flatParent(root)) || { flipped: true, own: false };
+    function readRoots(roots, writes) {
+      const batch = {};
+      for (const root of roots) {
+        let covered = false;
+        for (let parent = flatParent(root); parent && !covered; parent = flatParent(parent)) covered = roots.has(parent);
+        if (covered) continue;
+        if (recheck) newerRoots.set(root, readAs(root));
+        walk(plan(root, writes, batch));
+      }
+    }
     function askRecheck() {
       if (recheck) { recheckAgain = true; return; }
       const cost = recheckCost * Math.min(1, everything.length / recheckSize), due = recheckDone + Math.min(3000, Math.max(300, cost * 10));
@@ -1087,8 +1103,10 @@
       if (stopped || !document.body) return;
       if (!backed) { backed = true; backPage(); }
       newer.clear();
+      newerRoots.clear();
       const begun = performance.now();
       recheck = plan(document.body, []);
+      recheck.states = new Map();
       recheckCost = performance.now() - begun;
       recheckSize = everything.length;
       continueRecheck();
@@ -1100,10 +1118,18 @@
       giveBack();
       recheckCost += performance.now() - begun;
       if (!finished) { recheckFrame = requestAnimationFrame(continueRecheck); return; }
-      const { writes } = recheck;
+      const { states } = recheck, writes = recheck.writes.filter(([element]) => element.isConnected && !newer.has(element));
       recheck = null;
       recheckDone = performance.now();
-      apply(writes.filter(([element]) => element.isConnected && !newer.has(element)));
+      for (const [element, state] of states) if (!newer.has(element)) inside.set(element, state);
+      const turned = new Set();
+      for (const [root, was] of newerRoots) {
+        const now = readAs(root);
+        if (root.isConnected && (now.flipped !== was.flipped || now.own !== was.own || !now.dim !== !was.dim)) turned.add(root);
+      }
+      readRoots(turned, writes);
+      giveBack();
+      apply(writes);
       for (const observer of observers) onMutations(observer.takeRecords().filter(record => !/^(?:style|data-oled)/.test(record.attributeName || "")));
       if (recheckAgain) { recheckAgain = false; askRecheck(); }
     }
@@ -1172,12 +1198,7 @@
           settled = true;
         }
       }
-      const batch = {};
-      if (!roots.has(document.body)) for (const root of roots) {
-        let covered = false;
-        for (let parent = flatParent(root); parent && !covered; parent = flatParent(parent)) covered = roots.has(parent);
-        if (!covered) walk(plan(root, writes, batch));
-      }
+      if (!roots.has(document.body)) readRoots(roots, writes);
       giveBack();
       apply(writes);
       if (recheck) for (const [element] of writes) newer.add(element);
@@ -1243,15 +1264,17 @@
     // A color read while it fades is not the final one.
     const onFade = event => { if (event.propertyName === "background-color" && isElement(event.target) && !event.pseudoElement && !event.target.matches(":hover")) schedule(event.target); };
     const onAnimated = event => { if (isElement(event.target) && !event.pseudoElement) schedule(event.target); };
-    // Whether a picture is ink is a guess until it has loaded. It shows in the
-    // next frame, and the next reading can be further off than that.
+    // Whether a picture is ink is only known once it has loaded. It shows in
+    // the next frame, and the next reading can be further off than that.
     const judgeLoaded = image => guard(image, () => {
-      const state = inside.get(flatParent(image)), turn = image.getAttribute(TURN);
+      // Its own box may not be read yet; the nearest one that is shows how the
+      // page is drawn there.
+      let parent = flatParent(image);
+      while (parent && !inside.has(parent)) parent = flatParent(parent);
+      const state = inside.get(parent), turn = image.getAttribute(TURN);
       if (stopped || !state || turn === "deep" || turn === "read") return;
-      const next = decideMedia(image, state, new Map());
-      if (next === turn) return;
-      setMark(image, TURN, next);
-      if (recheck) newer.add(image);
+      if (recheck) { newer.add(image); newerRoots.set(image, state); }
+      setMark(image, TURN, decideMedia(image, state, new Map()));
     });
     const onSheet = event => { const name = event.target?.localName; if (name === "link" || name === "style") { sheets++; rescan(); } else if (name === "img") { judgeLoaded(event.target); schedule(event.target); } };
     const VIDEO_EVENTS = ["loadeddata", "play", "pause", "ended"];

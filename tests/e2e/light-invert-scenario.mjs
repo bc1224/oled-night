@@ -428,6 +428,47 @@ export async function lightInvertScenario({ send, page, site, check, setSettings
   check("light invert: a colored logo that loads late on a busy page never shows as a negative", late[0] === "1", late.join());
   check("light invert: a colored logo that loads late in a shadow root never shows as a negative", late[1] === "1", late.join());
 
+  // Counts frames, not end states: a photo that turns negative for a moment is
+  // what people see. The page is long, so its rechecks span many frames.
+  const added = await page.eval(`(async () => {
+    const frame = () => new Promise(done => requestAnimationFrame(done));
+    const negative = image => { let flips = 0; for (let e = image; e; e = e.parentElement) flips += (getComputedStyle(e).filter.match(/#oled-night-(?:flip|restore)/g) || []).length; return flips % 2 === 1; };
+    const source = getComputedStyle(document.querySelector(".side")).backgroundImage.match(/url\\("([^"]+)"\\)/)[1];
+    const dark = document.createElement("div"); dark.style.cssText = "background:#101418;width:1000px;padding:30px;color:#fff"; dark.innerHTML = "<p>Dark menu</p><div style='background:#fff;color:#111;padding:30px;width:800px'><p>Light sheet</p></div>"; document.body.append(dark);
+    await new Promise(done => setTimeout(done, 1500));
+    const sheet = dark.querySelector("div"), images = []; let bad = 0;
+    // Busy work first, so the reading that follows is put off for a while.
+    for (let i = 0; i < 6; i++) { const rows = document.createElement("div"); rows.innerHTML = "<p><span>Row</span><b>Row</b></p>".repeat(1500); document.body.append(rows); await frame(); await frame(); await frame();
+      const card = document.createElement("article"); card.innerHTML = "<div><p>Card</p></div>"; const image = new Image(60, 40); image.src = source; card.firstChild.append(image); sheet.append(card); images.push(image);
+      for (const end = performance.now() + 500; performance.now() < end;) { await frame(); bad += images.some(image => image.complete && negative(image)) ? 1 : 0; } rows.remove(); }
+    const turns = [dark, sheet].map(element => element.getAttribute("data-oled-night-turn")), last = images.filter(negative).length; dark.remove();
+    return { bad, last, turns };
+  })()`);
+  check("light invert: a photo added to a part that is already set shows right from its first frame", added.turns.join() === "1,2" && added.bad <= 6 && added.last === 0, JSON.stringify(added));
+
+  const turning = await page.eval(`(async () => {
+    const frame = () => new Promise(done => requestAnimationFrame(done));
+    const rows = document.createElement("div"); rows.innerHTML = "<p><span>Row</span><b>Row</b></p>".repeat(9000); document.body.append(rows);
+    const section = document.createElement("section"); section.className = "turningSection"; section.style.cssText = "width:1000px;padding:20px"; section.innerHTML = "<i></i>".repeat(200); document.body.append(section);
+    const source = getComputedStyle(document.querySelector(".side")).backgroundImage.match(/url\\("([^"]+)"\\)/)[1];
+    const negative = image => { let flips = 0; for (let e = image; e; e = e.parentElement) flips += (getComputedStyle(e).filter.match(/#oled-night-(?:flip|restore)/g) || []).length; return flips % 2 === 1; };
+    const add = () => { const image = new Image(60, 40); image.src = source; section.append(image); return image; };
+    const images = [add(), add()]; await new Promise(done => setTimeout(done, 1500));
+    const sheet = document.createElement("style"), turns = []; let bad = 0, frames = 0;
+    for (const color of ["#101418", "#ffffff", "#101418"]) {
+      sheet.textContent = ".turningSection{background:" + color + "}"; document.head.append(sheet);
+      const before = section.getAttribute("data-oled-night-turn");
+      for (let end = performance.now() + 6000; performance.now() < end; frames++) { if (frames % 4 === 0 && images.length < 400) images.push(add()); await frame(); bad += images.filter(image => image.complete && negative(image)).length ? 1 : 0; const now = section.getAttribute("data-oled-night-turn") + "/" + images[0].getAttribute("data-oled-night-turn"); if (turns.at(-1) !== now) turns.push(now); if (end > performance.now() + 700 && section.getAttribute("data-oled-night-turn") !== before) end = performance.now() + 600; }
+    }
+    const last = images.filter(negative).length;
+    const logo = new Image(160, 60); logo.alt = "Logo"; logo.src = "/late-logo.svg?waiting"; section.replaceWith(logo); let waiting = 0;
+    while (!logo.complete) { await frame(); waiting += negative(logo) ? 1 : 0; }
+    rows.remove(); sheet.remove(); logo.remove();
+    return { bad, frames, last, waiting, turns };
+  })()`);
+  check("light invert: photos stay right in every frame while the section around them is reread", turning.frames > 30 && turning.bad === 0 && turning.last === 0, JSON.stringify(turning));
+  check("light invert: a logo that is still loading is never set to show as a negative", turning.waiting === 0, JSON.stringify(turning));
+
   await page.go(url("light-invert-short.html"));
   const short = await shot(), below = mode(pixels(short, { x: 40, y: short.height - 60, width: 200, height: 40 }))?.c;
   check("light invert: a short page is dark all the way down", near(below, black, 4), show(below));

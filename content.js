@@ -6305,7 +6305,7 @@
     const kindOf = (img) => {
       const source = img.currentSrc || img.src;
       if (!drawings.has(source)) {
-        if (!img.complete) return "ink";
+        if (!img.complete) return "picture";
         let sample = null;
         try { sample = logoSample(img, source); } catch {}
         const colorful = sample?.solid ? sample.colorful / sample.solid : 0;
