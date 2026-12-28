@@ -24,7 +24,7 @@ const run=([name,[command,...rest]])=>new Promise(done=>{
   for(const stream of[child.stdout,child.stderr])stream.on('data',data=>log+=data);
   child.on('close',code=>{writeFileSync(join(out,`${name.replace(':','-')}.log`),log);results.push({name,code});
     if(code||!name.startsWith('unit:'))console.log(`${code?'FAIL':'ok  '} ${name} ${Math.round((Date.now()-started)/1000)}s`);
-    if(code){const lines=log.split(/\r?\n/),reasons=lines.filter(line=>/^\s*(FAIL|not ok|\w*Error\b)/.test(line));console.log((reasons.length?reasons.slice(0,20):lines.slice(-15)).map(line=>`     ${line.slice(0,400)}`).join('\n'))}
+    if(code){const lines=log.split(/\r?\n/),reasons=lines.filter(line=>/^\s*(FAIL|not ok|\w*Error\b)/.test(line));console.log((reasons.length?reasons.slice(0,20):lines.slice(-15)).map(line=>`     ${line.slice(0,4000)}`).join('\n'))}
     done()});
 });
 await Promise.all(Array.from({length:+value('--lanes','4')},async()=>{for(let job;job=queue.shift();)await run(job)}));

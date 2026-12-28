@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Text over colored layers</title>
+<style>
+  body { margin: 0; background: #fff; color: #111; font: 20px/1.4 system-ui, sans-serif; }
+  section { position: relative; margin: 16px; }
+  h2, p { margin: 0; width: fit-content; font: bold 28px/1.3 system-ui, sans-serif; }
+  .fill { position: absolute; inset: 0; }
+  .over { position: relative; }
+</style>
+</head>
+<body>
+  <!-- The color behind the words is a separate empty layer in each block. -->
+  <section style="width:280px;height:64px;color:#fff"><div class="fill" style="background:rgb(2,44,59)"></div><p class="over" id="bar">Book a visit</p></section>
+  <section style="width:700px;height:200px;z-index:0;color:#0b2a1c"><div class="fill" id="art" style="background:rgb(9,216,133);z-index:-1"></div><div style="padding:60px"><h2 id="decorated">Compare real offers</h2></div></section>
+  <section style="width:240px;height:200px;color:#111"><svg id="badge" width="240" height="200" viewBox="0 0 240 200"><path fill="#f5ff1e" d="M0 0h240v200H0z"/></svg><div style="position:absolute;inset:50px 20px"><p id="badgeText">Now $25</p></div></section>
+  <section style="width:120px;height:44px;color:#fff;overflow:hidden"><img class="fill" id="chipPhoto" alt="" style="width:100%;height:100%;object-fit:fill"><span class="over" style="z-index:10"><p id="chip" style="padding:3px 10px">Hiking</p></span></section>
+  <section style="width:120px;height:44px;color:#232326;overflow:hidden"><img class="fill" id="tintPhoto" alt="" style="width:100%;height:100%;object-fit:fill"><p class="over" id="tint" style="padding:3px 10px">Climb</p></section>
+  <section style="width:700px;height:200px;background:rgb(0,94,162)"><div class="fill" style="background:rgb(231,246,248);z-index:1"></div><div style="position:relative;z-index:2;padding:60px;color:rgb(17,47,78)"><h2 id="pale">Check your status</h2></div></section>
+  <section style="width:700px;height:200px;color:#fff"><div class="fill" id="photoLayer" style="background-size:cover"></div><div class="over" style="padding:60px"><h2 id="overPhoto">Open roads ahead</h2></div></section>
+  <p id="copy" style="margin:16px">Words on the page below.</p>
+  <script>
+    const draw = (width, height, tone) => {
+      const canvas = document.createElement("canvas"), context = canvas.getContext("2d");
+      canvas.width = width; canvas.height = height;
+      for (let i = 0; i < width * height / 60; i++) { context.fillStyle = `rgb(${tone + i * 7 % 40} ${tone + i * 13 % 60} ${tone + 20 + i * 29 % 70})`; context.fillRect(i * 37 % width, i * 61 % height, 60, 20); }
+      return canvas.toDataURL();
+    };
+    chipPhoto.src = draw(120, 44, 10);
+    const tint = document.createElement("canvas"), wash = tint.getContext("2d");
+    tint.width = 120; tint.height = 44;
+    for (let x = 0; x < 120; x++) { wash.fillStyle = `rgb(${250 - x / 20} ${142 + x / 15} ${166 + x / 12})`; wash.fillRect(x, 0, 1, 44); }
+    tintPhoto.src = tint.toDataURL();
+    photoLayer.style.backgroundImage = `url(${draw(700, 200, 20)})`;
+    for (let i = 0; i < 5; i++) { const image = new Image(60, 60); image.src = draw(60, 60, 120); image.style.cssText = `position:absolute;left:${470 + i * 40}px;top:${i % 2 * 110}px`; art.append(image); }
+  </script>
+</body>
+</html>

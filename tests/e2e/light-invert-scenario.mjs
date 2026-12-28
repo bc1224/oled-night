@@ -410,6 +410,17 @@ export async function lightInvertScenario({ send, page, site, check, setSettings
   }
   await reads("copy below those photos", "copy", true);
 
+  await page.go(url("pattern-colored-layers.html"));
+  await sleep(1200);
+  await reads("words over a small brand-colored layer", "bar");
+  await reads("words over a colored layer that holds pictures", "decorated");
+  await reads("words placed over a colored drawing", "badgeText");
+  await reads("a label over a small photo that fills it", "chip");
+  await reads("a dark label over a small tinted photo that fills it", "tint");
+  await reads("words over a pale layer on a colored section", "pale");
+  await reads("words over a photo layer", "overPhoto");
+  await reads("copy below those layers", "copy", true);
+
   await page.go(url("pattern-drawn-lines.html"));
   await sleep(1200);
   for (const [id, label] of [["below", "a line drawn below it"], ["upward", "a line drawn upward"], ["share", "a line in a share of it"], ["filled", "a gradient fill"]])

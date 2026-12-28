@@ -292,7 +292,7 @@
     // come before it in the page, such as a badge before its photo or a form
     // before its banner. Raise those to where they were, unless this element
     // holds something that the page itself draws over them.
-    const lifts = new WeakMap(), lifted = new Set(), drawnOver = new WeakSet();
+    const lifts = new WeakMap(), lifted = new Set(), drawnOver = new WeakMap();
     const meets = (a, b) => Math.min(a.right, b.right) > Math.max(a.left, b.left) && Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top);
     function drawnOnTop(element) {
       const boxes = [], walker = document.createTreeWalker(element, NodeFilter.SHOW_ELEMENT);
@@ -420,7 +420,7 @@
     }
 
     function findOverlays(root, backdrops) {
-      const found = new Set();
+      const found = new Map();
       const photos = root.matches?.("img, video, canvas") ? [root] : [...root.querySelectorAll("img, video, canvas")];
       for (const photo of photos.slice(0, 400)) {
         const box = photo.getBoundingClientRect();
@@ -433,7 +433,7 @@
         const places = canvas ? darkText(near, photo, box, color => colors.luminance(color) < .5)?.filter(place => isDrawn(photo, place)) : darkText(over, photo, box);
         if (canvas ? places?.length : places) backdrops.set(photo, places);
         else if (canvas && !isScene(photo)) continue;
-        else for (const other of over) found.add(other);
+        else for (const other of over) found.set(other, true);
       }
       return found;
     }
@@ -677,23 +677,44 @@
       return null;
     }
 
-    // A dark layer placed behind its siblings holds no text itself, so the
-    // text drawn on it has to keep its own colors too.
-    function findLayered(children, overlays) {
+    const isPlaced = style => style.position === "absolute" || style.position === "fixed";
+    const hasPaleText = element => {
+      const words = hasText(element) ? element : [...element.querySelectorAll("*")].slice(0, 40).find(part => hasText(part) && shown(part));
+      return !!words && pale(colors.parseColor(getComputedStyle(words).color));
+    };
+
+    // A layer placed behind its siblings holds no text itself, so the text
+    // drawn on it has to follow the layer: it keeps its own colors on a layer
+    // that does, and flips with a pale layer inside a colored section.
+    function findLayered(children, overlays, own) {
       if (children.length < 2 || children.length > 12) return;
       for (const layer of children) {
-        if (childCountOf(layer) > 1 || SKIP.test(layer.localName) || layer.matches(MEDIA)) continue;
-        const style = getComputedStyle(layer);
-        if (style.position !== "absolute" && style.position !== "fixed" || textOf(layer).trim()) continue;
-        const box = layer.getBoundingClientRect(), drawn = layer.localName === "svg" ? layer : layer.querySelector(":scope > svg");
-        const color = drawn ? shapeColor(drawn, box) : surfaceOf(style)?.color;
-        if (!color || !dark(color) && !vivid(color) || !shown(layer)) continue;
-        if (!drawn && box.height <= 88 && box.width <= 480) continue;
+        const photo = layer.localName === "img", svg = layer.localName === "svg";
+        if (childCountOf(layer) > 8 || SKIP.test(layer.localName) || !photo && layer.matches(MEDIA)) continue;
+        const style = getComputedStyle(layer), placed = isPlaced(style);
+        if (!placed && !svg || textOf(layer).trim()) continue;
+        const box = layer.getBoundingClientRect(), drawn = svg ? layer : childCountOf(layer) < 2 ? layer.querySelector(":scope > svg") : null;
+        // A small photo keeps its own colors, so all words on it do too. On a
+        // background picture only light words follow it: dark ones were placed
+        // on a pale picture, which is handled where the photo is read.
+        let pictured = false;
+        if (own) {
+          const color = drawn || photo ? null : surfaceOf(style)?.color;
+          if (!color || color.a < .95 || +style.opacity < .95 || wantsOwnColors(layer, style, true).own) continue;
+        }
+        else if (photo) { if (box.width < 24 || box.height < 14 || isBig(box) || staysFlipped(layer)) continue; }
+        else if (drawn) { const color = shapeColor(drawn, box); if (!color || !dark(color) && !vivid(color)) continue; }
+        else {
+          const paint = wantsOwnColors(layer, style, false);
+          if (!paint.own || !paint.color && !paint.image) continue;
+          pictured = !!paint.image;
+        }
+        if (!shown(layer)) continue;
         for (const other of children) {
-          if (other === layer) continue;
+          if (other === layer || !placed && !isPlaced(getComputedStyle(other)) || pictured && !hasPaleText(other)) continue;
           const r = other.getBoundingClientRect(), area = r.width * r.height;
           const across = Math.min(r.right, box.right) - Math.max(r.left, box.left), down = Math.min(r.bottom, box.bottom) - Math.max(r.top, box.top);
-          if (area && across > 0 && down > 0 && across * down >= area * (drawn ? .6 : .8)) overlays.add(other);
+          if (area && across > 0 && down > 0 && across * down >= area * (drawn ? .6 : .8)) overlays.set(other, !own);
         }
       }
     }
@@ -1027,9 +1048,9 @@
       if (painted) borrow(element, PAINT);
       const style = getComputedStyle(element);
       const above = raised.has(element);
-      if (overlays.has(element)) drawnOver.add(element); else drawnOver.delete(element);
+      if (overlays.has(element)) drawnOver.set(element, overlays.get(element)); else drawnOver.delete(element);
       const flipped = above ? false : state.flipped;
-      const base = element.matches(":fullscreen") || (above ? false : state.own || overlays.has(element) || flipped && !state.dim && overDark(element, style, canvases));
+      const base = element.matches(":fullscreen") || (above ? false : (overlays.has(element) ? overlays.get(element) : state.own) || flipped && !state.dim && overDark(element, style, canvases));
       let { own, color, image } = kept.has(element) ? { own: true } : wantsOwnColors(element, style, base);
       // A dialog that dims the page is no dark surface for what it holds.
       const haze = above ? scrimOf(style, .95) : null;
@@ -1095,13 +1116,13 @@
       if (states) states.set(element, next);
       else { inside.set(element, next); if (recheck) newer.add(element); }
       const children = [...flatChildren(element)];
-      if (next.flipped && !next.own) findLayered(children, overlays);
+      if (next.flipped !== next.own) findLayered(children, overlays, next.own);
       for (const child of children) pending.push([child, next]);
     }
 
-    function coveredIn(parent, batch) {
+    function coveredIn(parent, batch, own) {
       const layered = batch.layered ||= new Map();
-      if (!layered.has(parent)) { const covered = new Set(); findLayered([...flatChildren(parent)], covered); layered.set(parent, covered); }
+      if (!layered.has(parent)) { const covered = new Map(); findLayered([...flatChildren(parent)], covered, own); layered.set(parent, covered); }
       return layered.get(parent);
     }
 
@@ -1119,8 +1140,11 @@
       }
       else {
         // The layer or photo behind this root may lie outside it.
-        if (drawnOver.has(root)) job.overlays.add(root);
-        else if (state.flipped && !state.own && coveredIn(flatParent(root), batch).has(root)) job.overlays.add(root);
+        if (drawnOver.has(root)) job.overlays.set(root, drawnOver.get(root));
+        else if (state.flipped !== state.own) {
+          const covered = coveredIn(flatParent(root), batch, state.own);
+          if (covered.has(root)) job.overlays.set(root, covered.get(root));
+        }
         job.pending.push([root, state]);
       }
       return job;
