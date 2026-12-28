@@ -234,6 +234,27 @@ export async function lightInvertScenario({ send, page, site, check, setSettings
   await page.eval(`(() => { document.getElementById("slot").insertAdjacentHTML("beforeend", '<button id="busy" class="btn" style="background:#e20074;color:#fff">Buy</button>'); return 1; })()`);
   await sleep(900);
   await keeps("a button added while the page keeps changing keeps its color", "busy", { r: 226, g: 0, b: 116 }, 4);
+
+  // A reading spread over many frames may not show on the page meanwhile: a
+  // half-read photo is a negative and half-read text loses its ink.
+  const halfRead = await page.eval(`new Promise(done => {
+    const seen = {}, added = document.createElement("div"); let frames = 0;
+    for (const element of [...document.querySelectorAll('[data-oled-night-scrim]')].slice(0, 8)) if (element.localName !== "path" && !element.contains(document.getElementById("many"))) added.append(element.cloneNode(true));
+    for (const element of added.querySelectorAll("[id]")) element.removeAttribute("id");
+    document.body.append(added);
+    const frame = () => {
+      for (const element of document.querySelectorAll('[data-oled-night-turn="read"], [data-oled-night-scrim="read"]')) seen[element.localName] = (seen[element.localName] || 0) + 1;
+      if (++frames % 6 === 0) {
+        const photo = document.getElementById("latePhoto").cloneNode(), rows = document.createElement("div");
+        photo.removeAttribute("id"); photo.removeAttribute("data-oled-night-turn");
+        rows.innerHTML = "<div><p><b>x</b></p></div>".repeat(300);
+        added.append(rows, photo);
+      }
+      if (frames < 150) requestAnimationFrame(frame); else { added.remove(); done(JSON.stringify(seen)); }
+    };
+    requestAnimationFrame(frame);
+  })`);
+  check("light invert: no photo or text shows half-read while a recheck runs", halfRead === "{}", halfRead);
   await page.eval("document.getElementById('copy').parentElement.style.backgroundColor = ''; document.styleSheets[0].insertRule('#under { background: #101418 !important }'); 1");
   await sleep(1200);
   await keeps("a full recheck finishes while the page keeps changing", "under", { r: 16, g: 20, b: 24 });

@@ -885,12 +885,28 @@
       return true;
     }
 
+    // Reading an element's own look takes our mark off it for a moment. A
+    // reading can span frames, so the mark goes back before the page paints.
+    const borrowed = new Map();
+    function borrow(element, name) {
+      if (element.getAttribute(name) === "read") return;
+      borrowed.set(element, [name, element.getAttribute(name)]);
+      element.setAttribute(name, "read");
+    }
+    function giveBack() {
+      for (const [element, [name, value]] of borrowed) if (element.getAttribute(name) === "read") {
+        if (value === null) element.removeAttribute(name); else element.setAttribute(name, value);
+      }
+      borrowed.clear();
+    }
+
     // One element that can't be read must not cost the page its whole reading.
     // It keeps what the sheet gives it, and the error still gets reported.
     function guard(element, step) {
       try { step(); }
       catch (error) {
         for (const name of [TURN, PAINT]) if (element.getAttribute(name) === "read") element.removeAttribute(name);
+        borrowed.delete(element);
         reportError(error);
       }
     }
@@ -900,7 +916,7 @@
       if (element.matches(MEDIA)) {
         const turn = decideMedia(element, state, backdrops);
         // Until it is marked, our own filter hides the page's filter for it.
-        if (!authored.has(element) && !element.hasAttribute(TURN)) element.setAttribute(TURN, "read");
+        if (!element.hasAttribute(TURN)) borrow(element, TURN);
         const facts = layering(element, getComputedStyle(element));
         if (turn !== "0" && !facts.stacks && facts.position === "static") uncover(element);
         writes.push([element, { turn, filter: facts.filter, photo: turn === "deep" ? photoFilter(element, backdrops.get(element)) : null }]);
@@ -917,7 +933,7 @@
       }
       if (element.localName.includes("-")) { if (element.shadowRoot) watch(element.shadowRoot); else waitingHosts.add(element); }
       const painted = element.hasAttribute(PAINT);
-      if (painted) element.setAttribute(PAINT, "read");
+      if (painted) borrow(element, PAINT);
       const style = getComputedStyle(element);
       const above = raised.has(element);
       if (overlays.has(element)) drawnOver.add(element); else drawnOver.delete(element);
@@ -999,7 +1015,7 @@
         inside.set(root, state);
         for (const element of [document.documentElement, root]) {
           const painted = element.hasAttribute(PAINT);
-          if (painted) element.setAttribute(PAINT, "read");
+          if (painted) borrow(element, PAINT);
           const style = getComputedStyle(element), paint = plainTint(element, style, colors.parseColor(style.backgroundColor));
           if (paint || painted) writes.push([element, { paint }]);
         }
@@ -1040,6 +1056,7 @@
       recheckFrame = 0;
       if (stopped || !recheck) return;
       const begun = performance.now(), finished = walk(recheck, begun + 6);
+      giveBack();
       recheckCost += performance.now() - begun;
       if (!finished) { recheckFrame = requestAnimationFrame(continueRecheck); return; }
       const { writes } = recheck;
@@ -1120,6 +1137,7 @@
         for (let parent = flatParent(root); parent && !covered; parent = flatParent(parent)) covered = roots.has(parent);
         if (!covered) walk(plan(root, writes, batch));
       }
+      giveBack();
       apply(writes);
       if (recheck) for (const [element] of writes) newer.add(element);
       for (const observer of observers) observer.takeRecords();
