@@ -28,6 +28,10 @@
         </select></label>
         <button id="resetSite" type="button" class="text-button" hidden>Reset this site to defaults</button>
       </div>
+      <div id="siteFixes" class="site-fixes" hidden>
+        <div class="fix-row"><button id="fixPage" type="button" class="secondary-button">Fix something on this page</button><span id="fixCount" hidden></span><button id="resetFixes" type="button" class="text-button" aria-label="Reset fixes on this site" title="Reset fixes on this site" hidden>Reset</button></div>
+        <p id="fixHelp" class="control-help" hidden></p>
+      </div>
     </section>
     <section class="global-panel">
       <div class="power-row"><div><h2>All sites</h2><p id="globalHelp">On for every site you haven't set yourself</p></div><label class="switch"><input id="globalEnabled" type="checkbox"><span></span><span class="sr-only">OLED Night on by default</span></label></div>
@@ -49,6 +53,7 @@
     <select id="reportProblem"><option value="">Don't say (generic public title)</option><option value="background">Background not black</option><option value="text">Text hard to read</option><option value="media">Images or icons look wrong</option><option value="controls">Buttons or controls hard to see</option><option value="layout">Layout broken</option><option value="slow">Slow or laggy</option><option value="other">Other problem</option></select>
     <label for="reportDescription">What went wrong? <span class="report-optional">(optional)</span></label>
     <textarea id="reportDescription" maxlength="2000" rows="3" autofocus placeholder="What looks wrong?"></textarea>
+    <section id="reportFixes" class="report-fixes" hidden></section>
     <section id="reportScreenshotDrop" class="screenshot-drop" tabindex="0" aria-label="Optional screenshot: drop an image or press Control V to paste" aria-describedby="reportScreenshotHelp">
       <h3>Screenshot (optional)</h3>
       <button id="reportScreenshotCapture" type="button">Screenshot this page</button>
@@ -71,6 +76,7 @@
   </dialog>
   <script src="settings.js"></script>
   <script src="report-utils.js"></script>
+  <script src="page-fixes.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

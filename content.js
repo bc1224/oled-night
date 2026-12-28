@@ -6429,7 +6429,24 @@
     return null;
   }
 
+  const fixHost = {
+    get host() { return hostname(); },
+    isProtected: (element) => element.matches(BOT_CHECK) || isExternalOverlay(element),
+    release(element) {
+      const clear = (node) => {
+        write(node, {}, false);
+        node.removeAttribute(LOGO);
+        node.removeAttribute(LOGO_INK);
+        for (const child of node.children) clear(child);
+        if (node.shadowRoot) for (const child of node.shadowRoot.children) clear(child);
+      };
+      clear(element);
+    },
+    repaint(element) { pendingTrees.add(element); schedule(); },
+  };
+
   function disable() {
+    globalThis.OledNightFixes?.stop?.();
     cancelTuning();
     stopSelection();
     if (frameHostWatch) {
@@ -6696,6 +6713,7 @@
       if (state) state.bulk = true;
     } else process([root], [], true);
     observer.takeRecords();
+    if (isTopFrame) globalThis.OledNightFixes?.start?.(fixHost);
   }
 
   let scheduleTimer = null;

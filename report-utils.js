@@ -3,7 +3,13 @@
   const pick = (value, allowed) => allowed.includes(value) ? value : 'unknown';
   const number = (value, max) => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= max ? value : undefined;
   const color = value => typeof value === 'string' && /^rgba?\([\d.,% /]+\)$/.test(value) && value.length <= 70 ? value : undefined;
+  const FIX_CHOICES = ['original','readable','darken'];
+  const FIX_STATES = ['applied','missing','too-many','invalid','saved'];
+  const fixRows = raw => (Array.isArray(raw) ? raw : []).filter(row => FIX_CHOICES.includes(row?.choice)).slice(-20).map(row => ({
+    choice: row.choice, tag: /^[a-z][a-z0-9]{0,15}$/.test(row.tag || '') ? row.tag : 'custom', count: number(row.count,200), state: FIX_STATES.includes(row.state) ? row.state : 'saved'
+  }));
   function scrub(raw = {}) {
+    const fixes = fixRows(raw.fixes);
     const host = typeof raw.host === 'string' && raw.host.length <= 253 && /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63}$/i.test(raw.host) && !/\.(local|internal|localhost)$/i.test(raw.host) ? raw.host.toLowerCase() : '';
     return {
       schema: 'oled-report-v1', host,
@@ -16,7 +22,8 @@
       settings: {brightness:number(raw.settings?.brightness,100),contrast:number(raw.settings?.contrast,100),dimImages:raw.settings?.dimImages === true},
       counts: {styled:number(raw.counts?.styled,1000000),shadowRoots:number(raw.counts?.shadowRoots,100000),frames:number(raw.counts?.frames,100000)},
       lowContrast: (Array.isArray(raw.lowContrast) ? raw.lowContrast : []).slice(0,12).map(row => ({color:color(row?.color),background:color(row?.background),ratio:number(row?.ratio,21)})),
-      lowContrastGraphics: (Array.isArray(raw.lowContrastGraphics) ? raw.lowContrastGraphics : []).slice(0,12).map(row => ({ratio:number(row?.ratio,21)}))
+      lowContrastGraphics: (Array.isArray(raw.lowContrastGraphics) ? raw.lowContrastGraphics : []).slice(0,12).map(row => ({ratio:number(row?.ratio,21)})),
+      ...(fixes.length ? {fixes} : {})
     };
   }
   function issueUrl() {

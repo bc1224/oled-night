@@ -127,7 +127,18 @@ async function fetchSheetText(href) {
   } catch { return null; }
   finally { clearTimeout(timer); }
 }
+async function offerFixReport(tabId, host) {
+  try { await chrome.storage.local.set({ oledFixReport: { tabId, host: host.slice(0, 253), at: Date.now() } }); }
+  catch { return { ready: false, opened: false }; }
+  try { await chrome.action.openPopup(); return { ready: true, opened: true }; }
+  catch { return { ready: true, opened: false }; }
+}
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "oled-night-fix-report") {
+    if (sender.id !== chrome.runtime.id || !sender.tab || typeof message.host !== "string") { sendResponse(null); return; }
+    offerFixReport(sender.tab.id, message.host).then(sendResponse);
+    return true;
+  }
   if (message?.type !== "oled-night-sheet-text") return;
   if (sender.id !== chrome.runtime.id || !sender.tab || typeof message.href !== "string") { sendResponse(null); return; }
   const key = `${sender.tab.id}:${sender.frameId}:${sender.url}`;

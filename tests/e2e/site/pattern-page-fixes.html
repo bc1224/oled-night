@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Page fixes pattern</title>
+<style>
+body{margin:0;background:#fff;color:#222;font:16px/1.4 sans-serif}
+main{width:760px;padding:16px}
+.promo-card{background:#fff7e0;border:1px solid #d9c98f;padding:12px;margin:8px 0;transition:background-color .3s,color .3s}
+.promo-card h2{margin:0;font-size:18px;color:#5a3d00}
+.promo-card p{margin:4px 0;color:#444}
+#washed{opacity:.35;margin:8px 0;color:#333}
+#swatch{background:rgb(230,60,60);color:#fff;padding:10px;width:200px}
+#buy{padding:10px 20px}
+.scroller{height:80px;overflow:auto;border:1px solid #ccc}
+.scroller div{height:400px}
+#spacer{height:1400px}
+</style></head><body><main id="content">
+<div id="cards">
+<article class="promo-card"><h2>First card</h2><p>Example text one</p></article>
+<article class="promo-card"><h2>Second card</h2><p>Example text two</p></article>
+<article class="promo-card"><h2>Third card</h2><p>Example text three</p></article>
+</div>
+<p id="washed">Text that is too faint to read</p>
+<div id="swatch"><span>Exact color</span></div>
+<button id="buy" type="button">Buy</button>
+<a id="away" href="/pattern-page-fixes.html?away">Leave this page</a>
+<demo-panel></demo-panel>
+<div class="scroller"><div>Nested scroller</div></div>
+<div id="spacer"></div>
+</main>
+<script>
+window.clicks=[];
+for(const type of ["pointerdown","mousedown","mouseup","click","keydown"])document.addEventListener(type,event=>window.clicks.push(type+":"+(event.target.id||event.target.localName)));
+customElements.define("demo-panel",class extends HTMLElement{constructor(){super();this.attachShadow({mode:"open"}).innerHTML='<style>.panel-body{background:#eef;color:#224;padding:10px}</style><div class="panel-body"><span class="panel-label">Inside a component</span></div>'}});
+window.addCard=()=>{const card=document.querySelector(".promo-card").cloneNode(false);card.innerHTML="<h2>New card</h2><p>Added later</p>";document.getElementById("cards").append(card);return card};
+window.rebuildCards=()=>{const box=document.getElementById("cards");box.innerHTML=[1,2,3].map(n=>`<article class="promo-card"><h2>Rebuilt ${n}</h2><p>Rebuilt text ${n}</p></article>`).join("")};
+</script></body></html>

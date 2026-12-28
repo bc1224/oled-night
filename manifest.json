@@ -85,6 +85,7 @@
         "settings.js",
         "color-utils.js",
         "youtube-theme.js",
+        "page-fixes.js",
         "content.js"
       ],
       "run_at": "document_start",
