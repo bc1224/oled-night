@@ -623,6 +623,18 @@ try {
       const card = await paint("card", "borderTopColor");
       check(`${theme} page: a card outline is not mistaken for a cover`, card !== "rgb(0, 0, 0)", card);
     }
+    // Dark pages often leave inherited text in the page's own color. The text is
+    // lightened, so marks drawn in that color must follow it, not the page.
+    await page.go(site("127.0.0.1", "pattern-inherited-marks.html"), 900);
+    const inherited = await page.eval(`(() => {
+      const css = (id, pseudo) => getComputedStyle(document.getElementById(id), pseudo);
+      return { "block outline": css("flow", "::before").borderTopColor, tick: css("tick", "::before").borderBottomColor,
+        bar: css("bar", "::after").backgroundColor, "box outline": css("box").borderTopColor };
+    })()`);
+    for (const [kind, value] of Object.entries(inherited))
+      check(`inherited ink: a ${kind} follows its lightened text`, lum(value) > .4, value);
+    const bubbleCover = await paint("cover", "borderTopColor");
+    check("inherited ink: a cover over a pale bubble still matches the black page", bubbleCover === "rgb(0, 0, 0)", bubbleCover);
   };
   await reportedPatterns();
   if (process.env.OLED_TEST_SCOPE === "reported") break suite;

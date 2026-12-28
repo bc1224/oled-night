@@ -409,6 +409,13 @@
           css('tail', '::after').backgroundColor, css('edge', '::after').borderTopColor].every(value => value.includes('rgb(0, 0, 0)'));
       }));
     }
+    await open('pattern-inherited-marks.html');
+    check('marks in inherited ink follow their lightened text', await inspect(() => {
+      const css = (id, pseudo) => getComputedStyle(document.getElementById(id), pseudo);
+      return css('cover').borderTopColor === 'rgb(0, 0, 0)' &&
+        [css('flow', '::before').borderTopColor, css('tick', '::before').borderBottomColor, css('bar', '::after').backgroundColor, css('box').borderTopColor]
+          .every(value => parseInt(value.match(/\d+/)[0]) > 180);
+    }));
     await open('pattern-inset-choices.html');
     check('inset checkbox and radio marks differ from the empty choice', await inspect(() => {
       const [box, radio, empty] = Array.from(document.querySelectorAll('span'), node => getComputedStyle(node, '::before'));

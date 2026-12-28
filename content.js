@@ -786,15 +786,21 @@
   // Pages round or cut a shape by painting their own color over part of it:
   // a thick border, a ring, a small generated corner. That paint is page, so
   // it must become what the page became, or it shows as a box round the shape.
-  function mapPageCovers(style, ctx, mode, found, pseudo = "") {
+  // Paint in the text's own color right on the page is ink that the page left
+  // unseen, not a cover: there is no shape under it, and its text is lightened.
+  function mapPageCovers(element, style, ctx, mode, found, pseudo = "") {
     const colors = colorsApi(), page = ctx.pageColor;
     if (!(page?.a >= .95) || page.r + page.g + page.b === 0) return;
     if (mode === "crush" ? !(colors.mapBackground(page, "crush") || basePaints.has(`${page.r},${page.g},${page.b}`)) :
       colors.luminance(page) <= .5) return;
-    const covers = value => {
+    const same = (one, other) => ["r", "g", "b"].every(channel => one?.[channel] === other[channel]);
+    const isPage = value => {
       const paint = colors.parseColor(value);
-      return paint?.a >= .95 && ["r", "g", "b"].every(channel => paint[channel] === page[channel]);
+      return paint?.a >= .95 && same(paint, page);
     };
+    let ink = null;
+    const isInk = () => ink ??= isPage(style.color) && same(backdropOf(element, ctx).color, page);
+    const covers = value => isPage(value) && !isInk();
     const sides = SIDES.filter(([side]) => parseFloat(style[`border${side}Width`]) > 0 && style[`border${side}Style`] !== "none");
     if (!pseudo) {
       for (const [side, key] of sides) if (covers(style[`border${side}Color`])) found[key] = "#000000";
@@ -2116,10 +2122,10 @@
         found.fg = computed.color;
         if (found.field && colors.luminance(colors.parseColor(computed.color) || ctx.pageColor) < .4) found.cover = "rgb(232 240 254)";
       }
-      mapPageCovers(computed, ctx, mode, found);
+      mapPageCovers(element, computed, ctx, mode, found);
       if (ctx.generated(element)) for (const pseudo of ["before", "after"]) {
         const style = getComputedStyle(element, `::${pseudo}`);
-        if (/^(["'])\s*\1$/.test(style.content)) mapPageCovers(style, ctx, mode, found, pseudo);
+        if (/^(["'])\s*\1$/.test(style.content)) mapPageCovers(element, style, ctx, mode, found, pseudo);
       }
       const text = colors.parseColor(computed.color);
       // A dark panel inside a bright channel accent must keep its own
@@ -2253,7 +2259,7 @@
       if (outline) found.outline = outline;
     }
     if (mode === "oled" && isCornerCover(computed) && isBlankLayer(element) && !backdropOf(element.parentElement, ctx).image)
-      mapPageCovers(computed, ctx, mode, found);
+      mapPageCovers(element, computed, ctx, mode, found);
     let generatedInk = false;
     for (const pseudo of (ctx.generated(element) ? ["before", "after"] : [])) {
       const pseudoStyle = getComputedStyle(element, `::${pseudo}`);
@@ -2275,7 +2281,7 @@
           }
         }
         if (mode === "oled" && isCornerCover(pseudoStyle) && /^["']{2}$/.test(pseudoStyle.content) && !backdropOf(element, ctx).image)
-          mapPageCovers(pseudoStyle, ctx, mode, found, pseudo);
+          mapPageCovers(element, pseudoStyle, ctx, mode, found, pseudo);
         mapInsetChoice(element, pseudoStyle, pseudo, found);
         mapCheckStroke(element, pseudoStyle, pseudo, found);
         if ((pseudoStyle.transform !== "none" || pseudoStyle.rotate !== "none") && !element.childElementCount &&
