@@ -1,5 +1,7 @@
 import {spawn} from 'node:child_process';
 import {existsSync,mkdtempSync,rmSync} from 'node:fs';
+import {ENGINE} from './engine.mjs';
+import {SHOWN_COLORS} from './shown.mjs';
 import {tmpdir} from 'node:os';
 import {join,resolve,sep} from 'node:path';
 import {chromeTestArgs} from './chrome-launch.mjs';
@@ -16,8 +18,11 @@ export async function launchChrome({onEvent}={}){
   async function open(url='about:blank'){
     const {targetId}=await send('Target.createTarget',{url:'about:blank'});const {sessionId}=await send('Target.attachToTarget',{targetId,flatten:true});
     await send('Page.enable',{},sessionId);await send('Runtime.enable',{},sessionId);
+    if(ENGINE.lightInvert)await send('Page.addScriptToEvaluateOnNewDocument',{source:SHOWN_COLORS},sessionId);
     const tab={targetId,sessionId,eval:async expression=>{const r=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true},sessionId);if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value},go:async(url)=>{await send('Page.navigate',{url},sessionId);await wait(1000)},size:async(width,height)=>send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false},sessionId),hover:async(x,y)=>send('Input.dispatchMouseEvent',{type:'mouseMoved',x,y},sessionId),key:async key=>{await send('Input.dispatchKeyEvent',{type:'keyDown',key,code:key,windowsVirtualKeyCode:key==='Tab'?9:13},sessionId);await send('Input.dispatchKeyEvent',{type:'keyUp',key,code:key,windowsVirtualKeyCode:key==='Tab'?9:13},sessionId)},screenshot:async()=>Buffer.from((await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false},sessionId)).data,'base64')};
     if(url!=='about:blank')await tab.go(url);return tab;
   }
-  return{send,open,errors,profile,close:async()=>{for(const p of pending.values()){clearTimeout(p.timer);p.reject(Error('Browser closed'))}pending.clear();processHandle.kill();await wait(700);const target=resolve(profile),allowed=resolve(tmpdir())+sep+'oled-night-lab-';if(!target.startsWith(allowed))throw Error('Test profile cleanup escaped its owned temporary prefix');try{rmSync(target,{recursive:true,force:true,maxRetries:3,retryDelay:200})}catch{console.error('Temporary test profile could not be removed; browser was stopped')}}};
+  // Every suite says which engine it tests: OLED_ENGINE=invert runs the default one.
+  const load=async(method,params,sessionId)=>{const result=await send(method,params,sessionId);if(method==='Extensions.loadUnpacked'&&existsSync(join(params.path,'options.html'))){const options=await open(`chrome-extension://${result.id}/options.html`);await options.eval(`chrome.storage.sync.set(${JSON.stringify(ENGINE)}).then(()=>true)`);await send('Target.closeTarget',{targetId:options.targetId})}return result};
+  return{send:load,open,errors,profile,close:async()=>{for(const p of pending.values()){clearTimeout(p.timer);p.reject(Error('Browser closed'))}pending.clear();processHandle.kill();await wait(700);const target=resolve(profile),allowed=resolve(tmpdir())+sep+'oled-night-lab-';if(!target.startsWith(allowed))throw Error('Test profile cleanup escaped its owned temporary prefix');try{rmSync(target,{recursive:true,force:true,maxRetries:3,retryDelay:200})}catch{console.error('Temporary test profile could not be removed; browser was stopped')}}};
 }

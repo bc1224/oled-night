@@ -1,6 +1,7 @@
 // Synthetic, site-agnostic comparison: none | baseline (BASELINE_EXT) | candidate (CANDIDATE_EXT), on a dark page (deepen mode)
 // and a light page (full recolor). Measures per-trigger main-thread cost and snapshots every
 // element's final colors so the candidate can be checked for identical output.
+import { pinEngine } from '../lab/engine.mjs';
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
@@ -56,7 +57,7 @@ async function runVariant(name, ext) {
   const send = (method, params = {}, sessionId) => new Promise((r) => { const i = ++id; pending.set(i, r); to.write(JSON.stringify({ id: i, method, params, sessionId }) + "\0"); });
   const out = { variant: name, pages: {} };
   try {
-    if (ext) { const l = await send("Extensions.loadUnpacked", { path: resolve(ext) }); if (!l.result?.id) throw Error(JSON.stringify(l)); await sleep(1000); }
+    if (ext) { const l = await send("Extensions.loadUnpacked", { path: resolve(ext) }); if (!l.result?.id) throw Error(JSON.stringify(l)); await sleep(1000); await pinEngine(async (...args) => (await send(...args)).result, l.result.id); }
     const { result: { targetId } } = await send("Target.createTarget", { url: "about:blank" });
     const { result: { sessionId } } = await send("Target.attachToTarget", { targetId, flatten: true });
     await send("Page.enable", {}, sessionId);

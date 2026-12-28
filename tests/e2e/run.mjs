@@ -26,6 +26,7 @@ import { readPng, ringBackdrop, strongestInk } from '../audit/checks.mjs';
 import { readablePatternsScenario } from './readable-patterns-scenario.mjs';
 import { lightInvertScenario } from './light-invert-scenario.mjs';
 import { handoverScenario } from './handover-scenario.mjs';
+import { ENGINE } from '../lab/engine.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 // EXT_PATH lets the suite run against an unzipped release instead of the source tree.
@@ -57,6 +58,7 @@ const server = http.createServer((req, res) => {
     res.end(`<!doctype html><html><head><style>body{background:#fff;color:#202124}.row{display:flex;background:#fff;border-bottom:1px solid #eee}.row.hl{background:#f2f6fc}.c{padding:2px 6px;color:#5f6368}</style></head><body><div id="list">${rows}</div></body></html>`);
     return;
   }
+  if (path === "/late-logo.svg") { setTimeout(() => { res.writeHead(200, { "content-type": "image/svg+xml" }); res.end('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="60"><rect width="160" height="60" fill="#3c5a8c"/></svg>'); }, 900); return; }
   try { const body = readFileSync(join(SITE, path)); res.writeHead(200, { "content-type": path.endsWith('.svg') ? "image/svg+xml" : path.endsWith('.css') ? "text/css" : path.endsWith('.png') ? "image/png" : "text/html" }); res.end(body); }
   catch { res.writeHead(404); res.end(); }
 });
@@ -122,7 +124,8 @@ try {
 
   const ext = await openTab(`chrome-extension://${extId}/options.html`);
   const setSettings = (patch) => ext.eval(`chrome.storage.sync.set(${JSON.stringify(patch)}).then(() => true)`);
-  const resetSettings = () => ext.eval("chrome.storage.sync.clear().then(() => true)");
+  const resetSettings = () => ext.eval(`chrome.storage.sync.clear().then(() => chrome.storage.sync.set(${JSON.stringify(ENGINE)})).then(() => true)`);
+  await resetSettings();
   check("options page renders", (await ext.eval("document.querySelectorAll('#newMode option').length")) === 5);
 
   check("Chrome options retain theme controls", await ext.eval("!document.getElementById('getTheme').closest('section').hidden && document.getElementById('shortcutHelp').hidden"));

@@ -13,7 +13,7 @@
     siteTuning: {},                // host -> { brightness?, contrast?, dimImages? }
     schedule: { enabled: false, start: "20:00", end: "07:00" },
     openClosedShadows: false,      // experimental: reach inside closed web components
-    lightInvert: false             // experimental: invert light pages on Automatic
+    lightInvert: true              // Chrome: invert light pages on Automatic (Firefox always recolors)
   };
 
   // "global" follows the main switch; "on" forces it on with automatic

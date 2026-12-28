@@ -178,6 +178,7 @@
     [${PAINT}~="stroke"] { stroke: var(--oln-stroke) !important; }
     [${PAINT}~="self"] { background-color: var(--oln-scrim) !important; }
     [${PAINT}~="back"] { background-image: var(--oln-back) !important; background-blend-mode: normal, color, difference, multiply !important; background-color: rgb(46 46 46) !important; }
+    [${PAINT}~="picture"] { background-image: var(--oln-picture) !important; background-blend-mode: saturation, color, difference, color-dodge, saturation, multiply, normal !important; }
     [${PAINT}~="before"]::before { background-color: var(--oln-scrim-before) !important; }
     [${PAINT}~="after"]::after { background-color: var(--oln-scrim-after) !important; }`;
 
@@ -208,7 +209,11 @@
     sheet.textContent = pageRules(layer);
     let shadowSheet = null, frame = 0, timer = 0, stopped = false, backed = false, settled = false;
 
-    const flatParent = node => node.assignedSlot || (node.parentNode instanceof ShadowRoot ? node.parentNode.host : parentOf(node));
+    // A block built inside a frame keeps that frame's classes after it moves
+    // here, so node types are compared by number and never by class.
+    const isElement = node => node?.nodeType === 1;
+    const shadowOf = node => { const root = node.parentNode; return root?.nodeType === 11 && root.host ? root : null; };
+    const flatParent = node => node.assignedSlot || shadowOf(node)?.host || parentOf(node);
     const flatChildren = node => {
       if (node.shadowRoot) return node.shadowRoot.children;
       if (node.localName === "slot") { const given = node.assignedElements(); if (given.length) return given; }
@@ -557,7 +562,13 @@
     // Pictures that are not the background of their element: a border, a
     // pseudo element, generated content, or a small background picture.
     const URL_PAINT = /url\(/;
-    function holdsPicture(element, style) {
+    // A dark see-through layer or fade that a page lays over a photo.
+    function isShade(style) {
+      const paints = style.backgroundImage === "none" ? [style.backgroundColor] : URL_PAINT.test(style.backgroundImage) ? [] : style.backgroundImage.match(/rgba?\([^)]*\)/g) || [];
+      const inks = paints.map(colors.parseColor).filter(color => color?.a > .02);
+      return inks.length > 0 && inks.every(dark) && inks.some(color => color.a >= .2);
+    }
+    function holdsPicture(element, style, backdrops) {
       const box = element.getBoundingClientRect();
       if (URL_PAINT.test(style.content) && !/\.svg|image\/svg/i.test(style.content)) return box.width >= 60 && box.height >= 40;
       if (box.width < 24 || box.height < 24) return false;
@@ -572,6 +583,8 @@
       for (const pseudo of pseudosOf(element)) {
         if (bare && URL_PAINT.test(pseudo.content) && !/\.svg|image\/svg/i.test(pseudo.content)) return true;
         if (URL_PAINT.test(pseudo.backgroundImage) && surfaceOf(pseudo)?.image && parseFloat(pseudo.width) >= box.width * .95 && parseFloat(pseudo.height) >= box.height * .95 && +pseudo.opacity >= .5) return !darkText([element], element, box);
+        // Flipped, the shade over the photo of a card would wash it out.
+        if (isShade(pseudo) && filledByPhoto(element, backdrops)) return true;
       }
       return false;
     }
@@ -858,6 +871,12 @@
       if (svg.hasAttribute(TURN)) writes.push([svg, {}]);
     }
 
+    // A drawing on a light panel whose own flip was not possible.
+    function flipDrawing(svg, writes) {
+      clearDrawing(svg, writes);
+      writes.push([svg, { turn: "2", filter: layering(svg, getComputedStyle(svg)).filter }]);
+    }
+
     const hasText = element => { for (const node of childNodesOf(element)) if (node.nodeType === 3 && node.data.trim()) return true; return false; };
 
     function decideMedia(element, state, backdrops) {
@@ -911,6 +930,15 @@
       }
     }
 
+    // A filter on the element would move what it holds, such as a layer placed
+    // against the dialog around it. So its picture is drawn as a negative that
+    // the page's flip turns back. From the bottom up: the picture as a grey
+    // that weighs colors like the flip does, that grey inverted, the picture's
+    // colors on top, and a part of their strength taken off again.
+    const ONE_PICTURE = /^url\((?:"[^"]*"|[^)"]*)\)$/;
+    const plain = color => `linear-gradient(${color}, ${color})`;
+    const negativeOf = picture => [plain("rgb(128 128 128 / .314)"), picture, plain("#fff"), plain("rgb(176 176 176)"), plain("rgb(128 128 128)"), plain("rgb(97 38 244)"), picture].join(", ");
+
     function readElement(element, state, { pending, writes, overlays, kept, raised, canvases, backdrops }) {
       if (SKIP.test(element.localName) || idOf(element).startsWith("oled-night-")) return;
       if (element.matches(MEDIA)) {
@@ -922,7 +950,7 @@
         writes.push([element, { turn, filter: facts.filter, photo: turn === "deep" ? photoFilter(element, backdrops.get(element)) : null }]);
         return;
       }
-      if (element.localName === "svg") { (state.flipped && !state.own ? paintDrawing : clearDrawing)(element, writes, state, canvases); return; }
+      if (element.localName === "svg") { if (!state.flipped && !state.own) flipDrawing(element, writes); else (state.flipped && !state.own ? paintDrawing : clearDrawing)(element, writes, state, canvases); return; }
       if (element.localName === "canvas") {
         sight.observe(element);
         const turn = !state.flipped ? null : backdrops.has(element) ? "deep" : state.own || canvasKinds.get(element)?.own ? "1" : null;
@@ -931,7 +959,8 @@
         if (turn || element.hasAttribute(TURN)) writes.push([element, turn ? { turn, filter: facts.filter } : {}]);
         return;
       }
-      if (element.localName.includes("-")) { if (element.shadowRoot) watch(element.shadowRoot); else waitingHosts.add(element); }
+      if (element.shadowRoot) watch(element.shadowRoot);
+      else if (element.localName.includes("-")) waitingHosts.add(element);
       const painted = element.hasAttribute(PAINT);
       if (painted) borrow(element, PAINT);
       const style = getComputedStyle(element);
@@ -944,18 +973,18 @@
       const haze = above ? scrimOf(style, .95) : null;
       if (haze) { own = false; color = null; }
       if (!own && color && filledByPhoto(element, backdrops)) own = image = true;
-      if (!own && flipped && holdsPicture(element, style)) own = image = true;
+      if (!own && flipped && holdsPicture(element, style, backdrops)) own = image = true;
       if (!own && flipped && !color && !childCountOf(element) && onlyEmoji(textOf(element))) own = true;
       // A pale picture in the background is repainted dark, as the flip will
       // show it, so that everything placed on it flips with the page.
       let back = null;
-      if (own && image && flipped && !base && /^url\((?:"[^"]*"|[^)"]*)\)$/.test(style.backgroundImage) && darkText([element], element, element.getBoundingClientRect())) {
+      if (own && image && flipped && !base && ONE_PICTURE.test(style.backgroundImage) && darkText([element], element, element.getBoundingClientRect())) {
         back = `linear-gradient(rgb(232 232 232 / .5), rgb(232 232 232 / .5)), ${style.backgroundImage}, linear-gradient(#fff, #fff), ${style.backgroundImage}`;
         own = image = false;
       }
       const marks = back ? { back } : {}, dim = image || (color ? colors.luminance(color) < .5 : !!state.dim);
       let next = { flipped, own };
-      if (own === flipped && (own !== base || above || color || base !== state.own || own)) {
+      if (own === flipped) {
         const facts = layering(element, style), { moves, raise } = reach(element, facts);
         const split = !moves && raise > 1 && color && style.backgroundImage === "none" && !hasText(element) && isOverlapped(element, raise, facts.position === "static");
         if (split) for (const side of ["before", "after"]) {
@@ -968,6 +997,10 @@
           if (raise) marks.raise = [facts.position === "static" ? "static" : "", raise];
           marks.filter = facts.filter;
           next = { flipped: !flipped, own };
+        } else if (flipped && image && ONE_PICTURE.test(style.backgroundImage)) {
+          marks.picture = negativeOf(style.backgroundImage);
+          if (color) marks.paint = restoreColor(color);
+          if (hasText(element) && ![...childrenOf(element)].some(child => textOf(child).trim())) marks.ink = restoreColor(colors.parseColor(style.color));
         } else if (color && style.backgroundImage === "none" && !hasText(element)) marks.paint = (flipped ? restoreColor : flipColor)(color);
         else if (color && style.backgroundImage === "none" && ![...childrenOf(element)].some(child => textOf(child).trim())) {
           marks.paint = (flipped ? restoreColor : flipColor)(color);
@@ -977,7 +1010,7 @@
       // Until it has a mark, the sheet itself flips what lies above the page.
       if (above && !marks.turn) marks.turn = "0";
       if (haze && marks.turn === "2") marks.paint = haze;
-      if (!marks.turn && !marks.paint && !back && flipped && !own) {
+      if (!marks.turn && !marks.paint && !marks.picture && !back && flipped && !own) {
         marks.paint = scrimOf(style, .5) || plainTint(element, style, color);
         const cover = style.position === "fixed";
         if (cover || childCountOf(element) < 40 && element.offsetHeight > 88 && element.offsetWidth > 480) for (const side of ["before", "after"]) {
@@ -1033,14 +1066,21 @@
     // The first reading happens before the page shows. Later readings of the
     // whole page are spread over frames, so typing and scrolling stay smooth.
     // Some pages change their body on every frame, so a running recheck always
-    // finishes. The next one waits longer the more work the last one was, which
-    // keeps rechecks to a small share of the time while a big page loads.
-    let recheckCost = 0;
+    // finishes. The next one waits longer the more work it is likely to be, which
+    // keeps rechecks to a small share of the time while a big page loads. The
+    // last one tells what an element costs. A page that has since dropped most
+    // of its content is read again sooner, even when a longer wait has begun.
+    let recheckCost = 0, recheckSize = 1, recheckDue = 0;
+    const everything = document.getElementsByTagName("*");
     let recheck = null, recheckFrame = 0, recheckTimer = 0, recheckAgain = false, recheckDone = -Infinity;
     const newer = new Set();
     function askRecheck() {
       if (recheck) { recheckAgain = true; return; }
-      if (!recheckTimer) recheckTimer = setTimeout(beginRecheck, Math.max(0, recheckDone + Math.min(3000, Math.max(300, recheckCost * 10)) - performance.now()));
+      const cost = recheckCost * Math.min(1, everything.length / recheckSize), due = recheckDone + Math.min(3000, Math.max(300, cost * 10));
+      if (recheckTimer && due >= recheckDue - 50) return;
+      clearTimeout(recheckTimer);
+      recheckDue = due;
+      recheckTimer = setTimeout(beginRecheck, Math.max(0, due - performance.now()));
     }
     function beginRecheck() {
       recheckTimer = 0;
@@ -1050,6 +1090,7 @@
       const begun = performance.now();
       recheck = plan(document.body, []);
       recheckCost = performance.now() - begun;
+      recheckSize = everything.length;
       continueRecheck();
     }
     function continueRecheck() {
@@ -1076,9 +1117,9 @@
       for (const [element, marks] of writes) guard(element, () => {
         setMark(element, TURN, marks.turn);
         setMark(element, RAISE, marks.raise?.[0]);
-        setMark(element, PAINT, [marks.ink && "ink", marks.fill && "fill", marks.stroke && "stroke", marks.paint && "self", marks.back && "back", marks.before && "before", marks.after && "after"].filter(Boolean).join(" ") || null);
+        setMark(element, PAINT, [marks.ink && "ink", marks.fill && "fill", marks.stroke && "stroke", marks.paint && "self", marks.back && "back", marks.picture && "picture", marks.before && "before", marks.after && "after"].filter(Boolean).join(" ") || null);
         const styles = new Map();
-        for (const [name, value] of [["--oln-own-filter", marks.filter || null], ["--oln-photo", marks.photo || null], ["--oln-raise", marks.raise ? String(marks.raise[1]) : null], ["--oln-ink", marks.ink || null], ["--oln-fill", marks.fill || null], ["--oln-stroke", marks.stroke || null], ["--oln-scrim", marks.paint || null], ["--oln-back", marks.back || null], ["--oln-scrim-before", marks.before || null], ["--oln-scrim-after", marks.after || null]])
+        for (const [name, value] of [["--oln-own-filter", marks.filter || null], ["--oln-photo", marks.photo || null], ["--oln-raise", marks.raise ? String(marks.raise[1]) : null], ["--oln-ink", marks.ink || null], ["--oln-fill", marks.fill || null], ["--oln-stroke", marks.stroke || null], ["--oln-scrim", marks.paint || null], ["--oln-back", marks.back || null], ["--oln-picture", marks.picture || null], ["--oln-scrim-before", marks.before || null], ["--oln-scrim-after", marks.after || null]])
           if (value !== null || styleOf(element).getPropertyValue(name)) styles.set(name, value);
         writeInline(element, styles);
       });
@@ -1120,7 +1161,7 @@
       addFilter(document);
       if (!sheet.isConnected) (document.head || document.documentElement).append(sheet);
       const roots = new Set();
-      for (const node of queue) if (node.isConnected) roots.add(node === document.body || node === document.documentElement ? document.body : scopeOf(node));
+      for (const node of queue) if (node.isConnected && node.ownerDocument === document) roots.add(node === document.body || node === document.documentElement ? document.body : scopeOf(node));
       queue.clear();
       const writes = [];
       if (roots.has(document.body)) {
@@ -1192,16 +1233,27 @@
         if (!shadowSheet) { shadowSheet = new CSSStyleSheet(); shadowSheet.replaceSync(`@layer ${layer} { ${markRules} }`); }
         scope.adoptedStyleSheets = [...scope.adoptedStyleSheets, shadowSheet];
       } catch {}
+      scope.addEventListener("load", onSheet, true);
       observe(scope);
     }
 
     const rescan = () => schedule(document.body);
     const themes = new MutationObserver(() => { sheets++; backed = false; schedule(document.body); });
-    const onToggle = event => { if (event.target instanceof Element) schedule(event.target); };
+    const onToggle = event => { if (isElement(event.target)) schedule(event.target); };
     // A color read while it fades is not the final one.
-    const onFade = event => { if (event.propertyName === "background-color" && event.target instanceof Element && !event.pseudoElement && !event.target.matches(":hover")) schedule(event.target); };
-    const onAnimated = event => { if (event.target instanceof Element && !event.pseudoElement) schedule(event.target); };
-    const onSheet = event => { const name = event.target?.localName; if (name === "link" || name === "style") { sheets++; rescan(); } else if (name === "img") schedule(event.target); };
+    const onFade = event => { if (event.propertyName === "background-color" && isElement(event.target) && !event.pseudoElement && !event.target.matches(":hover")) schedule(event.target); };
+    const onAnimated = event => { if (isElement(event.target) && !event.pseudoElement) schedule(event.target); };
+    // Whether a picture is ink is a guess until it has loaded. It shows in the
+    // next frame, and the next reading can be further off than that.
+    const judgeLoaded = image => guard(image, () => {
+      const state = inside.get(flatParent(image)), turn = image.getAttribute(TURN);
+      if (stopped || !state || turn === "deep" || turn === "read") return;
+      const next = decideMedia(image, state, new Map());
+      if (next === turn) return;
+      setMark(image, TURN, next);
+      if (recheck) newer.add(image);
+    });
+    const onSheet = event => { const name = event.target?.localName; if (name === "link" || name === "style") { sheets++; rescan(); } else if (name === "img") { judgeLoaded(event.target); schedule(event.target); } };
     const VIDEO_EVENTS = ["loadeddata", "play", "pause", "ended"];
     const onVideo = event => { if (event.target?.getAttribute?.(TURN) === "deep") schedule(event.target); };
     const findHosts = () => {
@@ -1252,9 +1304,10 @@
       for (const scope of [document, ...scopes]) {
         for (const element of scope.querySelectorAll(`[${TURN}], [${RAISE}], [${PAINT}]`)) {
           for (const name of [TURN, RAISE, PAINT]) element.removeAttribute(name);
-          writeInline(element, new Map([["--oln-own-filter", null], ["--oln-photo", null], ["--oln-raise", null], ["--oln-ink", null], ["--oln-fill", null], ["--oln-stroke", null], ["--oln-scrim", null], ["--oln-back", null], ["--oln-scrim-before", null], ["--oln-scrim-after", null]]));
+          writeInline(element, new Map([["--oln-own-filter", null], ["--oln-photo", null], ["--oln-raise", null], ["--oln-ink", null], ["--oln-fill", null], ["--oln-stroke", null], ["--oln-scrim", null], ["--oln-back", null], ["--oln-picture", null], ["--oln-scrim-before", null], ["--oln-scrim-after", null]]));
           if (element.getAttribute("style") === "") element.removeAttribute("style");
         }
+        if (scope !== document) scope.removeEventListener("load", onSheet, true);
         scope.getElementById("oled-night-flip-svg")?.remove();
         if (scope !== document && shadowSheet) try { scope.adoptedStyleSheets = scope.adoptedStyleSheets.filter(item => item !== shadowSheet); } catch {}
       }

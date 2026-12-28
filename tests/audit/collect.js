@@ -55,6 +55,8 @@
       rect: rectOf(node), ink: inkOf(node, s), fill: s.backgroundColor, layers: back.layers, imageBackdrop: back.image, size: parseFloat(s.fontSize), weight: +s.fontWeight || 400,
       checked: node.matches?.('input') ? node.checked : node.getAttribute('aria-checked') === 'true', inView: r.top >= 0 && r.bottom <= innerHeight * 3, covered: covered(node) };
   }
+  // How many times the invert engine turns this element's colors. Even is real.
+  function flipsOf(node) { let n = 0; for (let p = node; p; p = p.assignedSlot || parentOf(p)) if (/#oled-night-(?:flip|restore)/.test(getComputedStyle(p).filter)) n++; return n; }
   function scan(pictures = false) {
     const out = [];
     for (const node of all(document)) {
@@ -68,7 +70,7 @@
         getComputedStyle(node.firstElementChild).content.startsWith('url(');
       if (graphic && !ownText(node) && !node.textContent.trim() && !node.closest('svg svg, svg :not(svg)') && (clippedImage || node.localName === 'svg' || node.localName === 'img' || node.localName === 'canvas' || (getComputedStyle(node).backgroundImage !== 'none' && !/gradient\(/.test(getComputedStyle(node).backgroundImage)))) out.push(item(node, 'icon'));
       if (pictures && r.width >= 24 && r.height >= 24 && (/^(img|video|canvas)$/.test(node.localName) || !node.textContent.trim() && /url\(/.test(getComputedStyle(node).backgroundImage)))
-        out.push({ ...item(node, 'picture'), turn: node.getAttribute('data-oled-night-turn') });
+        out.push({ ...item(node, 'picture'), turn: node.getAttribute('data-oled-night-turn'), flips: flipsOf(node) });
       if (node.matches(CONTROL) && r.width >= 40 && r.height >= 24 && node.textContent.trim()) out.push(item(node, 'control'));
       const aspect = r.width / r.height;
       if ((node.getAttribute('role') === 'switch' || (node.matches('input[type="checkbox"]') && node.getAttribute('role') === 'switch') || (SWITCH.test(String(node.className?.baseVal ?? node.className ?? '')) && !node.textContent.trim())) && r.height >= 10 && r.height <= 40 && aspect >= 1.3 && aspect <= 3.2) out.push(item(node, 'switch'));

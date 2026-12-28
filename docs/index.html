@@ -227,7 +227,7 @@
       <div class="wrap">
         <div class="kicker">Features</div>
         <h2>Black where it should be. Everything else intact.</h2>
-        <p class="intro">Most dark modes run one filter over the whole page. OLED Night recolors each element on its own terms, so it can make careful choices.</p>
+        <p class="intro">Most dark modes treat the whole page the same way. OLED Night looks at each part of the page, so it can make careful choices.</p>
         <div class="grid">
           <div class="card"><div class="icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></div><h3>True #000 black</h3><p>Page backgrounds become real black, not dark grey, so OLED pixels actually turn off. Cards and panels keep a subtle lift so layouts stay readable.</p></div>
           <div class="card"><div class="icon"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m3 16 5-5 4 4 3-3 6 6"/><circle cx="16" cy="9" r="1.5"/></svg></div><h3>Images untouched</h3><p>Photos, video and artwork keep their true colors. Optionally dim them on bright sites.</p></div>
@@ -245,11 +245,11 @@
     <section id="details">
       <div class="wrap">
         <div class="kicker">How it compares</div>
-        <h2>Not a filter. A recolor, element by element.</h2>
-        <p class="intro">Most dark modes paint pages dark grey (around <code>#121212</code>) or run one inverting filter over the whole page. OLED Night paints page backgrounds true black, <code>#000000</code>, and chooses each element's color separately.</p>
+        <h2>True black, with photos left alone.</h2>
+        <p class="intro">Most dark modes paint pages dark grey (around <code>#121212</code>) or invert everything, photos included. OLED Night turns page backgrounds true black, <code>#000000</code>, and works out which parts of the page should keep their own colors.</p>
         <div class="grid">
-          <div class="card"><h3>Per-element recoloring</h3><p>Backgrounds, text, borders, icons, chart fills, gradients and shadows each get their own dark color, so layouts keep their structure and text keeps its emphasis.</p></div>
-          <div class="card"><h3>Images preserved</h3><p>Photos, video, artwork and brand colors are left alone instead of being double-inverted. Image dimming is optional.</p></div>
+          <div class="card"><h3>Two ways to go dark</h3><p>In Chrome, light pages are inverted by default. Turn off <b>Invert light pages</b> to give each background, text, border and icon its own dark color instead. Firefox always works that way.</p></div>
+          <div class="card"><h3>Images preserved</h3><p>Photos, video, artwork and brand colors keep their own colors. Image dimming is optional.</p></div>
           <div class="card"><h3>Dark sites respected</h3><p>On a site that is already dark, OLED Night only deepens its greys to true black. Pages go black before they first draw, so there is no white flash.</p></div>
         </div>
 

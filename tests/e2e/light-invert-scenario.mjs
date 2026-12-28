@@ -370,6 +370,64 @@ export async function lightInvertScenario({ send, page, site, check, setSettings
   await isPhoto("with invert off, a photo beside that form", "latePhoto");
   await setSettings({ lightInvert: true });
 
+  await page.go(url("pattern-photo-panels.html"));
+  await reads("a choice on a light panel over a photo", "choice", true);
+  await reads("copy on a light panel over a photo", "note", true);
+  const drawn = (await look("icon")).face;
+  check("light invert: a dark icon on a light panel over a photo shows", contrast(drawn, black) > 4.5, show(drawn));
+  await reads("a dark button on a light panel over a photo", "search");
+  await reads("the same button on a plain light panel", "plainSearch");
+  await isPhoto("the clear part of a photo card with a dark fade", "fadeTop");
+  await reads("white text on a photo card with a dark fade", "fadeText", undefined);
+  const shaded = (await look("shadeTop")).face;
+  check("light invert: a photo card under a dark shade stays shaded", near(shaded, { r: 30, g: 45, b: 70 }, 4), show(shaded));
+  await reads("white text on a shaded photo card", "shadeText", undefined);
+  await keeps("a photo panel that holds a hidden layer placed against its dialog keeps its real colors", "side", PHOTO);
+  await reads("copy beside that photo panel", "offer", true);
+  await keeps("a photo panel with copy and a hidden layer keeps its real colors", "sideTop", PHOTO);
+  await reads("white text on that photo panel", "sideText", undefined);
+  // Ad code builds a block here and then moves it into a frame. A block moved
+  // to another document must not stop what else is new from being read.
+  const besideMoved = name => `(async () => {
+    const frame = document.createElement("iframe"); document.body.append(frame);
+    const make = name => { const box = document.createElement("div"); const image = document.createElement("img"); image.src = getComputedStyle(document.querySelector(".side")).backgroundImage.match(/url\\("([^"]+)"\\)/)[1]; image.style.cssText = "display:block;width:200px;height:120px"; image.id = name; box.append(image); return box; };
+    const moved = document.createElement("div"); moved.textContent = "Moved"; document.body.append(moved);
+    await new Promise(done => queueMicrotask(done));
+    if (${JSON.stringify(name)} === "movedOut") frame.contentDocument.body.append(moved);
+    else {
+      const host = frame.contentDocument.createElement("div"); host.attachShadow({ mode: "open" }).append(moved);
+      document.body.append(host);
+    }
+    document.body.append(make(${JSON.stringify(name)}));
+  })()`;
+  for (const name of ["movedOut", "movedIn"]) {
+    await page.eval(besideMoved(name));
+    await sleep(700);
+    await isPhoto(name === "movedOut" ? "a photo added while a block moves into a frame" : "a photo added beside a block built inside a frame", name);
+  }
+
+  await page.eval(`(() => {
+    const host = document.createElement("div"); document.body.append(host);
+    const panel = document.createElement("div"); panel.id = "plainHost"; panel.style.cssText = "width:240px;height:120px;background:#0f1517;padding:20px";
+    const image = new Image(200, 120); image.id = "plainHostPhoto"; image.src = getComputedStyle(document.querySelector(".side")).backgroundImage.match(/url\\("([^"]+)"\\)/)[1];
+    panel.append(image); host.attachShadow({ mode: "open" }).append(panel); host.id = "plainHostBox";
+  })()`);
+  await sleep(700);
+  await isPhoto("a photo on a dark panel in an ordinary element's shadow root", "plainHostPhoto", "plainHostBox");
+  // A drawing's colors are unknown until it has loaded, and a busy page is read
+  // less often. It must be right as soon as it shows, in a shadow root too.
+  const late = await page.eval(`(async () => {
+    const host = document.createElement("div"); document.body.append(host);
+    const inside = host.attachShadow({ mode: "open" });
+    const logos = [document.body, inside].map((parent, i) => { const logo = new Image(160, 60); logo.alt = "Logo"; logo.src = "/late-logo.svg?" + i; parent.append(logo); return logo; });
+    const churn = setInterval(() => { const block = document.createElement("div"); block.innerHTML = "<p><span>Row</span><b>Row</b></p>".repeat(700); document.body.append(block); setTimeout(() => block.remove(), 400); }, 120);
+    const shown = await Promise.all(logos.map(logo => new Promise(done => logo.addEventListener("load", () => requestAnimationFrame(() => requestAnimationFrame(() => done(logo.getAttribute("data-oled-night-turn"))))))));
+    clearInterval(churn);
+    return shown;
+  })()`);
+  check("light invert: a colored logo that loads late on a busy page never shows as a negative", late[0] === "1", late.join());
+  check("light invert: a colored logo that loads late in a shadow root never shows as a negative", late[1] === "1", late.join());
+
   await page.go(url("light-invert-short.html"));
   const short = await shot(), below = mode(pixels(short, { x: 40, y: short.height - 60, width: 200, height: 40 }))?.c;
   check("light invert: a short page is dark all the way down", near(below, black, 4), show(below));

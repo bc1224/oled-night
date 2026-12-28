@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Panels and shades over photos</title>
+<style>
+  body { margin: 0; font: 16px/1.4 system-ui, sans-serif; background: #fff; color: #333; }
+  p, h3 { margin: 0; padding: 4px; width: max-content; font-size: 16px; }
+  .hero { position: relative; height: 300px; }
+  .hero > img, .card img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .over { position: absolute; left: 40px; right: 40px; top: 30px; height: 240px; }
+  .panel { background: #fff; height: 200px; }
+  .choice { position: relative; width: 160px; height: 36px; }
+  .panel .mark { position: absolute; right: 60px; top: 20px; width: 40px; height: 40px; background: #eee; }
+  .panel svg { display: block; width: 32px; height: 32px; }
+  .panel button { position: relative; border: 0; width: 182px; height: 36px; background: rgb(0, 73, 99); color: #fff; font: inherit; }
+  button span { display: inline-block; padding: 4px; }
+  .plain button { position: static; }
+  .cards { display: flex; gap: 20px; padding: 20px; }
+  .card { position: relative; display: block; width: 360px; height: 240px; color: #fff; overflow: hidden; }
+  .card::before { content: ""; position: absolute; inset: 0; }
+  .fade::before { background: linear-gradient(rgba(0, 0, 0, 0) 40%, rgba(0, 0, 0, .8)); z-index: 1; }
+  .shade::before { background: rgba(0, 0, 0, .5); }
+  .card h3 { position: absolute; left: 12px; bottom: 12px; z-index: 2; }
+  .card i { position: absolute; left: 100px; top: 20px; width: 60px; height: 24px; }
+  .dialog { position: relative; display: flex; margin: 20px; width: 800px; height: 200px; background: #fff; }
+  .dialog > p { align-self: start; }
+  .side { width: 300px; background: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII=) 50% 50% / cover no-repeat; color: #fff; }
+  .veil { position: absolute; left: 0; top: 0; width: 800px; height: 200px; background: #000; opacity: 0; pointer-events: none; }
+  .side i { display: block; width: 100px; height: 60px; margin: 40px; }
+</style>
+</head>
+<body>
+  <div class="hero"><img alt="" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII=">
+    <div class="over"><div class="panel">
+      <div class="mark"></div>
+      <label class="choice" id="choice">One way</label>
+      <p id="note">Leaving from</p>
+      <div id="icon" style="width: 32px"><svg viewBox="0 0 32 32"><path d="M2 2h28v28H2z" fill="#222"/></svg></div>
+      <button><span id="search">Search</span></button>
+    </div></div>
+  </div>
+  <div class="cards">
+    <a class="card fade" href="#"><img alt="" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII="><i id="fadeTop"></i><h3 id="fadeText">Read the story</h3></a>
+    <a class="card shade" href="#"><img alt="" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII="><i id="shadeTop"></i><h3 id="shadeText">Watch the film</h3></a>
+  </div>
+  <div class="panel plain"><button><span id="plainSearch">Search</span></button></div>
+  <div class="dialog"><div class="side"><i id="side"></i><div class="veil"></div></div><p id="offer">Sign up and save</p></div>
+  <div class="dialog"><div class="side"><i id="sideTop"></i><p id="sideText">Winter sale</p><div class="veil"></div></div></div>
+</body>
+</html>

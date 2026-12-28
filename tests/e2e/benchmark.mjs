@@ -1,6 +1,7 @@
 // Isolated Chrome comparison. BENCH_VARIANT=base|oled|darkreader.
 // DARKREADER_PATH must point to an official unpacked MV3 release.
 // Run variants sequentially; see PERFORMANCE.md for methodology.
+import { pinEngine } from '../lab/engine.mjs';
 import { spawn, execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
@@ -93,6 +94,7 @@ try {
     const loaded=await send('Extensions.loadUnpacked',{path:variant==='darkreader'?resolve(process.env.DARKREADER_PATH):EXT});
     if(!loaded.result?.id) throw Error(JSON.stringify(loaded));
     await sleep(1000);
+    if(variant!=='darkreader')await pinEngine(async(...args)=>(await send(...args)).result,loaded.result.id);
     const targets=(await send('Target.getTargets')).result.targetInfos;
     for(const t of targets) if(t.type==='page' && t.url!=='about:blank') await send('Target.closeTarget',{targetId:t.targetId});
   }
