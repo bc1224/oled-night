@@ -14,6 +14,10 @@
   // "reload" when it can run scripts but OLED Night isn't connected (tab opened
   // before an update), "blocked" when the browser forbids extensions there.
   let page = null;
+  const Fixes = globalThis.OledNightFixes;
+  const FIX_OFFER_MS = 2 * 60 * 1000;
+  let savedFixes = [];
+  let fixStatus = null;
 
   const ACTIVE = {
     oled: "On · recoloring this page",
@@ -85,7 +89,56 @@
     $("siteTuning").hidden = !!holds;
     $("useRecolor").hidden = !holds || effectiveMode() === "invert";
     $("tuningHelp").textContent = holds || (tuning.custom ? "This site has its own values." : "Moving a slider changes only this site.");
+    renderFixes();
     $("resetSite").hidden = !host || !(Object.hasOwn(settings.siteRules, host) || Object.hasOwn(settings.siteTuning, host));
+  }
+
+  function renderFixes() {
+    const live = !!host && page !== "blocked" && page !== "reload" && siteOn() && !!page?.active;
+    const count = savedFixes.length;
+    $("siteFixes").hidden = !host || (!live && !count);
+    $("fixPage").hidden = !live;
+    $("fixPage").disabled = !fixStatus?.available;
+    $("fixHelp").hidden = !live || !fixStatus || fixStatus.available;
+    $("fixHelp").textContent = "Fixes aren't available in the way this page is drawn.";
+    $("fixCount").hidden = $("resetFixes").hidden = !count;
+    $("fixCount").textContent = count ? `${count} saved fix${count === 1 ? "" : "es"}` : "";
+  }
+
+  async function refreshFixes() {
+    if (!host || !tabId || !chrome?.storage?.local) return;
+    try { savedFixes = await Fixes.read(host); } catch { savedFixes = []; }
+    fixStatus = null;
+    try { fixStatus = await chrome.tabs.sendMessage(tabId, { type: "oled-night-fixes-status" }); } catch {}
+    renderFixes();
+  }
+
+  async function takeFixOffer() {
+    if (!tabId || !host || !chrome?.storage?.local) return;
+    try {
+      const { oledFixReport: offer } = await chrome.storage.local.get("oledFixReport");
+      if (!offer) return;
+      await chrome.storage.local.remove("oledFixReport");
+      const age = Date.now() - offer.at;
+      if (offer.tabId === tabId && offer.host === host && age >= 0 && age < FIX_OFFER_MS) $("report").click();
+    } catch {}
+  }
+
+  function showReportFixes(fixes = []) {
+    const section = $("reportFixes");
+    section.hidden = !fixes.length;
+    section.replaceChildren();
+    if (!fixes.length) return;
+    const heading = document.createElement("h3");
+    heading.textContent = "Your fixes, included in this report";
+    const list = document.createElement("ul");
+    for (const fix of fixes) {
+      const row = document.createElement("li");
+      const items = fix.count === 1 ? "1 item" : `${fix.count} items`;
+      row.textContent = `${Fixes.CHOICES[fix.choice]} (${items}, ${fix.tag})${fix.state === "applied" || fix.state === "saved" ? "" : ", not applied"}`;
+      list.append(row);
+    }
+    section.append(heading, list);
   }
 
   async function refreshStatus() {
@@ -95,6 +148,7 @@
       page = reply || await probe();
     }
     render();
+    await refreshFixes();
   }
 
   // No answer: the tab either predates this copy of OLED Night (a reload
@@ -200,7 +254,7 @@
     $("hostname").textContent = host || "This page";
     $("hostname").title = host;
     render();
-    refreshStatus();
+    refreshStatus().then(takeFixOffer);
     try {
       const commands = await chrome.commands.getAll();
       const assigned = name => commands.filter(command => command.name === name || command.name === name + "-backup").map(command => command.shortcut).filter(Boolean).join(" / ");
@@ -222,6 +276,22 @@
   });
   $("useRecolor").addEventListener("click", () => { if (host) setSiteRule("recolor"); });
   $("reloadTab").addEventListener("click", () => { if (tabId) chrome.tabs.reload(tabId); window.close(); });
+  $("fixPage").addEventListener("click", async () => {
+    if (!tabId) return;
+    $("fixPage").disabled = true;
+    try {
+      await chrome.scripting.executeScript({ target: { tabId }, files: ["page-picker.js"] });
+      window.close();
+    } catch {
+      $("fixHelp").textContent = "Couldn't start on this page. Reload it, then try again.";
+      $("fixHelp").hidden = false;
+      $("fixPage").disabled = false;
+    }
+  });
+  $("resetFixes").addEventListener("click", async () => {
+    try { await Fixes.store(host, []); savedFixes = []; renderFixes(); }
+    catch { $("status").textContent = "Could not save. Please try again."; }
+  });
   $("resetSite").addEventListener("click", () => {
     if (!host) return;
     const siteRules = { ...settings.siteRules }, siteTuning = { ...settings.siteTuning };
@@ -410,6 +480,11 @@
       $("reportOpenStatus").hidden = false;
       return;
     }
+    try {
+      const current = await chrome.tabs.sendMessage(tabId, { type: "oled-night-fixes-status" });
+      const fixes = Fixes.reportDetails(current?.fixes || []);
+      if (fixes.length) report.fixes = fixes;
+    } catch {}
     pendingReport = report;
     reportSession?.cancel();
     reportSession = OledNightReport.createSubmissionSession(report, {
@@ -430,10 +505,12 @@
     clearScreenshot(); lockAttachment(false);
     $("reportFirefoxConsent").hidden = !isFirefox;
     $("reportDiagnostics").textContent = JSON.stringify(OledNightReport.scrub(report), null, 2);
+    showReportFixes(OledNightReport.scrub(report).fixes);
     $("reportPreview").showModal();
   });
   $("siteSettings").addEventListener("click", () => chrome?.runtime?.openOptionsPage());
   chrome?.storage?.onChanged?.addListener(async (changes, area) => {
+    if (area === "local" && host && changes[Fixes.storageKey(host)]) return refreshFixes();
     if (area !== "sync" || !changes.extensionEnabled) return;
     settings = Settings.normalize(await chrome.storage.sync.get(Settings.DEFAULTS));
     refreshStatus();

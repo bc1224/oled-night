@@ -35,7 +35,7 @@ try {
   const manifest = JSON.parse(readFileSync(join(temp, 'manifest.json')));
   manifest.background.scripts.push('test-driver.js');
   writeFileSync(join(temp, 'manifest.json'), JSON.stringify(manifest));
-  const driver=process.argv.includes('--text-hover')?'text-hover-driver.js':'driver.js';
+  const driver=process.argv.includes('--text-hover')?'text-hover-driver.js':process.argv.includes('--page-fixes')?'page-fixes-driver.js':'driver.js';
   writeFileSync(join(temp, 'test-driver.js'), `const TEST_ORIGIN = ${JSON.stringify(origin)};\nconst textHoverEvents = ${textHoverEvents.toString()};\n${driver==='text-hover-driver.js'?'const inkLocalityScenario = '+inkLocalityScenario.toString()+';\nconst darkLayoutInkScenario = '+darkLayoutInkScenario.toString()+';\n':''}const lightSurfaceProbe = ${lightSurfaceProbe.toString()};
 const colorPaletteScenario = ${colorPaletteScenario.toString()};\nconst colorPaletteRestored = ${colorPaletteRestored.toString()};\n` + readFileSync(join(root, 'tests/firefox',driver), 'utf8'));
   for (const page of ['options.html', 'popup.html']) {

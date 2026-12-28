@@ -47,6 +47,7 @@ jobs:
           node tests/e2e/text-field-typing.mjs
           node tests/e2e/typing-churn.mjs
           node tests/e2e/historical-fixes.mjs
+          node tests/e2e/page-fixes.mjs
         env:
           CHROME_PATH: /usr/bin/google-chrome
           OLED_TRACE_CHURN: ${{ github.event_name == 'workflow_dispatch' && inputs.trace_churn && '1' || '' }}
@@ -79,6 +80,8 @@ jobs:
       - run: npm run test:firefox
       - name: Inherited text and vector hover, focus and updates in Firefox
         run: node tests/firefox/run.mjs --text-hover
+      - name: Personal page fixes in Firefox
+        run: node tests/firefox/run.mjs --page-fixes
       - name: Product media, radio pixels and native keyboard, surface bands and QA identity
         run: |
           node tests/lab/run-oled-components.mjs
