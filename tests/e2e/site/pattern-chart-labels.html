@@ -1,0 +1,16 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Chart labels and marks</title>
+<style>body{margin:0;background:#fff;color:#171717;font:14px sans-serif}svg text{font:12px sans-serif}</style>
+<svg id="plot" width="600" height="300" viewBox="0 0 600 300">
+<rect id="zone" x="0" y="0" width="200" height="120" fill="#e8f5e9"/>
+<path id="trend" d="M20 200L300 90" fill="none" stroke="#111" stroke-dasharray="2 4"/>
+<circle id="ink" cx="100" cy="180" r="6" fill="#1f1f1f" style="pointer-events:none"/>
+<circle id="faded" cx="140" cy="170" r="6" fill="#1f1f1f" opacity=".25"/>
+<circle id="blue" cx="200" cy="150" r="6" fill="#0089f4"/>
+<circle id="forest" cx="240" cy="150" r="6" fill="#14532d"/>
+<text id="label" x="112" y="184" fill="rgba(0,0,0,.75)" stroke="white" stroke-width="3" style="paint-order:stroke">First point</text>
+<text x="212" y="154" fill="rgba(0,0,0,.75)" stroke="white" stroke-width="3" style="paint-order:stroke">Second point</text>
+<rect id="tile" x="320" y="180" width="120" height="60" fill="#1f1f1f"/><text id="tileText" x="330" y="214" fill="#fff">On a dark tile</text>
+<text id="axis" x="10" y="290" fill="#171717">0</text></svg>
+<svg id="named" role="img" aria-label="Bar chart" width="600" height="100" viewBox="0 0 600 100"><rect x="0" y="20" width="200" height="20" fill="#0089f4"/>
+<text id="namedLabel" x="190" y="36" fill="#222" stroke="#fff" stroke-width="3" style="paint-order:stroke">Forty</text></svg>
+</html>

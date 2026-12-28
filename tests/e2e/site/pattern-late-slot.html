@@ -1,0 +1,17 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Content waiting for a slot</title>
+<style>
+body { margin: 0; background: white; color: #222; font: 16px system-ui }
+.card { background: #fafafa; color: #222; padding: 20px }
+</style>
+<late-layout id="layout"><view-face id="face"></view-face><div class="card" id="card"><p id="words">Living room</p></div><svg viewBox="0 0 24 24" width="24" height="24" fill="#222"><path id="mark" d="M4 4h16v16H4z"/></svg></late-layout>
+<script>
+const face = new CSSStyleSheet();
+face.replaceSync(":host { display: block; height: 120px; background: var(--view-face, #fafafa) }");
+customElements.define("view-face", class extends HTMLElement {
+  connectedCallback() { if (!this.shadowRoot) this.attachShadow({ mode: "open" }).adoptedStyleSheets = [face]; }
+});
+const layout = document.getElementById("layout").attachShadow({ mode: "open" });
+setTimeout(() => { layout.innerHTML = "<section><slot></slot></section>"; document.documentElement.dataset.slotted = ""; }, 1500);
+</script>

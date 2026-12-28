@@ -297,6 +297,17 @@ export async function lightInvertScenario({ send, page, site, check, setSettings
   await reads("text over a game stays readable", "hud");
   check("light invert: white text over a game stays white", await page.eval(`getComputedStyle(document.getElementById("hud")).color`) === "rgb(255, 255, 255)", await page.eval(`getComputedStyle(document.getElementById("hud")).color`));
 
+  // A filter on the page covers its videos too, and a copy-protected one may
+  // then play black. Such a page keeps the current engine.
+  await page.go(url("pattern-covered-video.html"));
+  await sleep(300);
+  check("light invert: ordinary video leaves the page inverted", (await state()).light, JSON.stringify(await state()));
+  await page.eval(`document.getElementById("protected").dispatchEvent(new Event("loadedmetadata"))`);
+  await sleep(600);
+  check("light invert: no page filter runs over a protected video", await page.eval("getComputedStyle(document.documentElement).filter") === "none" && !(await state()).light, JSON.stringify(await state()));
+  check("light invert: no filter runs on the protected video", await page.eval(`getComputedStyle(document.getElementById("protected")).filter`) === "none", await page.eval(`getComputedStyle(document.getElementById("protected")).filter`));
+  check("light invert: a page with a protected video is still dark", await page.eval("getComputedStyle(document.body).backgroundColor") === "rgb(0, 0, 0)", await page.eval("getComputedStyle(document.body).backgroundColor"));
+
   await page.go(url("light-invert-short.html"));
   const short = await shot(), below = mode(pixels(short, { x: 40, y: short.height - 60, width: 200, height: 40 }))?.c;
   check("light invert: a short page is dark all the way down", near(below, black, 4), show(below));
