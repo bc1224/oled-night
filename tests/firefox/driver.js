@@ -403,11 +403,13 @@
         .every(style => style.backgroundColor === 'rgba(0, 0, 0, 0)')));
     for (const theme of ['dark', 'light']) {
       await open('pattern-corner-covers.html?' + theme);
-      check('corner covers match the black page (' + theme + ')', await inspect(() => {
+      const covers = await inspect(() => {
         const css = (id, pseudo) => getComputedStyle(document.getElementById(id), pseudo);
-        return [css('borderCover').borderTopColor, css('shadowCover').boxShadow, css('blockCover').backgroundColor,
-          css('tail', '::after').backgroundColor, css('edge', '::after').borderTopColor].every(value => value.includes('rgb(0, 0, 0)'));
-      }));
+        return {border: css('borderCover').borderTopColor, shadow: css('shadowCover').boxShadow, block: css('blockCover').backgroundColor,
+          tail: css('tail', '::after').backgroundColor, edge: css('edge', '::after').borderTopColor};
+      });
+      check('corner covers match the black page (' + theme + ')', Object.values(covers).every(value => value.includes('rgb(0, 0, 0)')),
+        JSON.stringify({...covers, mode: await inspect(() => document.documentElement.getAttribute('data-oled-night-mode'))}));
     }
     await open('pattern-inherited-marks.html');
     check('marks in inherited ink follow their lightened text', await inspect(() => {
