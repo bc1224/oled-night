@@ -399,6 +399,17 @@ export async function lightInvertScenario({ send, page, site, check, setSettings
   await reads("another label of that menu", "menuTwo", true);
   await reads("copy below that hero", "copy", true);
 
+  // Our filter lifts the photo, so the shade before it must come along, and
+  // so must the words after it.
+  await page.go(url("pattern-photo-shade.html"));
+  await sleep(1200);
+  for (const [name, label] of [["wrapped", "a shade in a wrapper before its photo"], ["plain", "a shade right before its photo"]]) {
+    const spot = (await look(`${name}Spot`)).face;
+    check(`light invert: ${label} still darkens it`, near(spot, black, 12), show(spot));
+    await reads(`words after ${label}`, `${name}Words`, true);
+  }
+  await reads("copy below those photos", "copy", true);
+
   await page.go(url("pattern-photo-panels.html"));
   await reads("a choice on a light panel over a photo", "choice", true);
   await reads("copy on a light panel over a photo", "note", true);

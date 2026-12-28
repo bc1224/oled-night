@@ -296,23 +296,51 @@
       }
       return boxes.filter(box => box.width > 2 && box.height > 2);
     }
+    const drawnInOrder = style => style.position !== "static" && (style.zIndex === "auto" || style.zIndex === "0");
+    // The positioned boxes of a neighbor that take part in that order. They may
+    // sit in plain wrappers, which have no size of their own.
+    function* placedIn(node, box, depth = 0) {
+      if (SKIP.test(node.localName)) return;
+      const style = getComputedStyle(node);
+      if (style.position !== "static") { if (lifts.has(node) || drawnInOrder(style)) yield [node, style]; return; }
+      if (depth > 2 || style.display === "none" || layering(node, style).stacks) return;
+      const own = node.getBoundingClientRect();
+      if (own.width > 1 && own.height > 1 && !meets(own, box)) return;
+      let seen = 0;
+      for (const child of childrenOf(node)) { if (++seen > 8) break; yield* placedIn(child, box, depth + 1); }
+    }
+    function lift(element, style, order) {
+      layering(element, style);
+      lifts.set(element, Math.max(order, lifts.get(element) || 0));
+      lifted.add(element);
+    }
     function uncover(element, order = 1) {
       const box = element.getBoundingClientRect();
       if (!box.width || !box.height) return;
+      const chain = [], covered = [];
       let onTop = null;
       for (let node = element, depth = 0; node && node !== document.body && depth < 14; node = parentOf(node), depth++) {
-        if (depth) { const facts = layering(node, getComputedStyle(node)); if (facts.stacks || facts.position !== "static") return; }
-        for (let other = node.previousElementSibling, seen = 0; other && seen < 12; other = other.previousElementSibling, seen++) {
-          if (SKIP.test(other.localName)) continue;
-          const style = getComputedStyle(other);
-          if (style.position === "static" || !lifts.has(other) && style.zIndex !== "auto" && style.zIndex !== "0") continue;
-          const r = other.getBoundingClientRect();
-          // Its parts behind the page would come forward with it.
-          if (["::before", "::after"].some(side => { const part = getComputedStyle(other, side); return part.content !== "none" && +part.zIndex < 0; })) continue;
-          if (!meets(r, box) || (onTop ??= drawnOnTop(element)).some(mark => meets(mark, r))) continue;
-          layering(other, style);
-          lifts.set(other, Math.max(order, lifts.get(other) || 0));
-          lifted.add(other);
+        if (depth) { const facts = layering(node, getComputedStyle(node)); if (facts.stacks || facts.position !== "static") break; }
+        chain.push(node);
+        for (let next = node.previousElementSibling, seen = 0; next && seen < 12; next = next.previousElementSibling, seen++) {
+          for (const [other, style] of placedIn(next, box)) {
+            const r = other.getBoundingClientRect();
+            // Its parts behind the page would come forward with it.
+            if (["::before", "::after"].some(side => { const part = getComputedStyle(other, side); return part.content !== "none" && +part.zIndex < 0; })) continue;
+            if (!meets(r, box) || (onTop ??= drawnOnTop(element)).some(mark => meets(mark, r))) continue;
+            lift(other, style, order);
+            covered.push(r);
+          }
+        }
+      }
+      // What the page draws after those, such as words over a shaded photo,
+      // stays on top of them.
+      if (covered.length) for (const node of chain) {
+        for (let next = node.nextElementSibling, seen = 0; next && seen < 12; next = next.nextElementSibling, seen++) {
+          for (const [other, style] of placedIn(next, box)) {
+            const r = other.getBoundingClientRect();
+            if (covered.some(shade => meets(shade, r))) lift(other, style, Math.max(order, reach(other, layering(other, style)).raise));
+          }
         }
       }
     }
