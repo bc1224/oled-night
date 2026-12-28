@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Corner covers</title>
+<!-- Rounded shapes cut out by painting the page's own color over them. -->
+<style>
+:root { --page: rgb(12 16 20); --bubble: rgb(37 41 46); --ink: rgb(245 245 245) }
+:root.light { --page: rgb(255 255 255); --bubble: rgb(239 239 239); --ink: rgb(17 17 17) }
+body { margin: 0; padding: 40px; min-height: 100vh; background: var(--page); color: var(--ink); font: 16px sans-serif }
+.row { margin-bottom: 40px }
+.bubble { position: relative; display: inline-block; width: 150px; padding: 10px 14px; background: var(--bubble); overflow: visible }
+.round { border-radius: 18px }
+.cover { position: absolute; pointer-events: none }
+#borderCover { inset: -10px; border: 10px solid var(--page); border-radius: 28px }
+#shadowCover { inset: 0; border-radius: 18px; box-shadow: 0 0 0 9px var(--page) }
+#outlineCover { inset: 0; border-radius: 18px; outline: 9px solid var(--page) }
+#gradientCover { left: 0; top: 0; width: 18px; height: 18px; background: radial-gradient(circle at 100% 100%, transparent 18px, var(--page) 18px) }
+#blockCover { right: -10px; bottom: 0; width: 10px; height: 20px; background: var(--page); border-bottom-left-radius: 10px }
+#tail::before { content: ""; position: absolute; left: -7px; bottom: 0; width: 20px; height: 20px; background: var(--bubble); border-bottom-right-radius: 15px }
+#tail::after { content: ""; position: absolute; left: -10px; bottom: 0; width: 10px; height: 20px; background: var(--page); border-bottom-right-radius: 10px }
+#edge { overflow: hidden }
+#edge::after { content: ""; position: absolute; inset: -10px; border: 10px solid var(--page); border-radius: 28px }
+#wrapCover { display: inline-block; background: var(--page) }
+#shell { display: inline-block; padding: 20px; border-radius: 16px; background: var(--page) }
+#wrapped { width: 40px }
+.face { display: inline-block; width: 32px; height: 32px; border-radius: 50%; background: rgb(40 120 200) }
+#ring { margin-left: -10px; border: 2px solid var(--page) }
+#card { width: 200px; padding: 10px; border: 1px solid rgb(90 96 104) }
+</style>
+<script>if (location.search === "?light") document.documentElement.className = "light"</script>
+<div class="row"><div class="bubble">Are you there<span class="cover" id="borderCover"></span></div></div>
+<div class="row"><div class="bubble">Are you there<span class="cover" id="shadowCover"></span></div></div>
+<div class="row"><div class="bubble">Are you there<span class="cover" id="outlineCover"></span></div></div>
+<div class="row"><div class="bubble">Are you there<span class="cover" id="gradientCover"></span><span class="cover" id="blockCover"></span></div></div>
+<div class="row"><div class="bubble round" id="tail">Are you there</div></div>
+<div class="row"><div class="bubble" id="edge">Are you there</div></div>
+<div class="row"><div id="shell"><div class="bubble round" id="shelled">Are you there</div></div></div>
+<div class="row"><div id="wrapCover"><div class="bubble round" id="wrapped">Are you there</div></div></div>
+<div class="row"><span class="face"></span><span class="face" id="ring"></span></div>
+<div class="row"><div id="card">An outlined card</div></div>
+</html>

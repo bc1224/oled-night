@@ -379,6 +379,36 @@
     await open('pattern-floating-label.html');
     check('hidden placeholders remain transparent under floating labels', await inspect(() =>
       ['street', 'town'].every(id => getComputedStyle(document.getElementById(id), '::placeholder').webkitTextFillColor === 'rgba(0, 0, 0, 0)')));
+    await open('pattern-late-slot.html');
+    await wait(2200);
+    check('late slot content turns dark when its component shows it', await inspect(() =>
+      document.documentElement.hasAttribute('data-slotted') && ['face', 'card'].every(id =>
+        getComputedStyle(document.getElementById(id)).backgroundColor.match(/\d+/g).slice(0, 3).every(value => +value < 40))));
+    await open('pattern-chart-labels.html');
+    check('chart label outlines go dark behind light labels', await inspect(() => ['label', 'namedLabel'].every(id => {
+      const style = getComputedStyle(document.getElementById(id));
+      return parseInt(style.fill.match(/\d+/)[0]) > 180 && parseInt(style.stroke.match(/\d+/)[0]) < 40;
+    })));
+    check('dark chart marks lift while the colored one keeps its color', await inspect(() =>
+      ['ink', 'faded', 'forest'].every(id => Math.max(...getComputedStyle(document.getElementById(id)).fill.match(/\d+/g).slice(0, 3)) > 120) &&
+      getComputedStyle(document.getElementById('blue')).fill === 'rgb(0, 137, 244)'));
+    await open('pattern-small-marks.html');
+    check('small marks stay visible and the current one stands out', await inspect(() => {
+      const red = id => parseInt(getComputedStyle(document.getElementById(id)).backgroundColor.match(/\d+/)[0]);
+      return red('photoNow') > 200 && red('navNow') > 180 && red('navOther') > 90 && red('navNow') > red('navOther') + 40;
+    }));
+    await open('pattern-covered-video.html');
+    check('a pale blended sheet leaves the picture under it uncovered', await inspect(() =>
+      [getComputedStyle(document.getElementById('sheet')), getComputedStyle(document.getElementById('after'), '::after')]
+        .every(style => style.backgroundColor === 'rgba(0, 0, 0, 0)')));
+    for (const theme of ['dark', 'light']) {
+      await open('pattern-corner-covers.html?' + theme);
+      check('corner covers match the black page (' + theme + ')', await inspect(() => {
+        const css = (id, pseudo) => getComputedStyle(document.getElementById(id), pseudo);
+        return [css('borderCover').borderTopColor, css('shadowCover').boxShadow, css('blockCover').backgroundColor,
+          css('tail', '::after').backgroundColor, css('edge', '::after').borderTopColor].every(value => value.includes('rgb(0, 0, 0)'));
+      }));
+    }
     await open('pattern-inset-choices.html');
     check('inset checkbox and radio marks differ from the empty choice', await inspect(() => {
       const [box, radio, empty] = Array.from(document.querySelectorAll('span'), node => getComputedStyle(node, '::before'));
