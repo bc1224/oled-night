@@ -186,7 +186,8 @@
     [${PAINT}~="back"] { background-image: var(--oln-back) !important; background-blend-mode: normal, color, difference, multiply !important; background-color: rgb(46 46 46) !important; }
     [${PAINT}~="picture"] { background-image: var(--oln-picture) !important; background-blend-mode: saturation, color, difference, color-dodge, saturation, multiply, normal !important; }
     [${PAINT}~="before"]::before { background-color: var(--oln-scrim-before) !important; }
-    [${PAINT}~="after"]::after { background-color: var(--oln-scrim-after) !important; }`;
+    [${PAINT}~="after"]::after { background-color: var(--oln-scrim-after) !important; }
+    [${PAINT}~="glass"] { backdrop-filter: var(--oln-glass) !important; }`;
 
   // The body gets a layer of its own (backface-visibility). Without it, Chrome
   // can leave parts of a page unpainted and white once an animation ends.
@@ -235,9 +236,10 @@
     function layering(element, style) {
       if (authored.has(element) && (element.hasAttribute(TURN) && element.getAttribute(TURN) !== "read" || element.hasAttribute(RAISE))) return authored.get(element);
       const filter = style.filter === "none" || /#oled-night-(?:flip|restore|deepen|photo)/.test(style.filter) ? null : style.filter;
-      const holds = style.transform !== "none" || !!filter || style.perspective !== "none" || /paint|layout|strict|content/.test(style.contain) || /transform|filter/.test(style.willChange);
+      const glass = !style.backdropFilter || style.backdropFilter === "none" || /#oled-night/.test(style.backdropFilter) ? null : style.backdropFilter;
+      const holds = style.transform !== "none" || !!filter || !!glass || style.perspective !== "none" || /paint|layout|strict|content/.test(style.contain) || /transform|filter/.test(style.willChange);
       const stacks = holds || style.zIndex !== "auto" && style.position !== "static" || style.opacity !== "1" || style.isolation === "isolate" || /fixed|sticky/.test(style.position);
-      const facts = { filter, holds, stacks, position: style.position };
+      const facts = { filter, glass, holds, stacks, position: style.position };
       authored.set(element, facts);
       return facts;
     }
@@ -401,10 +403,15 @@
         const frame = parentOf(node).getBoundingClientRect();
         if (frame.width * frame.height > box.width * box.height * 3) break;
         if ([...childrenOf(parentOf(node))].filter(other => !SKIP.test(other.localName)).length > 12) continue;
-        for (const other of childrenOf(parentOf(node))) {
+        const beside = [...childrenOf(parentOf(node))];
+        for (const other of beside) {
           if (other === node || SKIP.test(other.localName)) continue;
           const r = other.getBoundingClientRect(), area = r.width * r.height;
-          if (!area) continue;
+          // A wrapper of placed children has no size of its own.
+          if (!area) {
+            if (beside.length < 40 && childCountOf(other) <= 12) beside.push(...childrenOf(other));
+            continue;
+          }
           const across = Math.min(r.right, box.right) - Math.max(r.left, box.left), down = Math.min(r.bottom, box.bottom) - Math.max(r.top, box.top);
           if (!(across > 0 && down > 0) || getComputedStyle(other).position === "fixed") continue;
           near.push(other);
@@ -419,6 +426,20 @@
       return darkText([element], element, box) || isBig(box) && darkText(layersOver(element, box).over, element, box);
     }
 
+    // A photo with a negative order is drawn behind everything else in its
+    // stacking context, so the text over it can sit in any other branch there.
+    function frontOf(photo) {
+      let behind = false;
+      for (let node = photo, up = 0; node && up < 12; node = parentOf(node), up++) {
+        if (node === document.body) return behind ? childrenOf(node) : [];
+        const style = getComputedStyle(node);
+        if (style.position !== "static" && parseInt(style.zIndex, 10) < 0) behind = true;
+        else if (behind && layering(node, style).stacks) return childrenOf(node);
+        else if (!behind && up > 3) return [];
+      }
+      return [];
+    }
+
     function findOverlays(root, backdrops) {
       const found = new Map();
       const photos = root.matches?.("img, video, canvas") ? [root] : [...root.querySelectorAll("img, video, canvas")];
@@ -430,7 +451,7 @@
         const { over, near } = layersOver(photo, box);
         // A canvas can be read, so text counts only where something is drawn.
         const canvas = photo.localName === "canvas";
-        const places = canvas ? darkText(near, photo, box, color => colors.luminance(color) < .5)?.filter(place => isDrawn(photo, place)) : darkText(over, photo, box);
+        const places = canvas ? darkText(near, photo, box, color => colors.luminance(color) < .5)?.filter(place => isDrawn(photo, place)) : darkText(over, photo, box) ?? darkText(frontOf(photo), photo, box);
         if (canvas ? places?.length : places) backdrops.set(photo, places);
         else if (canvas && !isScene(photo)) continue;
         else for (const other of over) found.set(other, true);
@@ -1085,6 +1106,9 @@
           if (!facts.stacks && facts.position === "static") uncover(element, raise || 1);
           if (raise) marks.raise = [facts.position === "static" ? "static" : "", raise];
           marks.filter = facts.filter;
+          // Frosted glass draws what lies behind it into the element, where the
+          // element's own turn would hit it too. Turn it the other way first.
+          if (facts.glass) marks.glass = `${facts.glass} ${flipped ? FLIP : RESTORE}`;
           // The picture may be mostly clear, such as a drawn underline. Dark
           // text on it then needs the light page that it was made for.
           const lettering = label && !color && colors.parseColor(style.color);
@@ -1242,9 +1266,9 @@
       for (const [element, marks] of writes) guard(element, () => {
         setMark(element, TURN, marks.turn);
         setMark(element, RAISE, marks.raise?.[0]);
-        setMark(element, PAINT, [marks.ink && "ink", marks.fill && "fill", marks.stroke && "stroke", marks.paint && "self", marks.back && "back", marks.picture && "picture", marks.before && "before", marks.after && "after"].filter(Boolean).join(" ") || null);
+        setMark(element, PAINT, [marks.ink && "ink", marks.fill && "fill", marks.stroke && "stroke", marks.paint && "self", marks.back && "back", marks.picture && "picture", marks.before && "before", marks.after && "after", marks.glass && "glass"].filter(Boolean).join(" ") || null);
         const styles = new Map();
-        for (const [name, value] of [["--oln-own-filter", marks.filter || null], ["--oln-photo", marks.photo || null], ["--oln-raise", marks.raise ? String(marks.raise[1]) : null], ["--oln-ink", marks.ink || null], ["--oln-fill", marks.fill || null], ["--oln-stroke", marks.stroke || null], ["--oln-scrim", marks.paint || null], ["--oln-back", marks.back || null], ["--oln-picture", marks.picture || null], ["--oln-scrim-before", marks.before || null], ["--oln-scrim-after", marks.after || null]])
+        for (const [name, value] of [["--oln-own-filter", marks.filter || null], ["--oln-glass", marks.glass || null], ["--oln-photo", marks.photo || null], ["--oln-raise", marks.raise ? String(marks.raise[1]) : null], ["--oln-ink", marks.ink || null], ["--oln-fill", marks.fill || null], ["--oln-stroke", marks.stroke || null], ["--oln-scrim", marks.paint || null], ["--oln-back", marks.back || null], ["--oln-picture", marks.picture || null], ["--oln-scrim-before", marks.before || null], ["--oln-scrim-after", marks.after || null]])
           if (value !== null || styleOf(element).getPropertyValue(name)) styles.set(name, value);
         writeInline(element, styles);
       });
@@ -1446,7 +1470,7 @@
       for (const scope of [document, ...scopes]) {
         for (const element of scope.querySelectorAll(`[${TURN}], [${RAISE}], [${PAINT}]`)) {
           for (const name of [TURN, RAISE, PAINT]) element.removeAttribute(name);
-          writeInline(element, new Map([["--oln-own-filter", null], ["--oln-photo", null], ["--oln-raise", null], ["--oln-ink", null], ["--oln-fill", null], ["--oln-stroke", null], ["--oln-scrim", null], ["--oln-back", null], ["--oln-picture", null], ["--oln-scrim-before", null], ["--oln-scrim-after", null]]));
+          writeInline(element, new Map([["--oln-own-filter", null], ["--oln-glass", null], ["--oln-photo", null], ["--oln-raise", null], ["--oln-ink", null], ["--oln-fill", null], ["--oln-stroke", null], ["--oln-scrim", null], ["--oln-back", null], ["--oln-picture", null], ["--oln-scrim-before", null], ["--oln-scrim-after", null]]));
           if (element.getAttribute("style") === "") element.removeAttribute("style");
         }
         if (scope !== document) scope.removeEventListener("load", onSheet, true);

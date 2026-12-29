@@ -891,7 +891,7 @@
         if (paint.image) return { image: true };
         if (paint.flat) return { color: paint.flat };
       } else if (!thinBackgroundLayers(computed)) {
-        const stop = gradient(image);
+        const stop = gradient(image, computed);
         if (stop) return { color: stop };
       }
     }

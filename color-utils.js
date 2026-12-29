@@ -531,30 +531,51 @@
   // The color in the middle of a gradient's tones: what most of its box looks
   // like. One light corner does not make a dark hero a light surface.
   const SAMPLES = 24, bodies = new Map();
-  function gradientBody(value) {
-    const text = String(value || "");
-    if (bodies.has(text)) return bodies.get(text);
-    let body = null;
+  function gradientBody(value, computed) {
+    const text = String(value || ""), size = computed?.backgroundSize || "auto", sized = /%/.test(size) && !/^100% 100%$|,/.test(size);
+    const key = sized ? `${text} ${size} ${computed.backgroundPosition}` : text;
+    if (bodies.has(key)) return bodies.get(key);
+    let body = null, faint = false, round = false;
     for (const layer of imageLayers(text)) {
       if (drawsLine(layer)) continue;
       const inside = /^\s*(?:repeating-)?(?:linear|radial)-gradient\((.*)\)\s*$/is.exec(layer)?.[1];
       const stops = inside && gradientStops(inside), seen = [];
-      if (!stops) break;
+      if (!stops) { faint = false; break; }
+      const [start, share] = sized ? shownPart(inside, computed) : [0, 1];
       for (let index = 0; index < SAMPLES; index++) {
-        const at = (index + .5) / SAMPLES, after = stops.findIndex(stop => stop.at > at);
+        const at = start + (index + .5) / SAMPLES * share, after = stops.findIndex(stop => stop.at > at);
         const to = after < 0 ? stops.at(-1) : stops[after], from = after > 0 ? stops[after - 1] : to;
-        const share = to.at > from.at ? (at - from.at) / (to.at - from.at) : 0, color = {};
-        for (const key of ["r", "g", "b", "a"]) color[key] = from.color[key] + (to.color[key] - from.color[key]) * share;
+        const mix = to.at > from.at ? (at - from.at) / (to.at - from.at) : 0, color = {};
+        for (const part of ["r", "g", "b", "a"]) color[part] = from.color[part] + (to.color[part] - from.color[part]) * mix;
         if (color.a >= .5) seen.push(color);
       }
-      if (seen.length * 2 < SAMPLES) continue;
+      if (seen.length * 2 < SAMPLES) { faint = true; round ||= /^\s*(?:repeating-)?radial/i.test(layer); continue; }
+      faint = false;
       body = seen.sort((a, b) => luminance(a) - luminance(b))[seen.length >> 1];
       break;
     }
     body ||= gradientSurface(text);
+    // A glow in a corner leaves most of the box see-through, whatever its color.
+    // A straight shade that fades to black counts, because it is there for the
+    // words on it.
+    if (faint && body && (round || luminance(body) > .18)) body = null;
     if (bodies.size > 500) bodies.clear();
-    bodies.set(text, body);
+    bodies.set(key, body);
     return body;
+  }
+
+  // Where a straight gradient larger than its box starts and how much of it
+  // shows. Buttons and bars slide such a gradient to change color.
+  function shownPart(inside, computed) {
+    const head = imageLayers(inside)[0].trim(), way = head.search(COLOR_TOKEN) >= 0 ? "to bottom" : head;
+    const flat = /^(?:to (?:left|right)|90deg|270deg)$/.test(way), back = /^(?:to (?:left|top)|0deg|270deg)$/.test(way);
+    if (!flat && !/^(?:to (?:top|bottom)|0deg|180deg)$/.test(way)) return [0, 1];
+    const pick = text => { const parts = text.trim().split(/\s+/); return flat ? parts[0] : parts[1]; };
+    const size = pick(computed.backgroundSize), spot = pick(computed.backgroundPosition || "0% 0%");
+    if (!/^[\d.]+%$/.test(size || "") || !(parseFloat(size) > 100)) return [0, 1];
+    const share = 100 / parseFloat(size), at = /%$/.test(spot || "") ? Math.min(1, Math.max(0, parseFloat(spot) / 100)) : 0;
+    const start = at * (1 - share);
+    return [back ? 1 - share - start : start, share];
   }
 
   function isProtectedMediaTag(tagName) {

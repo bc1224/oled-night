@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Photos behind the page</title>
+  <style>
+    body { margin: 0; background: #fff; color: #181918; font: 16px/1.4 Arial, sans-serif; }
+    header { height: 60px; }
+    h1 { margin: 0; padding: 60px 40px 200px; font-size: 40px; }
+    section { position: relative; z-index: 0; height: 260px; }
+    .behind { position: absolute; z-index: -1; left: 0; top: 0; }
+    p { margin: 0; padding: 60px 40px; font-size: 24px; }
+  </style>
+</head>
+<body>
+  <header><img id="sky" class="behind" width="1000" height="340" alt=""><a href="#">Menu</a></header>
+  <main><div><h1><span id="headline">Rent a car for the week</span></h1></div></main>
+  <section><div class="behind"><img id="wall" width="1000" height="260" alt=""></div><div><p><span id="line">Pick up the keys near your home</span></p></div></section>
+  <section style="color:#fff"><div class="behind"><img id="night" width="1000" height="260" alt=""></div><div><p><span id="white">Drive through the night on one tank</span></p></div></section>
+  <script>
+    const draw = (width, height, tone) => {
+      const canvas = document.createElement("canvas"), context = canvas.getContext("2d");
+      canvas.width = width; canvas.height = height;
+      for (let i = 0; i < width * height / 60; i++) { context.fillStyle = `rgb(${tone + i * 7 % 14} ${tone + i * 13 % 20} ${tone + i * 29 % 26})`; context.fillRect(i * 37 % width, i * 61 % height, 60, 20); }
+      return canvas.toDataURL();
+    };
+    sky.src = draw(1000, 340, 228);
+    wall.src = draw(1000, 260, 228);
+    night.src = draw(1000, 260, 16);
+  </script>
+</body>
+</html>

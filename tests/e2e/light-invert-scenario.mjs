@@ -424,7 +424,18 @@ export async function lightInvertScenario({ send, page, site, check, setSettings
   await reads("a label placed over a white field in a dark section", "fieldLabel");
   await reads("a vivid label on a small near-black button", "neonText");
   await reads("a clock over a video's own dark shade", "clock");
+  await reads("words on the visible half of an oversized gradient", "slide");
+  await reads("a dark heading beside a faint corner glow", "corner", true);
+  await reads("words on a see-through bar that blurs a dark section", "glassText");
+  // The photo and its shade are uneven, so the letters are the most common color.
+  await keeps("a clock over a photo, inside a wrapper with no height, stays white", "timer", { r: 255, g: 255, b: 255 });
   await reads("copy below those layers", "copy", true);
+
+  await page.go(url("pattern-photo-behind.html"));
+  await sleep(1200);
+  await reads("a dark heading over a pale photo that a header draws behind the page", "headline", true);
+  await reads("a dark line over a pale photo in a wrapper behind the page", "line", true);
+  await reads("white words over a dark photo behind the page", "white", true);
 
   await page.go(url("pattern-drawn-lines.html"));
   await sleep(1200);

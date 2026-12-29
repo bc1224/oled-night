@@ -75,6 +75,17 @@ assert.ok(colors.luminance(colors.gradientSurface(DARK_HERO)) > .5);
 assert.ok(colors.luminance(colors.gradientBody("linear-gradient(90deg, rgb(255, 255, 255), rgb(240, 244, 250) 80%, rgb(20, 30, 60))")) > .7);
 assert.ok(colors.luminance(colors.gradientBody("radial-gradient(circle at 20% 0%, rgb(10, 10, 20), rgb(20, 20, 40), rgb(200, 220, 255))")) < .2);
 assert.equal(colors.gradientBody("linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.3))"), null);
+// A pale glow in one corner is not what the box looks like, but a shade that fades to black is still dark.
+assert.equal(colors.gradientBody("radial-gradient(150% 140% at 22% 0%, rgba(0, 0, 0, 0) 65%, rgba(209, 244, 112, 0.6) 80%, rgba(209, 244, 112, 0.8) 100%)"), null);
+assert.ok(colors.luminance(colors.gradientBody("linear-gradient(rgba(0, 0, 0, 0) 60%, rgb(0, 0, 0))")) < .1);
+assert.equal(colors.gradientBody("radial-gradient(at 100% 100%, rgb(53, 94, 52), rgba(53, 94, 52, 0) 40%)"), null);
+// A gradient twice as large as its box shows only the part at its position.
+const TWO_HALVES = "linear-gradient(rgb(16, 32, 57) 0px, rgb(16, 32, 57) 50%, rgb(255, 255, 255) 50%, rgb(255, 255, 255) 100%)";
+assert.ok(colors.luminance(colors.gradientBody(TWO_HALVES, { backgroundSize: "100% 200%", backgroundPosition: "0% 0%" })) < .1);
+assert.ok(colors.luminance(colors.gradientBody(TWO_HALVES, { backgroundSize: "100% 200%", backgroundPosition: "0% 100%" })) > .9);
+const SIDES = "linear-gradient(to right, rgb(16, 32, 57) 50%, rgb(255, 255, 255) 50%)";
+assert.ok(colors.luminance(colors.gradientBody(SIDES, { backgroundSize: "200% 100%", backgroundPosition: "0% 0%" })) < .1);
+assert.ok(colors.luminance(colors.gradientBody(SIDES, { backgroundSize: "200%", backgroundPosition: "100% 0%" })) > .9);
 assert.deepEqual(colors.gradientBody("conic-gradient(rgb(0, 0, 0) 10deg, rgb(250, 250, 250))"), { r: 250, g: 250, b: 250, a: 1 });
 assert.equal(colors.parseColor("rgb(1 2 3 / 50%)").a, 0.5);
 console.log("color-effects: 11 assertions passed");
