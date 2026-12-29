@@ -7,8 +7,14 @@ export async function pinEngine(call,id){
   const {targetId}=await call('Target.createTarget',{url:`chrome-extension://${id}/options.html`});
   const {sessionId}=await call('Target.attachToTarget',{targetId,flatten:true});
   const expression=`new Promise(done=>{const set=()=>globalThis.chrome?.storage?chrome.storage.sync.set(${JSON.stringify(ENGINE)}).then(()=>done(true)):setTimeout(set,50);set()})`;
-  const {exceptionDetails}=await call('Runtime.evaluate',{expression,awaitPromise:true},sessionId);
-  if(exceptionDetails)throw Error('Could not choose the engine');
+  // The page may still be opening, which discards the call without a value.
+  let chosen=false;
+  for(let tries=0;tries<20&&!chosen;tries++){
+    const reply=await call('Runtime.evaluate',{expression,awaitPromise:true},sessionId);
+    chosen=reply?.result?.value===true;
+    if(!chosen)await new Promise(done=>setTimeout(done,100));
+  }
+  if(!chosen)throw Error('Could not choose the engine');
   await call('Target.closeTarget',{targetId});
 }
 

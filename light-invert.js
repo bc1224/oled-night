@@ -7,8 +7,8 @@
   // sections and vivid controls. A light panel inside such a region is turned
   // again. Only these region edges are marked, never ordinary text or cards.
   const TURN = "data-oled-night-turn", RAISE = "data-oled-night-raise", PAINT = "data-oled-night-scrim";
-  const FILTER = "oled-night-flip", BACK = "oled-night-restore", DEEPEN = "oled-night-deepen";
-  const FLIP = `url("#${FILTER}")`, RESTORE = `url("#${BACK}")`;
+  const PAGE = "oled-night-flip-page", FILTER = "oled-night-flip", BACK = "oled-night-restore", DEEPEN = "oled-night-deepen";
+  const FLIP_PAGE = `url("#${PAGE}")`, FLIP = `url("#${FILTER}")`, RESTORE = `url("#${BACK}")`;
   const MEDIA = "img, video, iframe, embed, object, input[type=image]";
   const SKIP = /^(?:script|style|link|meta|head|title|template|noscript|br|wbr|source|track|param|option|optgroup|col|colgroup)$/;
 
@@ -20,12 +20,18 @@
   // overflow, so a blue link stays the same blue and gets light enough to read
   // on black. Restored photos never overflow.
   //
-  // The whole page goes through FLIP on every frame, and without a graphics
-  // card each blend of two layers costs far more than any number of color
-  // steps. So the pull is one see-through layer laid over the flipped page,
-  // worked out from the page's own color: OVERFLOW gives how far red, green and
-  // blue overflow, PULLED the color of the layer and SHARE how solid it is. The
-  // numbers were fitted so that greys and restored photos get no layer at all.
+  // In FLIP the pull is one see-through layer laid over the flipped color:
+  // OVERFLOW gives how far red, green and blue overflow, PULLED the color of the
+  // layer and SHARE how solid it is. The numbers were fitted so that greys and
+  // restored photos get no layer at all.
+  //
+  // The whole page is flipped again on every frame, and without a graphics card
+  // blending two layers costs far more than any number of color steps. So the
+  // page gets its own flip, FLIP_PAGE, without a layer: only vivid blue and
+  // purple come out too dark to read, so BLUE measures how vivid they are and
+  // DARKER is what that takes off each channel before the flip, which makes the
+  // result lighter. Greys and restored photos measure zero. The amount travels
+  // from one step to the next as transparency, so the page has to be solid.
   //
   // Doubling the color again would turn every faint tint of a light page, such
   // as grey-green text or a pale card, into a strong one. So FLIP first weakens
@@ -35,6 +41,7 @@
   const WEIGHTS = [.34, .4, .26], FADE = .48, FAINT = .3, LIFT = .05, NONE = 128 / 255, SPAN = .67;
   const OVERFLOW = [[1.462, -1.4955, -.9528, -.2119], [-1.9062, 1.4717, -1.0686, -.2565], [-.8115, -.9569, 1.1268, -.1296]];
   const PULLED = [[3.349, -.113, .069, .5365], [-.024, 5, .058, .5473], [-.0765, -.165, 5, .5943]], SHARE = [1, 1, 1.395, 0];
+  const BLUE = [-.36, -.5, .62, -.145], DARKER = [1.3, 1.3, 1.2];
   const tableOf = change => Array.from({ length: 256 }, (_, i) => +Math.min(1, Math.max(0, change(i / 255))).toFixed(5));
   const readTable = (table, value) => { const at = Math.min(1, Math.max(0, value)) * 255, i = Math.min(254, Math.floor(at)); return table[i] + (table[i + 1] - table[i]) * (at - i); };
   const signed = change => value => NONE + SPAN * Math.sign(value - NONE) * change(Math.abs(value - NONE) / SPAN);
@@ -54,8 +61,16 @@
     const plain = channels.map(value => readTable(LOWER, value)), grey = greyOf(plain);
     return joined(...[plain[0], plain[2]].map(value => eased(REVIVE, FADE * (value - grey)))).map(value => 1 - grey + value);
   });
+  const flipped = channels => {
+    const grey = greyOf(channels);
+    return joined(...[channels[0], channels[2]].map(value => eased(CALM, value - grey))).map(value => 1 - grey + value / FADE);
+  };
+  const pageColor = color => recolor(color, channels => {
+    const vivid = Math.min(1, Math.max(0, channels.reduce((sum, value, i) => sum + value * BLUE[i], BLUE[3])));
+    return flipped(channels.map((value, i) => Math.max(0, value - vivid * DARKER[i]))).map(value => readTable(LIGHTEN, value));
+  });
   const flipColor = color => recolor(color, channels => {
-    const grey = greyOf(channels), raw = joined(...[channels[0], channels[2]].map(value => eased(CALM, value - grey))).map(value => 1 - grey + value / FADE);
+    const raw = flipped(channels);
     const mixed = (rows, from) => rows.map(row => Math.min(1, Math.max(0, from.reduce((sum, value, i) => sum + value * row[i], row[3]))));
     const over = mixed(OVERFLOW, channels), layer = mixed(PULLED, over), [share] = mixed([SHARE], over);
     return raw.map((value, i) => readTable(LIGHTEN, value) * (1 - share) + layer[i] * share);
@@ -152,12 +167,15 @@
   function addFilter(scope) {
     if (scope.getElementById(FILTER)) return;
     const rows = (list, alpha) => [...list, alpha].map(([red, green, blue, offset]) => `${red} ${green} ${blue} 0 ${offset}`).join(" ");
+    const flip = (source, last) => [matrix(splitRows(false, 1), source), byTable(CALM, "GB"), matrix(joinRows(true, 1 / FADE, 1)), byTable(LIGHTEN, "RGB", last)];
     const svg = make("svg", { id: "oled-night-flip-svg", "aria-hidden": "true", width: "0", height: "0" }, [
+      makeFilter(PAGE, [
+        matrix(`1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 ${line([...BLUE.slice(0, 3).map(value => -value), 1 - BLUE[3], 0])}`, { in: "SourceGraphic" }),
+        matrix(DARKER.map((value, i) => line([...[0, 1, 2].map(channel => +(channel === i)), value, -value])).join(" ") + " 0 0 0 900 0"),
+        ...flip()
+      ]),
       makeFilter(FILTER, [
-        matrix(splitRows(false, 1), { in: "SourceGraphic" }),
-        byTable(CALM, "GB"),
-        matrix(joinRows(true, 1 / FADE, 1)),
-        byTable(LIGHTEN, "RGB", { result: "flipped" }),
+        ...flip({ in: "SourceGraphic" }, { result: "flipped" }),
         matrix(rows(OVERFLOW, [0, 0, 0, 1]), { in: "SourceGraphic" }),
         matrix(rows(PULLED, SHARE), { result: "pull" }),
         make("feComposite", { operator: "atop", in: "pull", in2: "flipped" })
@@ -197,7 +215,8 @@
   const pageRules = layer => {
     const root = "html[data-oled-night-light-invert]", unread = `:not([${TURN}]):not([${TURN}] *)`;
     return `@layer ${layer} {
-      ${root} { filter: ${FLIP} !important; color-scheme: light !important; }
+      ${root} { filter: ${FLIP_PAGE} !important; color-scheme: light !important; }
+      ${root}[data-oled-night-transparent-frame] { filter: ${FLIP} !important; }
       ${window === top ? `${root} { min-height: 100vh !important; }` : ""}
       ${root} { scrollbar-color: rgb(58 58 66) #000 !important; }
       ${root} body { scrollbar-color: auto; }
@@ -655,6 +674,7 @@
       return box.width >= 24 && box.height >= 14 && box.width <= 480 && box.height <= 88;
     }
     function holdsPicture(element, style, backdrops) {
+      if (childCountOf(element) > 12 && !URL_PAINT.test(style.content) && !URL_PAINT.test(style.backgroundImage) && !URL_PAINT.test(style.borderImageSource)) return false;
       const box = element.getBoundingClientRect();
       if (URL_PAINT.test(style.content) && !/\.svg|image\/svg/i.test(style.content)) return box.width >= 60 && box.height >= 40;
       if (box.width < 24 || box.height < 24) return false;
@@ -830,17 +850,18 @@
       // A vivid label stays vivid, so a small dark button under it stays dark.
       const words = colors.chroma(color) > .2 && hasText(element) ? element : small && !unknown && dark(color) && element.matches(BUTTON) ? wordsIn(element) : null;
       const tint = words ? colors.parseColor(getComputedStyle(words).color) : null;
-      const label = tint && ratio(color, tint) >= 4 && ratio(rgbOf(flipColor(color)), rgbOf(flipColor(tint))) < 3.5;
+      const label = tint && ratio(color, tint) >= 4 && ratio(rgbOf(pageColor(color)), rgbOf(pageColor(tint))) < 3.5;
       return { own: swatch || choice || label || tinted || vivid(color) || dark(color) && !small, color };
     }
 
     // An off-white tint doubles in strength when flipped and turns brown or
     // navy. A large surface with a barely visible tint becomes a plain grey,
     // and one with a pale color stays dark enough for its text.
-    function plainTint(element, style, color, box = element.getBoundingClientRect()) {
+    function plainTint(element, style, color, box) {
       if (!color || color.a < .95 || style.backgroundImage !== "none" || colors.luminance(color) < .6) return null;
       const tint = colors.chroma(color);
       if (!tint || vivid(color)) return null;
+      box ||= element.getBoundingClientRect();
       if (box.height <= 88 && box.width <= 480 && (tint <= .15 || element.closest(BUTTON))) return null;
       const grey = Math.round(color.r * WEIGHTS[0] + color.g * WEIGHTS[1] + color.b * WEIGHTS[2]);
       const kept = tint > .045 ? .25 : 0;
@@ -1521,5 +1542,5 @@
     };
   }
 
-  globalThis.OledNightLightInvert = { start, flipColor, restoreColor, judgeCanvas, shadedCanvas };
+  globalThis.OledNightLightInvert = { start, flipColor, pageColor, restoreColor, judgeCanvas, shadedCanvas };
 })();

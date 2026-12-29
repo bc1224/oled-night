@@ -3,7 +3,7 @@ globalThis.window = globalThis;
 require("../page-read.js");
 require("../color-utils.js");
 require("../light-invert.js");
-const { flipColor, restoreColor } = globalThis.OledNightLightInvert, colors = globalThis.OledNightColors;
+const { flipColor, pageColor, restoreColor } = globalThis.OledNightLightInvert, colors = globalThis.OledNightColors;
 const color = (r, g, b) => ({ r, g, b, a: 1 }), flip = (...c) => colors.parseColor(flipColor(color(...c)));
 const chroma = c => Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b);
 const contrast = (a, b) => (Math.max(colors.luminance(a), colors.luminance(b)) + .05) / (Math.min(colors.luminance(a), colors.luminance(b)) + .05);
@@ -19,4 +19,20 @@ for (const c of [[226, 0, 116], [255, 216, 20], [0, 104, 255], [60, 90, 140], [2
   for (const [i, key] of ["r", "g", "b"].entries()) assert.ok(Math.abs(back[key] - c[i]) <= 5, `${c} comes back as itself: ${JSON.stringify(back)}`);
 }
 for (const c of [[0, 0, 238], [51, 102, 204], [26, 13, 171], [180, 40, 30]]) assert.ok(contrast(flip(...c), color(0, 0, 0)) >= 4.5, `text in ${c} stays readable`);
-console.log("light colors: 24 assertions passed");
+
+const page = (...c) => colors.parseColor(pageColor(color(...c)));
+for (const c of [[0, 0, 238], [0, 0, 255], [51, 102, 204], [26, 13, 171], [0, 102, 204], [85, 26, 139], [180, 40, 30]])
+  assert.ok(contrast(page(...c), color(0, 0, 0)) >= 4.5, `a link in ${c} stays readable on the page: ${JSON.stringify(page(...c))}`);
+for (const c of [[0, 0, 238], [26, 13, 171], [0, 102, 204]]) { const { r, g, b } = page(...c); assert.ok(b > r && b > g, `the link ${c} stays blue: ${JSON.stringify({ r, g, b })}`); }
+for (const value of [0, 40, 119, 200, 250, 255]) assert.deepEqual(page(value, value, value), flip(value, value, value), `grey ${value} is the same on the page and in it`);
+for (const c of [[226, 0, 116], [255, 216, 20], [0, 104, 255], [60, 90, 140], [24, 34, 92], [250, 250, 252], [238, 196, 172]]) {
+  const back = colors.parseColor(pageColor(colors.parseColor(restoreColor(color(...c)))));
+  for (const [i, key] of ["r", "g", "b"].entries()) assert.ok(Math.abs(back[key] - c[i]) <= 5, `a photo color ${c} comes back through the page filter: ${JSON.stringify(back)}`);
+}
+let widest = 0;
+for (let r = 0; r <= 255; r += 51) for (let g = 0; g <= 255; g += 51) for (let b = 0; b <= 255; b += 51) {
+  const restored = colors.parseColor(restoreColor(color(r, g, b))), onPage = colors.parseColor(pageColor(restored)), inPage = colors.parseColor(flipColor(restored));
+  for (const key of ["r", "g", "b"]) widest = Math.max(widest, Math.abs(onPage[key] - inPage[key]));
+}
+assert.ok(widest <= 1, `photos look the same through both flips, off by ${widest}`);
+console.log("light colors: 48 assertions passed");
