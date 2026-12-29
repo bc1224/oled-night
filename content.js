@@ -6403,9 +6403,31 @@
       }
       return standIns.get(source);
     };
+    // An embedded picture with nothing in it only lends its box to its own
+    // ground, and a mask cuts that ground into an icon.
+    const blanks = new Map();
+    const cutIcon = (img) => {
+      const source = img.currentSrc || img.src;
+      if (source.length > 2000 || !/^data:image\/(?!svg)/i.test(source) || !img.complete || !img.naturalWidth) return false;
+      if (!blanks.has(source)) {
+        if (blanks.size >= 200) blanks.clear();
+        let blank = false;
+        try {
+          const canvas = document.createElement("canvas");
+          canvas.width = canvas.height = 12;
+          const context = canvas.getContext("2d", { willReadFrequently: true });
+          context.drawImage(img, 0, 0, 12, 12);
+          blank = context.getImageData(0, 0, 12, 12).data.every((value, i) => i % 4 !== 3 || !value);
+        } catch {}
+        blanks.set(source, blank);
+      }
+      if (!blanks.get(source) || img.width > 64 || img.height > 64) return false;
+      const computed = getComputedStyle(img);
+      return computed.maskImage.startsWith("url(") && computed.backgroundImage === "none";
+    };
     return globalThis.OledNightLightInvert.start({
       colors: colorsApi(), layer: LAYER, preserve: COLOR_CONTROL, surfaceOf: computed => surfaceInfo(computed, colorsApi().gradientBody), writeInline, standIn,
-      staysFlipped: (img) => mark(img) && kindOf(img) === "ink" || !vector(img) && (standIn(img) || inkPicture(img) && !isProductMedia(img)),
+      staysFlipped: (img) => mark(img) && kindOf(img) === "ink" || !vector(img) && (standIn(img) || cutIcon(img) || inkPicture(img) && !isProductMedia(img)),
       needsLift: (img) => mark(img) && kindOf(img) === "mixed" || !vector(img) && (homeArtwork(img) || namedWordmark(img) && img.width <= MAX_WORDMARK_WIDTH && img.height <= 160 || lineIcon(img)) && !isProductMedia(img),
       needsLineLift: (img) => !vector(img) && foreign(img) && img.width >= 12 && img.height >= 12 && img.width <= 160 && img.height <= 160 &&
         !/\.jpe?g/i.test(img.currentSrc) && labelled(img.closest('a, button, [role="button"], [href]')) && !isProductMedia(img),
@@ -6986,6 +7008,13 @@
       root.removeAttribute("data-oled-night-root");
       root.setAttribute('data-oled-night-mode', 'invert');
       root.setAttribute("data-oled-night-page", "none");
+      // A page that fades its own background starts that fade from our black
+      // loading cover, and black shows as white once the page is flipped.
+      for (const element of [root, document.body]) {
+        for (const fade of element?.getAnimations() || []) {
+          if (fade.transitionProperty === "background-color" || fade.transitionProperty === "color") fade.finish();
+        }
+      }
       const stopWatching = watchProtectedVideo(), stop = startLightInvert();
       stopLightInvert = () => { stopWatching(); stop?.(); };
       return;

@@ -582,6 +582,22 @@ export async function lightInvertScenario({ send, page, site, check, setSettings
   await setSettings({ lightInvert: true });
   await sleep(500);
   check("light invert: turning it on applies without a reload", (await state()).light, JSON.stringify(await state()));
+  // Our loading cover is black. A page that fades its own background would fade
+  // from that black, which the page filter shows as white.
+  const { identifier } = (await send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+    const seen = window.groundsSeen = [];
+    const watch = () => { if (document.body && document.documentElement.hasAttribute("data-oled-night-light-invert")) { const now = getComputedStyle(document.body).backgroundColor; if (seen.at(-1) !== now) seen.push(now); } requestAnimationFrame(watch); };
+    watch();
+  })()` }, page.sessionId)).result;
+  await page.go(url("navy-brand-cart.html"));
+  await sleep(1000);
+  const grounds = await page.eval("window.groundsSeen");
+  await send("Page.removeScriptToEvaluateOnNewDocument", { identifier }, page.sessionId);
+  check("light invert: a page that fades its background never flashes white while it loads", grounds.length === 1, `${grounds.length} colors, first ${grounds[0]}`);
+  await page.go(url("pattern-toolbar-ink.html"));
+  await sleep(1000);
+  const cut = await page.eval("document.getElementById('cutout').getAttribute('data-oled-night-turn')");
+  check("light invert: a blank picture whose dark ground is cut into an icon turns light", cut === null || cut === "0", String(cut));
   await page.go(url("light-invert-short.html"));
   await setSettings({ appearance: "soft" });
   await sleep(500);
