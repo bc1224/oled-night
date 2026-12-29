@@ -6382,9 +6382,30 @@
       }
       return inkWords.get(source);
     };
+    // A short embedded picture of one pale color stands in for a photo that has
+    // not arrived. It is a plain surface, so it goes dark with the page.
+    const standIns = new Map();
+    const standIn = (img) => {
+      const source = img.currentSrc || img.src;
+      if (source.length > 30000 || !/^data:image\/(?!svg)/i.test(source) || !img.complete || !img.naturalWidth) return false;
+      if (!standIns.has(source)) {
+        if (standIns.size >= 200) standIns.clear();
+        let plain = false;
+        try {
+          const canvas = document.createElement("canvas");
+          canvas.width = canvas.height = 12;
+          const context = canvas.getContext("2d", { willReadFrequently: true });
+          context.drawImage(img, 0, 0, 12, 12);
+          const { data } = context.getImageData(0, 0, 12, 12), { flat } = describePixels(data);
+          plain = !!flat && ["r", "g", "b"].every((name, channel) => data.every((value, i) => i % 4 !== channel || Math.abs(value - flat[name]) <= 4));
+        } catch {}
+        standIns.set(source, plain);
+      }
+      return standIns.get(source);
+    };
     return globalThis.OledNightLightInvert.start({
-      colors: colorsApi(), layer: LAYER, preserve: COLOR_CONTROL, surfaceOf: computed => surfaceInfo(computed, colorsApi().gradientBody), writeInline,
-      staysFlipped: (img) => mark(img) && kindOf(img) === "ink" || !vector(img) && inkPicture(img) && !isProductMedia(img),
+      colors: colorsApi(), layer: LAYER, preserve: COLOR_CONTROL, surfaceOf: computed => surfaceInfo(computed, colorsApi().gradientBody), writeInline, standIn,
+      staysFlipped: (img) => mark(img) && kindOf(img) === "ink" || !vector(img) && (standIn(img) || inkPicture(img) && !isProductMedia(img)),
       needsLift: (img) => mark(img) && kindOf(img) === "mixed" || !vector(img) && (homeArtwork(img) || namedWordmark(img) && img.width <= MAX_WORDMARK_WIDTH && img.height <= 160 || lineIcon(img)) && !isProductMedia(img),
       needsLineLift: (img) => !vector(img) && foreign(img) && img.width >= 12 && img.height >= 12 && img.width <= 160 && img.height <= 160 &&
         !/\.jpe?g/i.test(img.currentSrc) && labelled(img.closest('a, button, [role="button"], [href]')) && !isProductMedia(img),

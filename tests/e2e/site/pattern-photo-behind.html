@@ -19,6 +19,8 @@
   </div></div></div></div></div>
   <section><div class="behind"><img id="wall" width="1000" height="260" alt=""></div><div><p><span id="line">Pick up the keys near your home</span></p></div></section>
   <section style="color:#fff"><div class="behind"><img id="night" width="1000" height="260" alt=""></div><div><p><span id="white">Drive through the night on one tank</span></p></div></section>
+  <section><div style="height:60px;background:rgb(0 120 80);color:#fff"><b>Menu</b><div><div><div><div><div><div><div><div><div><img id="blank" class="behind" width="1000" height="260" alt=""></div></div></div></div></div></div></div></div></div></div>
+    <div><div><p><span id="stand">Vans</span></p></div></div></section>
   <script>
     for (let i = 0; i < 340; i++) shutMenu.append(Object.assign(document.createElement("li"), { textContent: `Closed menu entry ${i}` }));
     const draw = (width, height, tone) => {
@@ -30,6 +32,12 @@
     sky.src = draw(1000, 340, 228);
     wall.src = draw(1000, 260, 228);
     night.src = draw(1000, 260, 16);
+    // A plain white stand-in, as pages show until the real photo arrives.
+    const plain = document.createElement("canvas");
+    plain.width = 1280; plain.height = 333;
+    const paint = plain.getContext("2d");
+    paint.fillStyle = "#fff"; paint.fillRect(0, 0, 1280, 333);
+    blank.src = plain.toDataURL("image/jpeg");
   </script>
 </body>
 </html>

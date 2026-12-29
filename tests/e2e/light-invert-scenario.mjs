@@ -436,6 +436,20 @@ export async function lightInvertScenario({ send, page, site, check, setSettings
   await reads("a dark heading over a pale photo that a header draws behind the page", "headline", true);
   await reads("a dark line over a pale photo in a wrapper behind the page", "line", true);
   await reads("white words over a dark photo behind the page", "white", true);
+  await reads("a word over a plain white picture that stands in for a photo", "stand", true);
+
+  await page.go(url("pattern-fading-bar.html"));
+  await sleep(1200);
+  await reads("a link on a solid bar", "first", true);
+  await reads("a link on a black bar with a gradient and a layer placed outside it", "faded", true);
+  await reads("a link in the layer placed outside that bar", "dropped", true);
+  await page.eval("document.getElementById('bar').classList.remove('solid')");
+  await sleep(1200);
+  await reads("a link that faded to white as its bar turned see-through", "first", true);
+  await page.eval("document.getElementById('bar').classList.add('solid')");
+  await sleep(1200);
+  await reads("a link that faded back to dark on the solid bar", "first", true);
+  await reads("copy below bars that change", "after", true);
 
   await page.go(url("pattern-drawn-lines.html"));
   await sleep(1200);

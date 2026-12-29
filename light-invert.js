@@ -184,6 +184,7 @@
     [${PAINT}~="stroke"] { stroke: var(--oln-stroke) !important; }
     [${PAINT}~="self"] { background-color: var(--oln-scrim) !important; }
     [${PAINT}~="back"] { background-image: var(--oln-back) !important; background-blend-mode: normal, color, difference, multiply !important; background-color: rgb(46 46 46) !important; }
+    [${PAINT}~="shade"] { background-image: var(--oln-shade) !important; }
     [${PAINT}~="picture"] { background-image: var(--oln-picture) !important; background-blend-mode: saturation, color, difference, color-dodge, saturation, multiply, normal !important; }
     [${PAINT}~="before"]::before { background-color: var(--oln-scrim-before) !important; }
     [${PAINT}~="after"]::after { background-color: var(--oln-scrim-after) !important; }
@@ -209,7 +210,7 @@
     }`;
   };
 
-  function start({ colors, layer, preserve, surfaceOf, staysFlipped, needsLift, needsLineLift, addLiftFilter, writeInline, isDarkPage, onDarkPage, onScene, sheetTargets }) {
+  function start({ colors, layer, preserve, surfaceOf, standIn, staysFlipped, needsLift, needsLineLift, addLiftFilter, writeInline, isDarkPage, onDarkPage, onScene, sheetTargets }) {
     const inside = new WeakMap(), authored = new WeakMap(), scopes = new Set(), waitingHosts = new Set(), queue = new Set();
     // Pictures whose own attributes changed. A small one affects only itself.
     const touched = new Set();
@@ -885,13 +886,27 @@
       return false;
     }
 
+    // Its labels may still be fading to the color that goes with the new hero,
+    // so what was read of them is kept until they are done.
+    const readLabels = new WeakMap();
+    const isPale = holder => pale(colors.parseColor(getComputedStyle(holder).color));
+    function relabeled(element) {
+      for (let bar = element, up = 0; bar && up < 12; bar = parentOf(bar), up++) {
+        const labels = readLabels.get(bar);
+        if (labels) return labels.some(([holder, light]) => holder.isConnected && isPale(holder) !== light) ? bar : null;
+      }
+      return null;
+    }
+
     // A see-through header is laid over a hero. When most of its labels are
     // near white the hero is dark, and the header keeps all its colors.
     function overDark(element, style, canvases) {
+      readLabels.delete(element);
       if (!/absolute|fixed|sticky/.test(style.position) || style.backgroundImage !== "none" || (colors.parseColor(style.backgroundColor)?.a ?? 0) >= .3) return false;
       const box = element.getBoundingClientRect();
       if (box.width < 480 || !box.height || box.height > 220) return false;
       const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      const labels = [];
       let light = 0, all = 0;
       for (let seen = 0; seen < 400 && all < 16 && walker.nextNode(); seen++) {
         const holder = parentOf(walker.currentNode);
@@ -899,8 +914,11 @@
         const r = holder.getBoundingClientRect();
         if (r.width <= 2 || r.height <= 2 || r.top < box.top - 1 || r.bottom > box.bottom + 1 || !shown(holder)) continue;
         all++;
-        if (pale(colors.parseColor(getComputedStyle(holder).color)) && !onPlate(holder, canvases)) light++;
+        const white = isPale(holder);
+        labels.push([holder, white]);
+        if (white && !onPlate(holder, canvases)) light++;
       }
+      readLabels.set(element, labels);
       return all >= 2 && light >= all * .6;
     }
 
@@ -992,7 +1010,12 @@
     const hasText = element => { for (const node of childNodesOf(element)) if (node.nodeType === 3 && node.data.trim()) return true; return false; };
 
     function decideMedia(element, state, backdrops) {
-      if (state.own) return state.flipped ? "1" : "0";
+      if (state.own) {
+        // A blank picture may hang far below the colored bar that holds it, and
+        // then lies behind the page's own words.
+        if (state.flipped && element.localName === "img" && standIn(element)) return "0";
+        return state.flipped ? "1" : "0";
+      }
       if (state.flipped && backdrops.has(element)) return "deep";
       // A small picture button may be a dark icon drawn on nothing.
       if (element.localName === "input" && element.getBoundingClientRect().width < 60) return state.flipped ? "0" : "2";
@@ -1048,6 +1071,10 @@
     // that weighs colors like the flip does, that grey inverted, the picture's
     // colors on top, and a part of their strength taken off again.
     const ONE_PICTURE = /^url\((?:"[^"]*"|[^)"]*)\)$/;
+    // A gradient is recolored stop by stop, since only its colors are the page's.
+    const DRAWN = /url\(|image\(|image-set\(|cross-fade\(|element\(|paint\(/i;
+    const COLOR = /(?:rgba?|hsla?|hwb|color|oklch|oklab|lch|lab)\([^()]*\)/gi;
+    const turnedGradient = (value, turn) => value.replace(COLOR, token => { const color = colors.parseColor(token); return color ? turn(color) : token; });
     const plain = color => `linear-gradient(${color}, ${color})`;
     const negativeOf = picture => [plain("rgb(128 128 128 / .314)"), picture, plain("#fff"), plain("rgb(176 176 176)"), plain("rgb(128 128 128)"), plain("rgb(97 38 244)"), picture].join(", ");
 
@@ -1121,6 +1148,11 @@
           marks.picture = negativeOf(style.backgroundImage);
           if (color) marks.paint = restoreColor(color);
           if (hasText(element) && ![...childrenOf(element)].some(child => textOf(child).trim())) marks.ink = restoreColor(colors.parseColor(style.color));
+        } else if (style.backgroundImage !== "none" && !DRAWN.test(style.backgroundImage) && (!hasText(element) || ![...childrenOf(element)].some(child => textOf(child).trim()))) {
+          const turn = flipped ? restoreColor : flipColor;
+          marks.shade = turnedGradient(style.backgroundImage, turn);
+          if (color) marks.paint = turn(color);
+          if (hasText(element)) marks.ink = turn(colors.parseColor(style.color));
         } else if (color && style.backgroundImage === "none" && !hasText(element)) marks.paint = (flipped ? restoreColor : flipColor)(color);
         else if (color && style.backgroundImage === "none" && ![...childrenOf(element)].some(child => textOf(child).trim())) {
           marks.paint = (flipped ? restoreColor : flipColor)(color);
@@ -1269,9 +1301,9 @@
       for (const [element, marks] of writes) guard(element, () => {
         setMark(element, TURN, marks.turn);
         setMark(element, RAISE, marks.raise?.[0]);
-        setMark(element, PAINT, [marks.ink && "ink", marks.fill && "fill", marks.stroke && "stroke", marks.paint && "self", marks.back && "back", marks.picture && "picture", marks.before && "before", marks.after && "after", marks.glass && "glass"].filter(Boolean).join(" ") || null);
+        setMark(element, PAINT, [marks.ink && "ink", marks.fill && "fill", marks.stroke && "stroke", marks.paint && "self", marks.back && "back", marks.shade && "shade", marks.picture && "picture", marks.before && "before", marks.after && "after", marks.glass && "glass"].filter(Boolean).join(" ") || null);
         const styles = new Map();
-        for (const [name, value] of [["--oln-own-filter", marks.filter || null], ["--oln-glass", marks.glass || null], ["--oln-photo", marks.photo || null], ["--oln-raise", marks.raise ? String(marks.raise[1]) : null], ["--oln-ink", marks.ink || null], ["--oln-fill", marks.fill || null], ["--oln-stroke", marks.stroke || null], ["--oln-scrim", marks.paint || null], ["--oln-back", marks.back || null], ["--oln-picture", marks.picture || null], ["--oln-scrim-before", marks.before || null], ["--oln-scrim-after", marks.after || null]])
+        for (const [name, value] of [["--oln-own-filter", marks.filter || null], ["--oln-glass", marks.glass || null], ["--oln-photo", marks.photo || null], ["--oln-raise", marks.raise ? String(marks.raise[1]) : null], ["--oln-ink", marks.ink || null], ["--oln-fill", marks.fill || null], ["--oln-stroke", marks.stroke || null], ["--oln-scrim", marks.paint || null], ["--oln-back", marks.back || null], ["--oln-shade", marks.shade || null], ["--oln-picture", marks.picture || null], ["--oln-scrim-before", marks.before || null], ["--oln-scrim-after", marks.after || null]])
           if (value !== null || styleOf(element).getPropertyValue(name)) styles.set(name, value);
         writeInline(element, styles);
       });
@@ -1408,7 +1440,11 @@
     const themes = new MutationObserver(() => { sheets++; backed = false; schedule(document.body); });
     const onToggle = event => { if (isElement(event.target)) schedule(event.target); };
     // A color read while it fades is not the final one.
-    const onFade = event => { if (event.propertyName === "background-color" && isElement(event.target) && !event.pseudoElement && !event.target.matches(":hover")) schedule(event.target); };
+    const onFade = event => {
+      if (!isElement(event.target) || event.pseudoElement || event.target.matches(":hover")) return;
+      const changed = event.propertyName === "background-color" ? event.target : event.propertyName === "color" && relabeled(event.target);
+      if (changed) schedule(changed);
+    };
     const onAnimated = event => { if (isElement(event.target) && !event.pseudoElement) schedule(event.target); };
     // Whether a picture is ink is only known once it has loaded. It shows in
     // the next frame, and the next reading can be further off than that.
@@ -1473,7 +1509,7 @@
       for (const scope of [document, ...scopes]) {
         for (const element of scope.querySelectorAll(`[${TURN}], [${RAISE}], [${PAINT}]`)) {
           for (const name of [TURN, RAISE, PAINT]) element.removeAttribute(name);
-          writeInline(element, new Map([["--oln-own-filter", null], ["--oln-glass", null], ["--oln-photo", null], ["--oln-raise", null], ["--oln-ink", null], ["--oln-fill", null], ["--oln-stroke", null], ["--oln-scrim", null], ["--oln-back", null], ["--oln-picture", null], ["--oln-scrim-before", null], ["--oln-scrim-after", null]]));
+          writeInline(element, new Map([["--oln-own-filter", null], ["--oln-glass", null], ["--oln-photo", null], ["--oln-raise", null], ["--oln-ink", null], ["--oln-fill", null], ["--oln-stroke", null], ["--oln-scrim", null], ["--oln-back", null], ["--oln-shade", null], ["--oln-picture", null], ["--oln-scrim-before", null], ["--oln-scrim-after", null]]));
           if (element.getAttribute("style") === "") element.removeAttribute("style");
         }
         if (scope !== document) scope.removeEventListener("load", onSheet, true);
