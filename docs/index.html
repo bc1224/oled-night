@@ -27,7 +27,7 @@
     "description": "Free, open-source dark mode for Chrome and Firefox that paints websites true black (#000000) for OLED screens, keeps text readable and leaves images untouched.",
     "applicationCategory": "BrowserApplication",
     "operatingSystem": "Chrome, Firefox",
-    "softwareVersion": "0.6.122",
+    "softwareVersion": "0.6.123",
     "url": "https://bc1224.github.io/oled-night/",
     "image": "https://bc1224.github.io/oled-night/assets/social-preview.png",
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
@@ -196,7 +196,7 @@
           <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.1c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.9 1.3 1.9 1.3 1.1 1.9 2.9 1.3 3.6 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.7 18.3 5 18.3 5c.7 1.7.3 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5Z"/></svg>View source on GitHub</a>
       </div>
       <p class="small">Free forever · No account · No background tracking · <a href="#install">Install in 1 minute</a></p>
-      <p class="small">Latest version: 0.6.122, December 2026 · <a href="https://github.com/bc1224/oled-night/blob/main/CHANGELOG.md">What's new</a></p>
+      <p class="small">Latest version: 0.6.123, December 2026 · <a href="https://github.com/bc1224/oled-night/blob/main/CHANGELOG.md">What's new</a></p>
       <img class="shot" src="assets/before-after.png" width="1280" height="800" alt="OLED Night before and after on the same email inbox: the left half is bright white, the right half is true black with readable text and the photo unchanged.">
     </div>
   </header>
@@ -227,7 +227,7 @@
       <div class="wrap">
         <div class="kicker">Features</div>
         <h2>Black where it should be. Everything else intact.</h2>
-        <p class="intro">Most dark modes run one filter over the whole page. OLED Night recolors each element on its own terms, so it can make careful choices.</p>
+        <p class="intro">Most dark modes treat the whole page the same way. OLED Night looks at each part of the page, so it can make careful choices.</p>
         <div class="grid">
           <div class="card"><div class="icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></div><h3>True #000 black</h3><p>Page backgrounds become real black, not dark grey, so OLED pixels actually turn off. Cards and panels keep a subtle lift so layouts stay readable.</p></div>
           <div class="card"><div class="icon"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m3 16 5-5 4 4 3-3 6 6"/><circle cx="16" cy="9" r="1.5"/></svg></div><h3>Images untouched</h3><p>Photos, video and artwork keep their true colors. Optionally dim them on bright sites.</p></div>
@@ -245,11 +245,11 @@
     <section id="details">
       <div class="wrap">
         <div class="kicker">How it compares</div>
-        <h2>Not a filter. A recolor, element by element.</h2>
-        <p class="intro">Most dark modes paint pages dark grey (around <code>#121212</code>) or run one inverting filter over the whole page. OLED Night paints page backgrounds true black, <code>#000000</code>, and chooses each element's color separately.</p>
+        <h2>True black, with photos left alone.</h2>
+        <p class="intro">Most dark modes paint pages dark grey (around <code>#121212</code>) or invert everything, photos included. OLED Night turns page backgrounds true black, <code>#000000</code>, and works out which parts of the page should keep their own colors.</p>
         <div class="grid">
-          <div class="card"><h3>Per-element recoloring</h3><p>Backgrounds, text, borders, icons, chart fills, gradients and shadows each get their own dark color, so layouts keep their structure and text keeps its emphasis.</p></div>
-          <div class="card"><h3>Images preserved</h3><p>Photos, video, artwork and brand colors are left alone instead of being double-inverted. Image dimming is optional.</p></div>
+          <div class="card"><h3>Two ways to go dark</h3><p>In Chrome, light pages are inverted by default. Turn off <b>Invert light pages</b> to give each background, text, border and icon its own dark color instead. Firefox and Soft Dark always work that way.</p></div>
+          <div class="card"><h3>Images preserved</h3><p>Photos, video, artwork and brand colors keep their own colors. Image dimming is optional.</p></div>
           <div class="card"><h3>Dark sites respected</h3><p>On a site that is already dark, OLED Night only deepens its greys to true black. Pages go black before they first draw, so there is no white flash.</p></div>
         </div>
 
@@ -372,7 +372,7 @@
         <h2>Questions</h2>
         <details><summary>A site still looks wrong. What should I try?</summary><p>Open the popup on that site and try <b>Deepen blacks only</b> if the site already has its own dark design, <b>Invert</b> if it draws its content on a canvas (spreadsheets, design tools), or <b>Off</b>. If it's still broken, click <b>Report a broken site</b> to review scrubbed diagnostics and submit details privately to the maintainer. The public tracking issue has a generic title unless you pick a problem type; then it shows the site domain, that type, the extension version and color mode.</p></details>
         <details><summary>How is this different from Dark Reader?</summary><p>Dark Reader is great and does a lot. OLED Night is narrower on purpose: it aims for pure black backgrounds while keeping text readable and images, charts and product photos intact, and it's tested against the specific ways dark modes break sites. That includes unreadable text, white fades and glows, blank chart fills, black product photos, web components and chat widgets. If Dark Reader already looks perfect on your sites, keep it. If you want deeper blacks, or it breaks something you use, try this.</p></details>
-        <details><summary>How is this different from Chrome's built-in "Auto Dark Mode"?</summary><p>Chrome's flag runs one filter over the whole page. It produces grey instead of black, can't be tuned per site, and often mangles images and charts. OLED Night decides each element's color separately: backgrounds, text, borders, icons, gradients and shadows each get their own treatment, and images are left alone.</p></details>
+        <details><summary>How is this different from Chrome's built-in "Auto Dark Mode"?</summary><p>Chrome's flag runs one filter over the whole page. It produces grey instead of black, can't be tuned per site, and often mangles images and charts. OLED Night aims for true black, keeps photos and colored buttons in their own colors, checks that text stays readable, and lets you choose how each site is handled.</p></details>
         <details><summary>Why don't images get darker?</summary><p>That's on purpose: photos and artwork should look the way they were made. If a bright image is too much on a black page, turn on <b>Dim images on this site</b>, or set it as the default in Settings.</p></details>
         <details><summary>Will it slow my browser down?</summary><p>On ordinary pages the difference is within measurement noise. On very large pages that change constantly it does real extra work: in our 2,500-row benchmark it added about 22% page work with no dropped frames. Each update reads colors in one pass and writes in a second, and bursts of page activity are grouped together. Moving the sliders only changes two values, so the page is never re-scanned. <a href="#performance">See the numbers</a>.</p></details>
         <details><summary>Why does Chrome warn me about "developer mode" extensions?</summary><p>Chrome shows that notice for any extension you install yourself from a folder instead of from Google's store. It's normal, and you can dismiss it. The code is all public here, so you can see exactly what it does.</p></details>

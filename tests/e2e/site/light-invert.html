@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Light page with dark and photo regions</title>
+<style>
+  body { margin: 0; font: 16px/1.4 system-ui, sans-serif; background: #fff; color: #111; }
+  html.night body { background: #0b0b0c; color: #eee; }
+  p, h2 { margin: 0; padding: 10px; }
+  .big { font: 700 28px/1.2 system-ui, sans-serif; }
+  #bar { background: #161616; color: #fff; height: 56px; }
+  #barMenu { position: absolute; left: 20px; top: 48px; width: 180px; height: 60px; background: #262626; z-index: 30; }
+  #barBox { position: relative; width: 240px; }
+  #dock { position: fixed; right: 0; bottom: 0; width: 120px; height: 40px; background: #161616; }
+  #under { position: relative; z-index: 5; height: 70px; background: #fff; }
+  #intro { display: flex; gap: 12px; padding: 12px; align-items: center; }
+  .btn { border: 0; border-radius: 8px; height: 44px; width: 150px; font: 600 16px system-ui; }
+  #dark { background: #101418; color: #fff; padding: 12px; display: flex; gap: 12px; height: 130px; }
+  #panel { background: #fff; color: #111; width: 300px; height: 120px; }
+  #field { background: #fff; color: #111; border: 1px solid #999; width: 180px; height: 40px; box-sizing: border-box; font: 700 24px system-ui; }
+  #hero { background: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII=") center / cover no-repeat; color: #fff; height: 130px; }
+  #hero img { margin: 0 10px; }
+  #stack { position: relative; width: 460px; height: 130px; }
+  #stack img { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #stackText { position: absolute; left: 10px; top: 10px; width: 300px; color: #fff; }
+  #strip { position: relative; height: 70px; }
+  #stripPaint { position: absolute; inset: 0; background: #282828; }
+  #stripText { position: relative; color: #fff; }
+  #deep { position: relative; width: 460px; height: 130px; overflow: hidden; }
+  #deep > div, #deep > div div { position: absolute; inset: 0; }
+  #deep img { position: absolute; left: 0; top: -20px; width: 100%; height: 170px; }
+  #deepText { position: absolute; z-index: 2; left: 10px; top: 10px; width: 300px; color: #fff; }
+  #art { display: block; width: 160px; height: 100px; }
+  #ghost { position: relative; width: 460px; height: 130px; }
+  #ghostArt { position: absolute; inset: 0; opacity: 0; }
+  #ghostArt img { width: 100%; height: 100%; }
+  #ghostText { position: relative; margin: 0; padding: 10px; }
+  #covered { position: relative; }
+  #login { position: absolute; left: 10px; top: 10px; width: 260px; height: 110px; background: #fff; }
+  #banner { height: 130px; background: #101418; }
+  #badge { position: absolute; left: 0; top: 0; width: 60px; height: 24px; background: #fff; }
+  #shot { position: relative; width: 200px; }
+  #slow { width: 300px; height: 110px; background: #f1f8fa; transition: background-color .5s; }
+  #slow.dim { background: #101418; }
+  #veil { position: fixed; inset: 0; display: none; }
+  #veil::before { content: ""; position: fixed; inset: 0; background: rgba(0, 0, 0, .42); }
+  html.veiled #veil { display: block; }
+  html, body { background: transparent; }
+</style>
+</head>
+<body>
+  <div id="bar"><div id="barBox"><p>Store</p><div id="barMenu"><p>Menu item</p></div></div><div id="dock"></div></div>
+  <div id="under"></div>
+  <div id="intro">
+    <p id="copy" class="big">Plain copy</p>
+    <button id="ink" class="btn" style="background:#111;color:#fff">Sign up</button>
+    <button id="brand" class="btn" style="background:#e20074;color:#fff">Buy now</button>
+    <button id="gold" class="btn" style="background:#ffd814;color:#111">Add to cart</button>
+    <img id="photo" alt="" width="120" height="90" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII=">
+    <img id="mark" class="site-logo" alt="Example" width="120" height="40" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='40'%3E%3Cpath fill='%23111' d='M0 0h120v40H0z'/%3E%3C/svg%3E">
+  </div>
+  <section id="dark"><p id="darkText" class="big">Dark hero</p><div id="panel"><p id="panelText" class="big">Panel copy</p></div><img id="darkPhoto" alt="" width="120" height="90" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII="><input id="field" value="Field"><button id="plain" class="btn" style="background:#fff;color:#111">Learn more</button></section>
+  <section id="hero"><p id="heroText" class="big">Text on a photo</p><img id="heroPhoto" alt="" width="60" height="50" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII="></section>
+  <section id="stack"><img id="stackPhoto" alt="" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII="><p id="stackText" class="big">Text beside a photo</p></section>
+  <section id="strip"><div id="stripPaint"></div><p id="stripText" class="big">Text on a dark layer</p></section>
+  <section id="deep"><div><div><div><div><div><picture><img alt="" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII="></picture></div></div></div></div></div><p id="deepText" class="big">Text over a deep photo</p></section>
+  <section id="ghost"><div id="ghostArt"><img alt="" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII="></div><p id="ghostText" class="big">Text near a hidden photo</p></section>
+  <section id="covered"><div id="login"><p id="loginText" class="big">Sign on</p></div><div><div><div><div><div><div><div><div id="banner"></div></div></div></div></div></div></div></div></section>
+  <div id="slow"></div>
+  <div style="position:relative;width:600px;height:230px"><div style="position:absolute;inset:0 0 auto;height:200px"><img alt="" style="width:100%;height:100%" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII="></div><div style="height:180px;padding:10px"><p style="height:30px;margin:0"></p><button id="photoTool" style="position:relative;width:60px;height:40px;border:0;background:#fff"></button></div></div>
+  <style>#tallHero::after{content:"";position:relative;display:block;width:100%;height:40px;background:#00331f}</style>
+  <section id="tallHero" style="position:relative;width:700px;height:200px;background:#006642;color:#fff"><picture style="position:absolute;inset:0"><img alt="" style="display:block;width:100%;height:100px" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII="></picture><div style="position:relative;height:50px;padding-top:110px"><p id="tallText" class="big" style="margin:0;height:48px;width:360px">Money made easy</p><div style="position:absolute;z-index:899;top:10px;left:400px;width:120px;height:30px;background:#fff"></div></div></section>
+  <div style="position:relative;z-index:10;margin-top:-90px;width:700px"><div style="margin-left:380px;width:300px;height:120px;background:#fff"><p id="overCard" class="big" style="margin:0;height:60px">Pay less</p></div></div>
+  <div id="shot"><span id="badge"></span><img alt="" width="200" height="110" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII="></div>
+  <style>#coated{position:relative;isolation:isolate;border:0;background:none;color:#fff;width:300px;height:56px}#coated::before{content:"";position:absolute;inset:0;z-index:-1;background:#24548f}
+  #coatHead::before{content:"";position:absolute;inset:0;z-index:-1;background:#fff}</style>
+  <p><button id="iconButton" style="border:0;background:#0276b1;width:90px;height:60px;padding:0"><img id="whiteIcon" alt="" width="40" height="40" style="filter:brightness(0) invert(1)" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Cpath d='M0 0h40v40H0z'/%3E%3C/svg%3E"></button>
+  <button id="coated" class="big">Sign in now</button>
+  <span id="coupon" class="big" style="display:inline-block;background:#7fda69;color:#111;padding:4px 12px">You pay $12</span></p>
+  <div style="position:relative;width:200px;height:120px"><div style="position:absolute;inset:0;z-index:1"><svg width="200" height="120" viewBox="0 0 200 120"><path fill="#ffdc23" d="M0 0h200v120H0z"/></svg></div><div style="position:relative;z-index:2;width:200px;height:120px;color:#242529"><span id="burst" class="big" style="display:block;padding:30px 10px">$10 OFF</span></div></div>
+  <div style="position:relative;width:700px;height:260px"><div id="coatHead" style="position:relative;z-index:5;isolation:isolate;height:70px"><p id="coatText" class="big" style="margin:0;color:#060318;height:70px;box-sizing:border-box">Explore work</p></div><img alt="" style="position:absolute;inset:0;width:700px;height:260px" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII="></div>
+  <ul style="display:flex;gap:8px;list-style:none;padding:0"><li><span id="dotDark" style="display:block;width:24px;height:24px;background:#222"><i style="display:block;width:24px;height:24px"></i></span></li><li><span id="dotPale" style="display:block;width:24px;height:24px;background:#fafafa"></span></li><li><span style="display:block;width:24px;height:24px;background:#c9a77a"></span></li></ul>
+  <style>#plateMark{position:relative;box-sizing:border-box;width:93px;height:44px;margin:0;float:left}#plateMark::before{content:"";position:absolute;top:0;left:-20px;width:166px;height:44px;background:#d00}
+  #wideLabel{position:relative;z-index:5;width:300px;margin:0;color:#fff;font-size:30px;height:60px}#wideLabel::after{content:"";position:absolute;inset:0 -120px 0 -40px;z-index:-1;background:#004b87}
+  #backVeil{position:absolute;inset:0;pointer-events:none}#backVeil::before{content:"";position:absolute;inset:0;z-index:-1;background:#fff}</style>
+  <header style="position:relative;z-index:9;width:700px;height:44px"><div style="position:relative;z-index:900;height:0"><h2 id="plateMark"></h2></div><nav style="background:#2b2c2d;height:44px"><ul style="margin:0;padding:0 0 0 180px;height:44px;list-style:none"><li id="plateNav" class="big" style="position:relative;z-index:1000;color:#fff;width:200px">Scores today</li></ul></nav></header>
+  <div style="overflow:hidden;width:700px"><h3 id="wideLabel">Ship from home</h3></div>
+  <div style="width:400px"><p id="darkBar" class="big" style="margin:0;height:60px;background:#4a0a2b;color:#fff">Is your site ready</p></div>
+  <div style="position:relative;z-index:0;width:700px;height:120px"><div id="backVeil"></div><p id="veiled" class="big" style="margin:0;height:60px;width:300px">Discover the power</p><a class="btn" style="background:#1868db;color:#fff;display:inline-block;width:300px">Start here</a></div>
+  <p><a id="violet" class="big" href="#violet" style="color:#533afd">Violet link</a></p>
+  <img id="art" alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='100'%3E%3Cpath fill='%23f2a36b' d='M0 0h160v100H0z'/%3E%3Cpath fill='%232a7f62' d='M0 0h30v20H0z'/%3E%3C/svg%3E">
+  <div id="marks" style="display:flex;gap:12px;padding:12px;align-items:center">
+    <svg id="brandIcon" width="48" height="40"><path fill="#0a66c2" d="M0 0h48v40H0z"/></svg>
+    <svg id="navyIcon" width="48" height="40"><path fill="#00205b" d="M0 0h48v40H0z"/></svg>
+    <svg id="plainIcon" width="48" height="40"><path fill="#222" d="M0 0h48v40H0z"/></svg>
+    <svg width="96" height="40"><path id="wordInk" fill="#111" d="M0 0h48v40H0z"/><path id="wordColor" fill="#ff9900" d="M48 0h48v40H48z"/></svg>
+    <svg width="0" height="0" style="position:absolute"><symbol id="shape" viewBox="0 0 48 40"><path fill="#0a66c2" d="M0 0h48v40H0z"/></symbol></svg>
+    <svg id="usedIcon" width="48" height="40"><use href="#shape"/></svg>
+    <img id="colorLogo" class="site-logo" alt="Example" width="160" height="40" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='40'%3E%3Cpath fill='%230a66c2' d='M0 0h110v40H0z'/%3E%3C/svg%3E">
+    <a id="outline" href="#outline" style="color:#0a66c2;font:900 40px system-ui">Join</a>
+  </div>
+  <div style="display:flex;gap:12px;padding:12px">
+    <img id="lineIcon" alt="" width="80" height="80" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFAAAABQCAYAAACOEfKtAAAArElEQVR42u3bvQ1AUBSA0UsMoZdYw0LGsZA1JHpbUJNI/Ba885XKk/uCKyIkKd2y7YWqamYs+41jvzLLkdwLIECAAFOuuHr3+XtHn0ZMoCMMECBAAQQIEKAAAgQIUPHKNuapprZ+/ZtL2Q2ZCXSEAQogQIAABRAgQIACCBAgQAEECDCs9OMj63YTCBCgAAIECFAAAQJM/FXOn+wmECBAgAIoSZIkSZIkSZKk0y2s0A+D8HrAtQAAAABJRU5ErkJggg==">
+    <img id="blockLogo" class="site-logo" alt="Example" width="180" height="51" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAALMAAAAzCAYAAADcpDkrAAAAm0lEQVR42u3csQ3AIAxFwU/E/is7G4QOkHPXUhk9IQrESFLpa3ysmbuZJyBmEDOIGcSMmEHMIGYQM4gZMYOYQcywMLP3xdZKNX2pZu4NczuZcc0AMYOYQcyIGcQMYgYxg5gRM4gZxAxiRswgZhAziBnEjJhBzCBmyKGvBuqne2luJzOIGcSMmEHMIGYQM2IGMYOYQcwgZsQMt3sB7usJZrlLlGMAAAAASUVORK5CYII=">
+    <img id="roundPhoto" alt="Course logo" width="256" height="144" style="border-radius:10px" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAAAkCAIAAAC2bqvFAAAAw0lEQVR42u2Xuw3CMBRFMUpJgRCiSYFES88I+QBDsCSQzwZskYKGghkYgHcKqijo3NI+cuEj6/mmy2I5i3JdHcL10/sRrt+Br4FvgS+B74GfzyaeDHfSjyeNxGtAAxrQwLh8Wu+KcOP8igfKbRMPlCPwDfAV8B3wBfDZVG6a8gdvQAMa0IAGxkzCRpZDI3tCIwO+Br4FvgS+z21k/kY1oAENaCBqZHtoZAM0si00MuAb4CvgO+CLwUbmb1QDGtCABr7zAU+KLKRk57TmAAAAAElFTkSuQmCC">
+    <img id="navyLogo" class="site-logo" alt="Example" width="160" height="40" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='40'%3E%3Cpath fill='%23003256' d='M0 0h20v40H0zM40 0h20v40H40zM80 0h20v40H80z'/%3E%3C/svg%3E">
+  </div>
+  <button id="wideButton" style="display:block;width:900px;height:44px;border:0;background:#000;color:#fff;font:700 24px system-ui">Accept and continue</button>
+  <a id="pinned" href="#pinned" style="display:block;width:200px;height:44px;background:#0067b8;color:#fff;font:700 24px system-ui">Shop deals<i style="position:absolute;left:4px;top:4px;width:6px;height:6px"></i></a>
+  <div id="overlay" style="position:relative">
+    <nav style="position:absolute;left:0;right:0;top:0;height:60px;display:flex;gap:12px;padding:10px;color:#fff"><a id="overLink" href="#over" class="big" style="color:inherit"><span>Sign in</span></a><svg id="overIcon" width="40" height="40"><path fill="currentColor" d="M0 0h40v40H0z"/></svg></nav>
+    <section style="background:#101a4a;height:120px"><p style="margin:0;padding:70px 10px 0;color:#fff">Hero copy</p></section>
+  </div>
+  <style>#chevron::after{content:"";display:inline-block;width:20px;height:40px;background-image:linear-gradient(#fff,#fff)}#wash{position:relative}#wash::after{content:"";position:absolute;inset:0;background:#f4f2ee;z-index:-1}</style>
+  <div style="position:relative">
+    <header style="position:absolute;z-index:5;left:0;right:0;top:0;height:60px;display:flex;gap:20px;padding:10px;color:#003"><a href="#a" class="big" style="color:#fff">Plans</a><button id="chevron" class="big" style="border:0;background:none;color:#fff;padding:0">Menu </button><a href="#b" class="big" style="color:#fff">Help</a><a id="overPill" href="#c" style="width:150px;height:44px;background:#fff;color:#003;font:700 20px system-ui">Contact</a><div hidden><a href="#d">Hidden one</a><a href="#e">Hidden two</a><a href="#f">Hidden three</a><a href="#g">Hidden four</a></div></header>
+    <section style="background:#101a4a;height:120px"></section>
+  </div>
+  <style>.media::after{content:"";position:absolute;left:0;right:0;bottom:0;height:60px;background-image:linear-gradient(#000,#000)}</style>
+  <section style="position:relative;height:200px"><img alt="" style="position:absolute;inset:0;width:100%;height:100%" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII="><div style="position:relative;padding:10px"><div id="photoCard" style="position:relative;width:400px;height:170px;background:#fff"><div class="media" style="position:absolute;inset:0"><img alt="" style="width:100%;height:100%" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII="></div><template></template><template></template><template></template><template></template><template></template><template></template><template></template><template></template><template></template><template></template><template></template><template></template><template></template><p id="photoCardText" class="big" style="position:relative;color:#fff">Card on a photo</p><i id="photoCardFade" style="position:absolute;left:0;right:0;bottom:0;height:50px"></i></div></div></section>
+  <section style="position:relative;height:200px"><div style="position:relative;padding:10px"><div id="lonePhotoCard" style="position:relative;width:400px;height:170px;background:#fff"><div class="media" style="position:absolute;inset:0"><img alt="" style="width:100%;height:100%" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII="></div><template></template><template></template><template></template><template></template><template></template><template></template><template></template><template></template><template></template><template></template><template></template><template></template><template></template><p id="lonePhotoCardText" class="big" style="position:relative;color:#fff">Card on a photo</p><i id="lonePhotoCardFade" style="position:absolute;left:0;right:0;bottom:0;height:50px"></i></div></div></section>
+  <section id="wash" style="height:110px"></section>
+  <div><i id="swatch" style="display:inline-block;width:30px;height:30px;background:#dda0dd">&nbsp;</i> Gale warning</div>
+  <section style="position:relative;height:200px"><img alt="" style="position:absolute;inset:0;width:100%;height:100%" src="pale-photo.png"><div style="position:relative;padding:10px"><p id="paleText" class="big">Holiday savings are here</p><i id="paleRed" style="position:absolute;right:20px;top:20px;width:60px;height:60px"></i><a id="paleButton" href="#p" style="display:block;width:160px;height:40px;background:#0067b8;color:#fff;font:700 20px system-ui">Shop now</a></div></section>
+  <div id="paleCard" style="position:relative;width:420px;height:180px;background:#fff"><img alt="" style="position:absolute;inset:0;width:100%;height:100%" src="pale-photo.png"><p id="paleCardText" class="big" style="position:relative">Offer on a pale photo</p></div>
+  <section id="paleBack" style="height:180px;background:url(pale-photo.png) center/cover"><p id="paleBackText" class="big">Cards for everyone here</p><svg id="paleBackIcon" width="40" height="40"><path d="M0 0h40v40H0z"/></svg><a id="paleBackButton" href="#q" style="display:block;width:160px;height:40px;background:#0067b8;color:#fff;font:700 20px system-ui">Shop now</a></section>
+  <section id="paleOwn" style="width:420px;height:150px;background:url(pale-photo.png) center/cover;font:700 28px system-ui">Words set straight on the photo</section>
+  <div style="position:relative;width:800px;height:400px"><img alt="" style="position:absolute;inset:0;width:100%;height:100%" src="pale-studio.png"><p id="studioText" class="big" style="position:absolute;left:30px;top:40px;margin:0">Gifts for everyone here</p><i id="studioWall" style="position:absolute;left:30px;top:250px;width:300px;height:100px"></i><i id="studioCard" style="position:absolute;left:430px;top:250px;width:140px;height:70px"></i><i id="studioLetter" style="position:absolute;left:428px;top:150px;width:17px;height:60px"></i><i id="studioCheek" style="position:absolute;left:665px;top:170px;width:50px;height:40px"></i></div>
+  <div style="position:relative;width:500px;height:400px"><img id="studioCover" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:100% 50%" src="pale-studio.png"><p id="coverText" style="padding:0;position:absolute;left:4px;top:20px;margin:0;width:104px">Gifts for all of you</p><i id="coverLetter" style="position:absolute;left:128px;top:150px;width:17px;height:60px"></i><i id="coverCheek" style="position:absolute;left:365px;top:170px;width:50px;height:40px"></i></div>
+  <div style="position:relative;width:800px;height:400px"><img alt="" style="position:absolute;inset:0;width:100%;height:100%" src="busy-photo.png"><p id="busyText" class="big" style="position:absolute;left:30px;top:40px;margin:0">Gifts for everyone here</p><i id="busyCheek" style="position:absolute;left:625px;top:170px;width:50px;height:40px"></i><i id="busyJaw" style="position:absolute;left:630px;top:270px;width:40px;height:25px"></i></div>
+  <style>@keyframes blueToPage { from { background-color: #0071e3 } to { background-color: #fff } }</style>
+  <p id="animated" class="big" style="background:#fff;animation:blueToPage 1.2s linear">Free delivery through Friday</p>
+  <div style="position:relative;width:420px;height:200px;background:#fff"><img alt="" style="position:absolute;inset:0;width:100%;height:100%" src="pale-photo.png?mix"><div style="position:relative"><p id="paleMixText" class="big" style="margin:0">Start here</p><p style="margin:0;padding-left:20px;width:220px;color:#7d90a5;font-size:15px">A longer softer paragraph that says much more than its title and is drawn in a middle tone.</p></div></div>
+  <img id="palePlain" alt="" width="320" height="180" src="pale-photo.png">
+  <a id="promo" href="#promo" style="display:flex;gap:12px;align-items:center;padding:10px;background:#e2f5a0;color:#0061fe;font:700 28px system-ui"><svg id="promoIcon" width="40" height="40"><path fill="currentColor" d="M0 0h40v40H0z"/></svg>Offer</a>
+  <a id="tile" href="#tile" style="display:block;width:120px"><img id="farIcon" alt="" width="96" height="96"><span>Top deals</span></a>
+  <a href="#dish" style="display:block;width:160px"><img id="farPhoto" alt="" width="145" height="145" style="border-radius:0 12px 12px 0"><span>Dish of the day</span></a>
+  <a href="#cook" style="display:block;width:120px"><img id="farFace" alt="" width="96" height="96" style="border-radius:50%"><span>Our cook</span></a>
+  <nav-tile href="#tile" aria-label="Shop tablets" style="display:block;width:120px"><img id="farHostIcon" alt="" width="96" height="96"></nav-tile>
+  <section id="cream" style="background:#f3ece4;height:110px"></section>
+  <section id="tinted" style="background:#f4f2ee;height:110px"><p id="tintedText" class="big">Tinted section</p></section>
+  <div id="veil"></div>
+  <shadow-card id="card"></shadow-card>
+  <div id="slot"></div>
+  <style>#nightHero{position:relative;width:700px;height:300px;color:#fff}#nightHero::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(#0b1f5c,#0b1f5c)}#nightHero::after{content:"";position:absolute;left:50%;top:0;width:35%;height:100%;opacity:0;background:#cad1db}</style>
+  <div style="position:relative;z-index:0"><section id="nightHero"><p id="nightText" class="big">Find what is possible</p><p class="big">Second line</p><p class="big">Third line</p><p class="big">Fourth line</p></section></div>
+  <img id="inkWords" alt="Backed by the government" width="400" height="80" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAICAYAAACLUr1bAAAAM0lEQVR4nM3SsQkAMAwDwUdk/5WdOgHj0n+dUKNCAMVLlYNckAtyp/nBb7Uvcw5y2R4wuU1uGPYOU/zHAAAAAElFTkSuQmCC">
+  <dialog id="haze" style="border:0;padding:0;margin:0;max-width:none;max-height:none;width:100vw;height:100vh;background:rgba(0,0,0,.4)"><div style="position:fixed;left:40px;top:40px;width:320px;background:#fff;color:#111"><p id="hazeText" class="big">Log in to see more</p></div></dialog>
+  <dialog id="dialog" style="border:0;padding:0;width:320px;height:160px;background:#fff;color:#111"><p id="dialogText" class="big">Dialog copy</p><img id="dialogPhoto" alt="" width="90" height="60" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII="></dialog>
+<script>
+  document.getElementById("farHostIcon").src = `http://localhost:${location.port}/line-icon.png`;
+  document.getElementById("farIcon").src = `http://localhost:${location.port}/line-icon.png`;
+  for (const id of ["farPhoto", "farFace"]) document.getElementById(id).src = `http://localhost:${location.port}/grain-photo.png`;
+  const photo = document.getElementById("photo").src;
+  document.getElementById("card").attachShadow({ mode: "open" }).innerHTML = `<div style="display:flex;gap:10px"><img id="shadowPhoto" alt="" width="120" height="80" src="${photo}"><p id="shadowText" style="font:700 28px system-ui;margin:0">Shadow copy</p></div>`;
+  window.addLate = () => {
+    document.getElementById("slot").innerHTML = `<section id="late" style="background:#101418;color:#fff;height:110px;display:flex;gap:12px"><p id="lateText" class="big">Late section</p><img id="latePhoto" alt="" width="120" height="90" src="${photo}"></section>`;
+  };
+</script>
+</body>
+</html>

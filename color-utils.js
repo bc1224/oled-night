@@ -468,6 +468,116 @@
     return lightest;
   }
 
+  // A gradient can draw nothing but a thin line: an underline, an accent down
+  // one side, a grid. It is no surface for the text of its box. Lengths count
+  // against a short box, so a line in pixels has to be thin there as well.
+  const LINE_SHARE = .2, SHORT_BOX = 24;
+
+  function gradientStops(inside) {
+    const stops = [];
+    for (const part of imageLayers(inside)) {
+      const token = (part.match(COLOR_TOKEN) || [])[0], color = token && parseColor(token);
+      if (!color) {
+        if (stops.length) return null;
+        continue;
+      }
+      const at = part.replace(token, "").trim();
+      const spots = at ? at.match(/calc\([^()]*\)|\S+/gi).map(stopShare) : [null];
+      if (spots.some(Number.isNaN)) return null;
+      for (const spot of spots) stops.push({ color, clear: color.a < .08, at: spot });
+    }
+    if (stops.length < 2) return null;
+    stops[0].at ??= 0;
+    stops.at(-1).at ??= 1;
+    // A stop without a place sits evenly between its neighbors, and one placed
+    // before the one ahead of it moves up to it.
+    let last = stops[0].at;
+    for (let index = 1; index < stops.length; index++) {
+      if (stops[index].at === null) {
+        const next = stops.findIndex((stop, i) => i > index && stop.at !== null);
+        stops[index].at = last + (Math.max(last, stops[next].at) - last) / (next - index + 1);
+      }
+      last = stops[index].at = Math.max(last, stops[index].at);
+    }
+    return stops;
+  }
+
+  function drawsLine(layer) {
+    const inside = /^\s*(?:repeating-)?linear-gradient\((.*)\)\s*$/is.exec(layer)?.[1];
+    const stops = inside && gradientStops(inside);
+    if (!stops) return false;
+    let last = 0, painted = stops[0].clear ? 0 : Math.max(0, stops[0].at);
+    for (const [index, stop] of stops.entries()) {
+      const at = Math.min(1, Math.max(last, stop.at));
+      if (index && !(stop.clear && stops[index - 1].clear)) painted += at - last;
+      last = at;
+    }
+    if (!stops.at(-1).clear) painted += 1 - last;
+    return painted > 0 && painted <= LINE_SHARE;
+  }
+
+  function stopShare(text) {
+    const sum = /^calc\(\s*(-?[\d.]+)%\s*([+-])\s*([\d.]+)px\s*\)$/i.exec(text);
+    if (sum) return parseFloat(sum[1]) / 100 + (sum[2] === "-" ? -1 : 1) * parseFloat(sum[3]) / SHORT_BOX;
+    const plain = /^(-?[\d.]+)(px|%)$/i.exec(text);
+    return plain ? parseFloat(plain[1]) / (plain[2] === "%" ? 100 : SHORT_BOX) : NaN;
+  }
+
+  // What a gradient puts behind the text of its box, if anything.
+  function gradientSurface(value) {
+    return gradientBackdrop(imageLayers(String(value || "")).filter(layer => !drawsLine(layer)).join(","));
+  }
+
+  // The color in the middle of a gradient's tones: what most of its box looks
+  // like. One light corner does not make a dark hero a light surface.
+  const SAMPLES = 24, bodies = new Map();
+  function gradientBody(value, computed) {
+    const text = String(value || ""), size = computed?.backgroundSize || "auto", sized = /%/.test(size) && !/^100% 100%$|,/.test(size);
+    const key = sized ? `${text} ${size} ${computed.backgroundPosition}` : text;
+    if (bodies.has(key)) return bodies.get(key);
+    let body = null, faint = false, round = false;
+    for (const layer of imageLayers(text)) {
+      if (drawsLine(layer)) continue;
+      const inside = /^\s*(?:repeating-)?(?:linear|radial)-gradient\((.*)\)\s*$/is.exec(layer)?.[1];
+      const stops = inside && gradientStops(inside), seen = [];
+      if (!stops) { faint = false; break; }
+      const [start, share] = sized ? shownPart(inside, computed) : [0, 1];
+      for (let index = 0; index < SAMPLES; index++) {
+        const at = start + (index + .5) / SAMPLES * share, after = stops.findIndex(stop => stop.at > at);
+        const to = after < 0 ? stops.at(-1) : stops[after], from = after > 0 ? stops[after - 1] : to;
+        const mix = to.at > from.at ? (at - from.at) / (to.at - from.at) : 0, color = {};
+        for (const part of ["r", "g", "b", "a"]) color[part] = from.color[part] + (to.color[part] - from.color[part]) * mix;
+        if (color.a >= .5) seen.push(color);
+      }
+      if (seen.length * 2 < SAMPLES) { faint = true; round ||= /^\s*(?:repeating-)?radial/i.test(layer); continue; }
+      faint = false;
+      body = seen.sort((a, b) => luminance(a) - luminance(b))[seen.length >> 1];
+      break;
+    }
+    body ||= gradientSurface(text);
+    // A glow in a corner leaves most of the box see-through, whatever its color.
+    // A straight shade that fades to black counts, because it is there for the
+    // words on it.
+    if (faint && body && (round || luminance(body) > .18)) body = null;
+    if (bodies.size > 500) bodies.clear();
+    bodies.set(key, body);
+    return body;
+  }
+
+  // Where a straight gradient larger than its box starts and how much of it
+  // shows. Buttons and bars slide such a gradient to change color.
+  function shownPart(inside, computed) {
+    const head = imageLayers(inside)[0].trim(), way = head.search(COLOR_TOKEN) >= 0 ? "to bottom" : head;
+    const flat = /^(?:to (?:left|right)|90deg|270deg)$/.test(way), back = /^(?:to (?:left|top)|0deg|270deg)$/.test(way);
+    if (!flat && !/^(?:to (?:top|bottom)|0deg|180deg)$/.test(way)) return [0, 1];
+    const pick = text => { const parts = text.trim().split(/\s+/); return flat ? parts[0] : parts[1]; };
+    const size = pick(computed.backgroundSize), spot = pick(computed.backgroundPosition || "0% 0%");
+    if (!/^[\d.]+%$/.test(size || "") || !(parseFloat(size) > 100)) return [0, 1];
+    const share = 100 / parseFloat(size), at = /%$/.test(spot || "") ? Math.min(1, Math.max(0, parseFloat(spot) / 100)) : 0;
+    const start = at * (1 - share);
+    return [back ? 1 - share - start : start, share];
+  }
+
   function isProtectedMediaTag(tagName) {
     const tag = String(tagName || "").toLowerCase();
     return ["img", "picture", "video", "canvas", "svg", "iframe", "object", "embed", "shreddit-player", "shreddit-async-loader", "shreddit-media-lightbox", "zoomable-img"].includes(tag)
@@ -503,5 +613,5 @@
     return "";
   }
 
-  scope.OledNightColors = { siteProfile, isAmazonStore, parseColor, luminance, chroma, textTier, mapBrandBand, mapIconPaint, mapDataPaint, mapBackground, mapForeground, mapBorder, mapGradient, mapShadow, liftShadow, liftControlFace, softenControlFace, gradientBackdrop, provenDarkColor, provenDarkImage, isProtectedMediaTag, usesNativeSafeMode, usesNativeChatTheme };
+  scope.OledNightColors = { siteProfile, isAmazonStore, parseColor, luminance, chroma, textTier, mapBrandBand, mapIconPaint, mapDataPaint, mapBackground, mapForeground, mapBorder, mapGradient, mapShadow, liftShadow, liftControlFace, softenControlFace, gradientSurface, gradientBody, gradientBackdrop, provenDarkColor, provenDarkImage, isProtectedMediaTag, usesNativeSafeMode, usesNativeChatTheme };
 })(globalThis);

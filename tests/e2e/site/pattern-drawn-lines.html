@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lines drawn with gradients, and a photo sized in pixels</title>
+<style>
+  body { margin: 0; padding: 24px; background: #fff; color: #222; font: 18px/1.5 sans-serif; }
+  p { width: fit-content; margin: 0 0 20px; }
+  a { color: #000; text-decoration: none; }
+  /* The gradient fills the whole box but only its last two pixels show. */
+  #below { background-image: linear-gradient(transparent calc(100% - 2px), rgb(140, 14, 22) 0); }
+  #upward { background-image: linear-gradient(to top, rgb(140, 14, 22) 2px, transparent 2px); }
+  #share { background-image: linear-gradient(rgba(0, 0, 0, 0) 92%, rgb(20, 40, 120) 92%); }
+  #filled { padding: 6px 10px; color: #fff; background-image: linear-gradient(rgb(140, 14, 22), rgb(120, 10, 18)); }
+  /* A cover photo whose size is written in pixels instead of "cover". */
+  #sized { position: relative; width: 600px; height: 240px; padding: 0; margin: 0 0 20px; background-size: 600px 240px; color: #eee; }
+  #sized h1 { width: fit-content; margin: 0; padding: 150px 0 0 20px; font-size: 26px; }
+  #spot { position: absolute; left: 300px; top: 30px; width: 60px; height: 40px; }
+</style>
+</head>
+<body>
+  <p><a id="below" href="#a">A link with a line drawn below it</a></p>
+  <p><a id="upward" href="#b">A link with its line drawn upward</a></p>
+  <p><a id="share" href="#c">A link with a line in a share of it</a></p>
+  <p><a id="filled" href="#d">A link that is filled in</a></p>
+  <div id="sized"><h1 id="sizedWords">Words over a sized photo</h1><i id="spot"></i></div>
+  <p id="copy">Words on the page below.</p>
+  <script>
+    // Another host, so the extension can't read the photo's pixels.
+    const other = location.hostname === "localhost" ? "127.0.0.1" : "localhost";
+    const photo = new URL("plain-blue.png", location.href);
+    photo.hostname = other;
+    document.getElementById("sized").style.backgroundImage = `url("${photo}")`;
+  </script>
+</body>
+</html>

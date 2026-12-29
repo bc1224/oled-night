@@ -16,12 +16,12 @@ document.write('<link rel="stylesheet" href="http://localhost:'+location.port+'/
 setTimeout(()=>requestAnimationFrame(async()=>{
  const panel=document.createElement('div');panel.style.cssText='background:#fff;color:#222';panel.textContent='Frame update';document.body.append(panel);
  for(let i=0;i<6;i++)await Promise.resolve();
- document.documentElement.setAttribute('data-parser-frame-paint',JSON.stringify({loading:document.readyState==='loading',active:document.documentElement.hasAttribute('data-oled-night-root'),background:getComputedStyle(panel).backgroundColor,ink:getComputedStyle(panel).color}));
+ document.documentElement.setAttribute('data-parser-frame-paint',JSON.stringify({loading:document.readyState==='loading',active:(document.documentElement.hasAttribute('data-oled-night-root')||document.documentElement.hasAttribute('data-oled-night-light-invert')),background:getComputedStyle(panel).backgroundColor,ink:getComputedStyle(panel).color}));
 }),200);
 </script>
 <script src="/slow.js"></script>
 <script>
-document.documentElement.setAttribute('data-parser-initial-active',String(document.documentElement.hasAttribute('data-oled-night-root')));
+document.documentElement.setAttribute('data-parser-initial-active',String((document.documentElement.hasAttribute('data-oled-night-root')||document.documentElement.hasAttribute('data-oled-night-light-invert'))));
 </script>
 <!-- Keep literal parser scripts: constructing these nodes with one script does not reproduce the checkpoints. -->
 <article class="card"><h2>Product 0</h2><p>Information</p><div><span>$19.99</span><button>Details</button></div></article><script>document.body.classList.add("parser-0")</script>

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A see-through menu over a hero drawn on a canvas</title>
+<style>
+  body { margin: 0; background: #fff; color: #222; font: 16px/1.4 sans-serif; }
+  header { position: sticky; top: 0; z-index: 2; display: flex; gap: 32px; height: 52px; padding: 0 24px; align-items: center; background: rgba(20, 20, 30, .1); color: #fafafa; }
+  .hero { position: relative; margin-top: -52px; height: 280px; }
+  .hero canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  main { padding: 24px; height: 1200px; }
+  main p { width: fit-content; }
+</style>
+</head>
+<body>
+  <header><span id="menuOne">Platform</span><span id="menuTwo">Solutions</span><span>Pricing</span><span>Company</span></header>
+  <div class="hero"><canvas width="800" height="480"></canvas></div>
+  <main><p id="copy">Words on the page below the hero.</p></main>
+  <script>
+    setTimeout(() => {
+      const canvas = document.querySelector("canvas"), context = canvas.getContext("2d");
+      const fill = context.createLinearGradient(0, 0, 800, 480);
+      fill.addColorStop(0, "#1a1030"); fill.addColorStop(1, "#30204a");
+      context.fillStyle = fill; context.fillRect(0, 0, 800, 480);
+    }, 700);
+  </script>
+</body>
+</html>

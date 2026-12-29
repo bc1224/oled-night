@@ -27,10 +27,19 @@ export async function textHoverEvents(){
   const inserted=document.createElement('p');inserted.textContent='New synthetic inherited text';
   document.getElementById('last').after(inserted);await wait();
   const insertionStable=getComputedStyle(inserted).color===before[0];inserted.remove();
+  // An inverted page draws the author's color through its filters, so the green on the
+  // screen is judged there: still clearly green and clearly visible on its background.
+  const inverted=document.documentElement.hasAttribute('data-oled-night-light-invert'),artwork=[];
+  const drawnGreen=shape=>{
+    const fill=getComputedStyle(shape).fill;artwork.push(fill);
+    if(!inverted)return fill==='rgb(0, 200, 5)'&&getComputedStyle(shape.ownerSVGElement).filter==='none';
+    const [r,g,b]=fill.match(/[\d.]+/g).map(Number);
+    return g>=120&&g>r*1.8&&g>b*1.8;
+  };
   let artworkUpdateStable=true;
   for(const id of ['symbol','cssSymbol']){
     const symbol=document.getElementById(id);symbol.style.color='rgb(0, 200, 5)';await wait();
-    const coloredArtwork=getComputedStyle(symbol).fill==='rgb(0, 200, 5)'&&getComputedStyle(symbol.ownerSVGElement).filter==='none';
+    const coloredArtwork=drawnGreen(symbol);
     symbol.style.removeProperty('color');await wait();
     artworkUpdateStable&&=coloredArtwork&&JSON.stringify(colors())===JSON.stringify(before);
   }
@@ -38,9 +47,11 @@ export async function textHoverEvents(){
   richButton.focus();await wait();
   const restingShape=getComputedStyle(richShape).fill;
   richButton.dispatchEvent(new KeyboardEvent('keydown',{key:' ',bubbles:true,composed:true}));await wait();
-  const keyboardGreen=getComputedStyle(richShape).fill==='rgb(0, 200, 5)'&&getComputedStyle(richShape.ownerSVGElement).filter==='none';
+  const keyboardGreen=drawnGreen(richShape);
   richButton.dispatchEvent(new KeyboardEvent('keyup',{key:' ',bubbles:true,composed:true}));await wait();
   const keyboardControlStable=keyboardGreen&&getComputedStyle(richShape).fill===restingShape;
-  return {hoverStable,slotMutationStable,focusStable,mutationStable,insertionStable,artworkUpdateStable,keyboardControlStable,before,steps,
-    artworkPreserved:getComputedStyle(document.getElementById('artText')).color==='rgb(34, 34, 34)'};
+  // Dark lettering over a kept picture has to stay dark; the exact shade is the recolor engine's promise.
+  const lettering=getComputedStyle(document.getElementById('artText')).color;artwork.push(lettering);
+  return {artwork,hoverStable,slotMutationStable,focusStable,mutationStable,insertionStable,artworkUpdateStable,keyboardControlStable,before,steps,
+    artworkPreserved:inverted?Math.max(...lettering.match(/[\d.]+/g).slice(0,3).map(Number))<=60:lettering==='rgb(34, 34, 34)'};
 }

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { launchChrome, wait } from "../lab/browser.mjs";
+import { ENGINE, MARKED } from "../lab/engine.mjs";
 
 const card = `<div class="s-result-item" data-component-type="s-search-result">
   <div class="puis-card-container"><img class="s-image" alt="lights">
@@ -79,22 +80,29 @@ try {
         while(n&&n.nodeType===1){const c=getComputedStyle(n).backgroundColor;if(c!=='rgba(0, 0, 0, 0)'&&c!=='transparent'){back=c;break}n=n.parentElement}
         return {ink:getComputedStyle(u).color,back,chip:getComputedStyle(card.querySelector('.s-color-swatch-inner-circle-fill')).backgroundColor};})()};
   })()`);
+  // An inverted page shows the site's own colors through a filter, so a color
+  // that is kept may differ by a rounding step and light text is not one grey.
+  const inverted = ENGINE.lightInvert;
+  const parts = v => v.match(/[\d.]+/g).slice(0,3).map(Number);
+  const same = (shown,wanted,why) => inverted ? assert.ok(parts(shown).every((v,i)=>Math.abs(v-parts(wanted)[i])<=3),`${why || "Kept color"}: ${shown}, wanted ${wanted}`) : assert.equal(shown,wanted,why);
   const initial = await probe();
   assert.equal(initial.marked,0,"Search cards must render without per-element rewriting");
   assert.equal(initial.page,"rgb(0, 0, 0)");
   assert.equal(initial.panel,initial.page);
-  assert.equal(initial.title,"rgb(224, 224, 224)");
+  if (inverted) assert.ok(Math.min(...parts(initial.title))>=220,`Titles are light: ${initial.title}`);
+  else assert.equal(initial.title,"rgb(224, 224, 224)");
   assert.equal(initial.price,initial.title);
   assert.notEqual(initial.secondary,initial.title);
   assert.ok(Number(initial.secondary.match(/\d+/)[0])>=140);
-  assert.equal(initial.photo,"normal");
-  assert.equal(initial.button,"rgb(255, 216, 20)");
-  assert.equal(initial.buttonText,"rgb(15, 17, 17)");
+  // Behind an inverted page the card is still white, so multiply is harmless.
+  assert.equal(initial.photo,inverted?"multiply":"normal");
+  same(initial.button,"rgb(255, 216, 20)");
+  same(initial.buttonText,"rgb(15, 17, 17)");
   const lum=v=>{const [r,g,b]=v.match(/[\d.]+/g).slice(0,3).map(Number).map(x=>x/255).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4);return .2126*r+.7152*g+.0722*b;};
   const ratio=(a,b)=>(Math.max(lum(a),lum(b))+.05)/(Math.min(lum(a),lum(b))+.05);
   for (const paint of initial.size) assert.ok(ratio(initial.sizeInk,paint)>=4.5,`Size filter label must reach 4.5:1: ${initial.sizeInk} on ${paint}`);
   assert.ok(ratio(initial.swatch.ink,initial.swatch.back)>=4.5,`Color swatch link must reach 4.5:1: ${initial.swatch.ink} on ${initial.swatch.back}`);
-  assert.equal(initial.swatch.chip,"rgb(192, 57, 43)","Color swatch chips keep their own color");
+  same(initial.swatch.chip,"rgb(192, 57, 43)","Color swatch chips keep their own color");
   const widgetInk = () => page.eval(`(() => {
     const painted = node => { for (let n = node; n; n = n.parentElement) { const c = getComputedStyle(n).backgroundColor;
       if (c !== 'rgba(0, 0, 0, 0)' && c !== 'transparent') return c; } return getComputedStyle(document.documentElement).backgroundColor; };
@@ -104,9 +112,15 @@ try {
   const live = await widgetInk();
   for (const [id, {ink, back}] of Object.entries(live)) assert.ok(ratio(ink, back) >= 4.5, `${id} must reach 4.5:1: ${ink} on ${back}`);
   for (const id of ["deckName", "primeLine", "spTitle", "tileLabel", "tokenText", "haulPrice", "linkSpan", "ewcSubtotal"]) assert.ok(lum(live[id].back) < 0.05, `${id} sits on a dark surface: ${live[id].back}`);
-  assert.equal(live.minutes.ink, "rgb(255, 102, 0)", "The orange delivery time keeps its color");
-  assert.equal(live.badgeText.back, "rgb(255, 255, 255)", "A white badge keeps its face and its dark ink");
-  assert.equal(live.ewcQty.back, "rgb(255, 255, 255)", "The cart quantity stepper keeps its white face for its dark icons");
+  if (inverted) {
+    const [r, g, b] = parts(live.minutes.ink);
+    assert.ok(r >= 240 && r - g >= 100 && g > b, `The delivery time stays orange: ${live.minutes.ink}`);
+    for (const id of ["badgeText", "ewcQty"]) assert.ok(lum(live[id].back) < 0.05, `${id} turns dark with its ink light: ${live[id].back}`);
+  } else {
+    assert.equal(live.minutes.ink, "rgb(255, 102, 0)", "The orange delivery time keeps its color");
+    assert.equal(live.badgeText.back, "rgb(255, 255, 255)", "A white badge keeps its face and its dark ink");
+    assert.equal(live.ewcQty.back, "rgb(255, 255, 255)", "The cart quantity stepper keeps its white face for its dark icons");
+  }
   await page.eval(`document.querySelector('#search').insertAdjacentHTML('beforeend',${JSON.stringify(card.repeat(50))})`);
   await wait(150);
   assert.deepEqual(await probe(),initial,"New result cards must get the same palette without a scan");
@@ -131,6 +145,7 @@ try {
   assert.equal((await probe()).marked,0);
   await options.eval("chrome.storage.sync.set({extensionEnabled:true,appearance:'oled'})");
   await page.go("https://www.amazon.com/dp/test");
-  assert.ok((await probe()).marked>0,"Product detail pages keep the regular engine");
+  if (inverted) assert.ok(await page.eval(`document.documentElement.hasAttribute('data-oled-night-light-invert') && document.querySelectorAll('${MARKED}').length > 0`),"Product detail pages are inverted too");
+  else assert.ok((await probe()).marked>0,"Product detail pages keep the regular engine");
   console.log("Amazon search palette, incremental results, controls, tuning, restore and route scope passed");
 } finally {await browser.close()}

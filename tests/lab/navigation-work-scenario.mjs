@@ -2,7 +2,10 @@
 // dynamic article insertion and a real theme change; timings include paint.
 export async function initialSheetLoadScenario(){
  const checks=[],sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms)),node=[...document.querySelectorAll('style')].find(e=>!e.id.startsWith('oled-night-'));
- const quiet=()=>new Promise(resolve=>{let timer;const observer=new MutationObserver(records=>{if(records.some(record=>record.attributeName?.startsWith('data-oled-night-measure')))arm()});const finish=ok=>{clearTimeout(timer);clearTimeout(deadline);observer.disconnect();resolve(ok)},arm=()=>{clearTimeout(timer);timer=setTimeout(()=>finish(true),250)},deadline=setTimeout(()=>finish(false),5000);observer.observe(document.documentElement,{attributes:true,subtree:true});arm()});
+ const quiet=(gap=250)=>new Promise(resolve=>{let timer;const observer=new MutationObserver(records=>{if(records.some(record=>record.attributeName?.startsWith('data-oled-night-measure')))arm()});const finish=ok=>{clearTimeout(timer);clearTimeout(deadline);observer.disconnect();resolve(ok)},arm=()=>{clearTimeout(timer);timer=setTimeout(()=>finish(true),gap)},deadline=setTimeout(()=>finish(false),5000);observer.observe(document.documentElement,{attributes:true,subtree:true});arm()});
+ // One repaint pass may pause for up to a second between chunks, so a shorter
+ // silence on a slow machine does not prove that the pass has ended.
+ const passEnded=async()=>{for(let i=0;i<4;i++)if(await quiet(1500))return true;return false};
  checks.push({coverage:'performance',name:'initial stylesheet measurement starts after the earlier page rendering settles',ok:await quiet()});
  let polarityReads=0;const watch=new MutationObserver(records=>{polarityReads+=records.length});watch.observe(document.documentElement,{attributes:true,attributeFilter:['data-oled-night-measure-root']});
  node.dispatchEvent(new Event('load'));await sleep(150);watch.disconnect();
@@ -18,7 +21,7 @@ export async function initialSheetLoadScenario(){
  const url=new URL('navigation-opaque.css',location.href);url.hostname=location.hostname==='localhost'?'127.0.0.1':'localhost';foreign.href=url.href;
  const loaded=()=>new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(Error('Opaque stylesheet regression timed out')),5000);foreign.onload=()=>{clearTimeout(timeout);resolve()};foreign.onerror=()=>{clearTimeout(timeout);reject(Error('Opaque stylesheet regression failed to load'))}});
  try{
-  const initial=loaded();document.head.append(foreign);await initial;const started=performance.now(),settled=await quiet(),settledMs=performance.now()-started;
+  const initial=loaded();document.head.append(foreign);await initial;const started=performance.now(),settled=await passEnded(),settledMs=performance.now()-started;
   let opaque=false;try{void foreign.sheet.cssRules}catch(error){opaque=error.name==='SecurityError'}
   checks.push({coverage:'performance',name:'unchanged opaque stylesheet regression starts after rendering settles',ok:settled&&opaque,detail:JSON.stringify({settled,opaque,settledMs})});
   let measurements=0;const observer=new MutationObserver(records=>{measurements+=records.filter(record=>record.attributeName?.startsWith('data-oled-night-measure')).length});observer.observe(document.documentElement,{attributes:true,subtree:true});
@@ -41,6 +44,9 @@ export async function initialSheetLoadScenario(){
   const measured = {attributes:true, subtree:true, attributeFilter:['data-oled-night-measure', 'data-oled-night-measure-self'], attributeOldValue:true};
   const reads = (records, node) => records.filter(r => r.oldValue === null && (r.attributeName === 'data-oled-night-measure' ? r.target.contains(node) : r.target === node)).length;
   const middle = document.querySelector('#article .row:nth-child(40) > span'), last = document.querySelector('#article .row:last-child > span');
+  // An earlier pass still running here would read the last row while the sheet
+  // is off, and that row would then rightly need a second read.
+  const ready = await passEnded();
   let changedMidScan = false, tailReads = 0;
   const midScan = new MutationObserver(records => {
     if (!reads(records, middle)) return;
@@ -55,9 +61,9 @@ export async function initialSheetLoadScenario(){
   try {
     foreign.sheet.disabled = true;
     foreign.dispatchEvent(new Event('load'));
-    const settled = await quiet();
+    const settled = await passEnded();
     checks.push({coverage:'performance',name:'overlapping stylesheet changes repair earlier text and measure the unread tail once',
-      ok:settled && changedMidScan && ink() === red && tailReads === 1,detail:JSON.stringify({settled,changedMidScan,tailReads,ink:ink()})});
+      ok:ready && settled && changedMidScan && ink() === red && tailReads === 1,detail:JSON.stringify({ready,settled,changedMidScan,tailReads,ink:ink()})});
   } finally { midScan.disconnect(); tail.disconnect(); }
   const previousSheet=foreign.sheet,reloaded=loaded();foreign.href=foreign.href+'?reload=1';await reloaded;await quiet();
   checks.push({coverage:'text',name:'an opaque stylesheet resource reload uses a fresh sheet and retains changed paint',ok:foreign.sheet!==previousSheet&&ink()===red,detail:JSON.stringify({replaced:foreign.sheet!==previousSheet,ink:ink(),red})});

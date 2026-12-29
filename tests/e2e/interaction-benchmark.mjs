@@ -1,6 +1,7 @@
 // Synthetic, site-agnostic comparison: none | baseline (BASELINE_EXT) | candidate (CANDIDATE_EXT), on a dark page (deepen mode)
 // and a light page (full recolor). Measures per-trigger main-thread cost and snapshots every
 // element's final colors so the candidate can be checked for identical output.
+import { pinEngine } from '../lab/engine.mjs';
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
@@ -56,7 +57,7 @@ async function runVariant(name, ext) {
   const send = (method, params = {}, sessionId) => new Promise((r) => { const i = ++id; pending.set(i, r); to.write(JSON.stringify({ id: i, method, params, sessionId }) + "\0"); });
   const out = { variant: name, pages: {} };
   try {
-    if (ext) { const l = await send("Extensions.loadUnpacked", { path: resolve(ext) }); if (!l.result?.id) throw Error(JSON.stringify(l)); await sleep(1000); }
+    if (ext) { const l = await send("Extensions.loadUnpacked", { path: resolve(ext) }); if (!l.result?.id) throw Error(JSON.stringify(l)); await sleep(1000); await pinEngine(async (...args) => (await send(...args)).result, l.result.id); }
     const { result: { targetId } } = await send("Target.createTarget", { url: "about:blank" });
     const { result: { sessionId } } = await send("Target.attachToTarget", { targetId, flatten: true });
     await send("Page.enable", {}, sessionId);
@@ -76,7 +77,7 @@ async function inPage(expectExt, quick) {
   const frame = () => new Promise((r) => requestAnimationFrame(r));
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const h = document.documentElement;
-  if (expectExt !== h.hasAttribute("data-oled-night-root")) throw Error("activation mismatch");
+  if (expectExt !== (h.hasAttribute("data-oled-night-root") || h.hasAttribute("data-oled-night-light-invert"))) throw Error("activation mismatch");
   const cost = async (fn) => { await frame(); let a = 0, b = 0; requestAnimationFrame(() => { a = performance.now(); }); fn(); for (let i = 0; i < 3; i++) await Promise.resolve(); await new Promise((r) => requestAnimationFrame(() => { b = performance.now(); r(); })); return b - a; };
   const med = async (fn, n = 15) => { const o = []; for (let i = 0; i < n; i++) { o.push(await cost(fn)); await sleep(30); } o.sort((x, y) => x - y); return +o[n >> 1].toFixed(2); };
   const snap = () => [...document.querySelectorAll("body *")].map((e) => { const c = getComputedStyle(e); return `${e.localName}.${e.className}|${e.getAttribute("data-oled-night")}|${c.backgroundColor}|${c.color}|${c.borderBottomColor}|${c.boxShadow}`; }).join("\n");
@@ -106,7 +107,7 @@ async function inPage(expectExt, quick) {
   ed.focus(); ed.dispatchEvent(new FocusEvent("focusin", { bubbles: true })); await settle(); results.snaps.editorFocus = snap();
   h.classList.add("inverted"); await sleep(300); await settle(); results.snaps.inheritedTheme = snap();
   results.transitionsDuringChecks = transitions;
-  results.mode = h.getAttribute("data-oled-night-page") || (h.hasAttribute("data-oled-night-root") ? "on" : "off");
+  results.mode = h.getAttribute("data-oled-night-page") || (h.hasAttribute("data-oled-night-light-invert") ? "invert" : h.hasAttribute("data-oled-night-root") ? "on" : "off");
   return results;
 }
 
