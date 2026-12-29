@@ -364,11 +364,14 @@
       let ink = 0, all = 0;
       for (const layer of layers) {
         const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
-        for (let seen = 0; seen < 300 && all < 600 && walker.nextNode(); seen++) {
+        // A closed menu or text off the photo must not use up the reading.
+        for (let walked = 0, seen = 0; walked < 3000 && seen < 300 && all < 600 && walker.nextNode(); walked++) {
           const length = walker.currentNode.data.trim().length, holder = parentOf(walker.currentNode);
           if (!length || !holder || SKIP.test(holder.localName)) continue;
           const r = holder.getBoundingClientRect();
-          if (r.width <= 2 || r.height <= 2 || r.right <= box.left || r.left >= box.right || r.bottom <= box.top || r.top >= box.bottom || !shown(holder)) continue;
+          if (r.width <= 2 || r.height <= 2 || r.right <= box.left || r.left >= box.right || r.bottom <= box.top || r.top >= box.bottom) continue;
+          seen++;
+          if (!shown(holder)) continue;
           let plate = false;
           for (let node = holder; node && node !== photo && !plate; node = node === layer ? null : parentOf(node)) {
             const style = getComputedStyle(node);
@@ -430,7 +433,7 @@
     // stacking context, so the text over it can sit in any other branch there.
     function frontOf(photo) {
       let behind = false;
-      for (let node = photo, up = 0; node && up < 12; node = parentOf(node), up++) {
+      for (let node = photo, up = 0; node && up < 60; node = parentOf(node), up++) {
         if (node === document.body) return behind ? childrenOf(node) : [];
         const style = getComputedStyle(node);
         if (style.position !== "static" && parseInt(style.zIndex, 10) < 0) behind = true;

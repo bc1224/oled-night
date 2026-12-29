@@ -13,11 +13,14 @@
   </style>
 </head>
 <body>
-  <header><img id="sky" class="behind" width="1000" height="340" alt=""><a href="#">Menu</a></header>
+  <div><div><div><div><div>
+  <header><ul id="shutMenu" style="display:none"></ul><div><div><div><div><div><div><div><img id="sky" class="behind" width="1000" height="340" alt=""></div></div></div></div></div></div></div><a href="#">Menu</a></header>
   <main><div><h1><span id="headline">Rent a car for the week</span></h1></div></main>
+  </div></div></div></div></div>
   <section><div class="behind"><img id="wall" width="1000" height="260" alt=""></div><div><p><span id="line">Pick up the keys near your home</span></p></div></section>
   <section style="color:#fff"><div class="behind"><img id="night" width="1000" height="260" alt=""></div><div><p><span id="white">Drive through the night on one tank</span></p></div></section>
   <script>
+    for (let i = 0; i < 340; i++) shutMenu.append(Object.assign(document.createElement("li"), { textContent: `Closed menu entry ${i}` }));
     const draw = (width, height, tone) => {
       const canvas = document.createElement("canvas"), context = canvas.getContext("2d");
       canvas.width = width; canvas.height = height;
