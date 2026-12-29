@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import { launchChrome, wait } from "../lab/browser.mjs";
+import { ENGINE, readCounts } from "../lab/engine.mjs";
 
 const icon = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#e0e0e0"/></svg>');
 const html = Buffer.from(`<!doctype html><html><head><style>
@@ -66,9 +67,7 @@ try {
   await page.go("https://suggest.example/"); await wait(2500);
   await page.eval("search.focus()"); await wait(300);
   const metrics = async () => Object.fromEntries((await browser.send("Performance.getMetrics", {}, S)).metrics.map(m => [m.name, m.value]));
-  const calls = async name => { const { result } = await browser.send("Profiler.takePreciseCoverage", {}, S); let n = 0;
-    for (const script of result) if (script.url.endsWith("/content.js")) for (const fn of script.functions) if (fn.functionName === name) n += fn.ranges[0].count;
-    return n; };
+  const calls = async name => { const { result } = await browser.send("Profiler.takePreciseCoverage", {}, S); return readCounts(result)[name] || 0; };
   await browser.send("Profiler.startPreciseCoverage", { callCount: true, detailed: false }, S);
   await calls("decide"); await page.eval("outsideWrites = 0");
   const before = await metrics();
@@ -84,7 +83,8 @@ try {
   console.log(JSON.stringify({ decisionsPerKey: +(decisions / keys).toFixed(1), recalcsPerKey: +((after.RecalcStyleCount - before.RecalcStyleCount) / keys).toFixed(1),
     styleMsPerKey: +((after.RecalcStyleDuration - before.RecalcStyleDuration) * 1000 / keys).toFixed(1), scriptMsPerKey: +((after.ScriptDuration - before.ScriptDuration) * 1000 / keys).toFixed(1), outsideWritesPerKey: +(outside / keys).toFixed(1) }));
   check("typing churn: every rebuilt row is dark in the frame it first paints and the next", frames.length === keys * 2 && lightest < 0.15, `${frames.length} frames, lightest ${lightest.toFixed(3)}`);
-  const rebuilt = await page.eval("results.querySelectorAll('*').length - results.querySelectorAll('img').length");
+  // Recoloring never decides an image. Inverting reads each one, once.
+  const rebuilt = await page.eval(`results.querySelectorAll('*').length - ${ENGINE.lightInvert ? 0 : "results.querySelectorAll('img').length"}`);
   check("typing churn: each rebuild decides its new elements once, not again after their images load", decisions / keys <= rebuilt * 1.1, `${(decisions / keys).toFixed(1)} decisions per key for ${rebuilt} elements per rebuild`);
   check("typing churn: typing does not toggle measurement on the header around the input", outside === 0, `${outside} header measurement writes`);
   const typed = await page.eval("snapshot()");
@@ -99,7 +99,8 @@ try {
   const unloaded = await page.eval("getComputedStyle(copy).color");
   await wait(4500);
   const loaded = await page.eval("getComputedStyle(copy).color");
-  check("typing churn: text over artwork that loads late is rechecked once the artwork has a size", unloaded !== loaded && loaded === "rgb(255, 255, 255)", `${unloaded} then ${loaded}`);
+  // An inverted page is already black behind this text, so it is white from the start.
+  check("typing churn: text over artwork that loads late is rechecked once the artwork has a size", (ENGINE.lightInvert || unloaded !== loaded) && loaded === "rgb(255, 255, 255)", `${unloaded} then ${loaded}`);
 } finally { await browser.close(); }
 console.log(`${passes} passed, ${failures} failed`);
 process.exit(failures ? 1 : 0);

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A shade that is written before the photo it darkens</title>
+<style>
+  body { margin: 0; background: #fff; color: #222; font: 16px/1.4 sans-serif; }
+  .hero { position: relative; height: 260px; width: 760px; margin: 0 0 24px 24px; }
+  .hero img { display: block; width: 760px; height: 260px; }
+  .shade { position: absolute; inset: 0; background: linear-gradient(90deg, #000 45%, rgba(0, 0, 0, 0) 90%); pointer-events: none; }
+  .words { position: relative; margin-top: -150px; padding-left: 24px; color: #fff; }
+  .words h2 { width: fit-content; margin: 0; font-size: 26px; }
+  .spot { position: absolute; left: 24px; top: 20px; width: 60px; height: 40px; }
+  main { padding: 24px; height: 900px; }
+  main p { width: fit-content; }
+</style>
+</head>
+<body>
+  <!-- The page draws the photo first, whatever the order they are written in. -->
+  <section class="hero">
+    <div><div class="shade"></div></div>
+    <div><img id="wrappedPhoto" alt=""></div>
+    <div class="words"><h2 id="wrappedWords">Words over a wrapped shade</h2></div>
+    <i class="spot" id="wrappedSpot"></i>
+  </section>
+  <section class="hero">
+    <div class="shade"></div>
+    <img id="plainPhoto" alt="">
+    <div class="words"><h2 id="plainWords">Words over a plain shade</h2></div>
+    <i class="spot" id="plainSpot"></i>
+  </section>
+  <main><p id="copy">Words on the page below.</p></main>
+  <script>
+    const canvas = document.createElement("canvas");
+    canvas.width = 760; canvas.height = 260;
+    const context = canvas.getContext("2d");
+    context.fillStyle = "#c8d6b0"; context.fillRect(0, 0, 760, 260);
+    for (let i = 0; i < 260; i++) { context.fillStyle = `rgb(${150 + i % 90} ${190 + i % 50} ${120 + i % 70})`; context.fillRect(i * 37 % 760, i, 90, 9); }
+    for (const image of document.images) image.src = canvas.toDataURL();
+  </script>
+</body>
+</html>

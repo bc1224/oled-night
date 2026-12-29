@@ -24,6 +24,9 @@ import { surfaceDepthProbe, judgeSurfaceDepth } from './surface-depth-scenario.m
 import { paintedInkContrast, paintedSample } from '../lab/painted-contrast.mjs';
 import { readPng, ringBackdrop, strongestInk } from '../audit/checks.mjs';
 import { readablePatternsScenario } from './readable-patterns-scenario.mjs';
+import { lightInvertScenario } from './light-invert-scenario.mjs';
+import { handoverScenario } from './handover-scenario.mjs';
+import { ENGINE } from '../lab/engine.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 // EXT_PATH lets the suite run against an unzipped release instead of the source tree.
@@ -55,7 +58,8 @@ const server = http.createServer((req, res) => {
     res.end(`<!doctype html><html><head><style>body{background:#fff;color:#202124}.row{display:flex;background:#fff;border-bottom:1px solid #eee}.row.hl{background:#f2f6fc}.c{padding:2px 6px;color:#5f6368}</style></head><body><div id="list">${rows}</div></body></html>`);
     return;
   }
-  try { const body = readFileSync(join(SITE, path)); res.writeHead(200, { "content-type": path.endsWith('.svg') ? "image/svg+xml" : path.endsWith('.css') ? "text/css" : "text/html" }); res.end(body); }
+  if (path === "/late-logo.svg") { setTimeout(() => { res.writeHead(200, { "content-type": "image/svg+xml" }); res.end('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="60"><rect width="160" height="60" fill="#3c5a8c"/></svg>'); }, 900); return; }
+  try { const body = readFileSync(join(SITE, path)); res.writeHead(200, { "content-type": path.endsWith('.svg') ? "image/svg+xml" : path.endsWith('.css') ? "text/css" : path.endsWith('.png') ? "image/png" : "text/html" }); res.end(body); }
   catch { res.writeHead(404); res.end(); }
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -120,7 +124,8 @@ try {
 
   const ext = await openTab(`chrome-extension://${extId}/options.html`);
   const setSettings = (patch) => ext.eval(`chrome.storage.sync.set(${JSON.stringify(patch)}).then(() => true)`);
-  const resetSettings = () => ext.eval("chrome.storage.sync.clear().then(() => true)");
+  const resetSettings = () => ext.eval(`chrome.storage.sync.clear().then(() => chrome.storage.sync.set(${JSON.stringify(ENGINE)})).then(() => true)`);
+  await resetSettings();
   check("options page renders", (await ext.eval("document.querySelectorAll('#newMode option').length")) === 5);
 
   check("Chrome options retain theme controls", await ext.eval("!document.getElementById('getTheme').closest('section').hidden && document.getElementById('shortcutHelp').hidden"));
@@ -505,10 +510,14 @@ try {
   check("light surface guard: a frame over a dark-mapped page stays transparent with light ink", framed[4].themed && framed[4].transparentFrame && lum(framed[4].ink) > .5 && framed[4].ratio >= 4.5, JSON.stringify(framed[4]));
   if (process.env.OLED_TEST_SCOPE === "guard") break suite;
 
+  if (process.env.OLED_TEST_SCOPE === "light-invert") { await lightInvertScenario({ send, page, site, check, setSettings }); break suite; }
+  if (process.env.OLED_TEST_SCOPE === "handover") { await handoverScenario({ send, openTab, site, check, extId, path: EXT }); break suite; }
   if (process.env.OLED_TEST_SCOPE === "readable") { await readablePatternsScenario({ send, page, site, check }); break suite; }
   await generatedBackdrop();
   await renderFeedback();
   await readablePatternsScenario({ send, page, site, check });
+  await lightInvertScenario({ send, page, site, check, setSettings });
+  await resetSettings();
 
   await page.go(site("127.0.0.1", "pattern-text-clipped-field.html"));
   const pairRatio = (a, b) => (Math.max(lum(a), lum(b)) + .05) / (Math.min(lum(a), lum(b)) + .05);
@@ -546,6 +555,103 @@ try {
   const photoInk = paintedSample(Buffer.from(photoShot.result.data, "base64"), ...photoPoint);
   check("blended photo: a wrapper cannot multiply the subject into the black page",
     photoInk.every((c, i) => Math.abs(c - [120, 80, 64][i]) <= 5), JSON.stringify(photoInk));
+  const reportedPatterns = async () => {
+    await page.go(site("127.0.0.1", "pattern-late-slot.html"));
+    await sleep(2200);
+    const waited = await page.eval("document.documentElement.hasAttribute('data-slotted')");
+    const [face, card, words, icon] = [await css("face", "backgroundColor"), await css("card", "backgroundColor"), await css("words", "color"), await css("mark", "fill")];
+    check("late slot: content turns dark when its component shows it", waited && lum(face) < .05 && lum(card) < .05, `${face} ${card}`);
+    check("late slot: its text and icons are readable", pairRatio(words, card) >= 7 && pairRatio(icon, card) >= 4.5, `${words} ${icon} on ${card}`);
+    // Labels drawn over a chart carry an outline in the page color. It has to
+    // follow the page, or light text sits on a light blob.
+    await page.go(site("127.0.0.1", "pattern-chart-labels.html"), 900);
+    const paint = async (id, prop) => css(id, prop);
+    for (const id of ["label", "namedLabel"])
+      check(`chart label outline follows the page (${id})`, pairRatio(await paint(id, "fill"), await paint(id, "stroke")) >= 7, `${await paint(id, "fill")} outlined ${await paint(id, "stroke")}`);
+    for (const id of ["ink", "faded", "forest"])
+      check(`dark chart point is visible on black (${id})`, lum(await paint(id, "fill")) > .3, await paint(id, "fill"));
+    check("dark chart line is visible on black", lum(await paint("trend", "stroke")) > .3, await paint("trend", "stroke"));
+    check("colored chart point keeps its color", await paint("blue", "fill") === "rgb(0, 137, 244)", await paint("blue", "fill"));
+    check("text on a dark chart tile stays readable", pairRatio(await paint("tileText", "fill"), await paint("tile", "fill")) >= 4.5, `${await paint("tileText", "fill")} on ${await paint("tile", "fill")}`);
+    // A small solid mark is ink: slider dots, the square beside the current
+    // section. It keeps its contrast with what is behind it, not a panel face.
+    await page.go(site("127.0.0.1", "pattern-small-marks.html"), 900);
+    for (const id of ["photoNow", "photoOther", "scrimNow", "scrimOther"])
+      check(`light slider dot stays light over a dark picture (${id})`, lum(await paint(id, "backgroundColor")) > .7, await paint(id, "backgroundColor"));
+    const [now, other] = [await paint("navNow", "backgroundColor"), await paint("navOther", "backgroundColor")];
+    check("dark menu marks are visible on black", lum(now) > .5 && lum(other) > .1, `${now} ${other}`);
+    check("the current menu mark still stands out from the others", pairRatio(now, other) >= 1.8, `${now} ${other}`);
+    check("a pale decorative square is not turned into a mark", lum(await paint("pale", "backgroundColor")) < .1, await paint("pale", "backgroundColor"));
+    const badge = (await paint("badge", "backgroundColor")).match(/\d+/g).map(Number);
+    check("a colored badge keeps its hue", badge[0] > badge[1] + 80 && badge[0] > badge[2] + 80, badge.join());
+    check("white button outline over a photo stays white", (await paint("more", "borderTopColor")) === "rgb(255, 255, 255)", await paint("more", "borderTopColor"));
+    // A picture layer written with a line break inside is still an empty layer.
+    check("white button outline over a slide photo stays white", (await paint("slideMore", "borderTopColor")) === "rgb(255, 255, 255)", await paint("slideMore", "borderTopColor"));
+    check("text over a slide photo keeps its white", lum(await paint("slideText", "color")) > .95, await paint("slideText", "color"));
+    check("ordinary panel outline stays quiet", /, 0\.\d+\)$/.test(await paint("box", "borderTopColor")), await paint("box", "borderTopColor"));
+    // A pale blended sheet leaves the picture under it alone. Turned black, it
+    // hides the picture; kept over nothing, it would be a white box.
+    await page.go(site("127.0.0.1", "pattern-covered-video.html"), 900);
+    const sample = async id => {
+      const [x, y] = await page.eval(`(() => { const r = document.getElementById("${id}").getBoundingClientRect(); return [(r.x + r.width / 2) * devicePixelRatio, (r.y + r.height / 2) * devicePixelRatio] })()`);
+      const shot = await send("Page.captureScreenshot", { format: "png" }, page.sessionId);
+      return paintedSample(Buffer.from(shot.result.data, "base64"), x, y);
+    };
+    for (const id of ["picture", "picture2"]) {
+      const seen = await sample(id);
+      check(`moving picture shows through a blended sheet (${id})`, seen.every((c, i) => Math.abs(c - [220, 60, 40][i]) <= 8), seen.join());
+    }
+    const bare = await sample("bareSheet");
+    check("a blended sheet over nothing turns dark", Math.max(...bare) < 40, bare.join());
+    // Filtering a copy-protected player can leave it black. Dim the rest only.
+    check("protected video: the test player holds media keys", (await page.eval("document.documentElement.dataset.keys")) === "set");
+    await setSettings({ siteTuning: { "127.0.0.1": { dimImages: true } } });
+    await sleep(400);
+    check("protected video: dim images leaves it unfiltered", (await css("protected", "filter")) === "none", await css("protected", "filter"));
+    check("protected video: a video that has not asked for keys is still dimmed", (await css("announced", "filter")) === "brightness(0.78)");
+    await page.eval('document.getElementById("announced").dispatchEvent(new Event("encrypted"))');
+    await sleep(100);
+    check("protected video: asking for keys lifts the dimming at once", (await css("announced", "filter")) === "none", await css("announced", "filter"));
+    check("protected video: ordinary video and photos are still dimmed", (await css("ordinary", "filter")) === "brightness(0.78)" && (await css("photo", "filter")) === "brightness(0.78)");
+    await setSettings({ siteTuning: {} });
+    await sleep(300);
+    // Pages round a shape by painting their own color over its corners. That
+    // cover is page, so it must turn into whatever the page turned into.
+    for (const theme of ["dark", "light"]) {
+      await page.go(site("127.0.0.1", `pattern-corner-covers.html?${theme}`), 900);
+      const covers = await page.eval(`(() => {
+        const css = (id, pseudo) => getComputedStyle(document.getElementById(id), pseudo);
+        return { border: css("borderCover").borderTopColor, shadow: css("shadowCover").boxShadow, outline: css("outlineCover").outlineColor,
+          gradient: css("gradientCover").backgroundImage, block: css("blockCover").backgroundColor,
+          "text-height block": css("fittedCover").backgroundColor, "small block": css("smallCover").backgroundColor, tail: css("tail", "::after").backgroundColor,
+          edge: css("edge", "::after").borderTopColor, wrapper: css("wrapCover").backgroundColor, shell: css("shell").backgroundColor, ring: css("ring").borderTopColor };
+      })()`);
+      // A ring that separates two overlapping faces on a light page stays a line.
+      if (theme === "light") delete covers.ring;
+      for (const [kind, value] of Object.entries(covers))
+        check(`${theme} page: ${kind} cover matches the black page`, /rgb\(0, 0, 0\)/.test(value), value);
+      const card = await paint("card", "borderTopColor");
+      check(`${theme} page: a card outline is not mistaken for a cover`, card !== "rgb(0, 0, 0)", card);
+      if (theme === "light") {
+        const fill = await paint("fill", "backgroundColor");
+        check("light page: a bar in the page's color stays visible in its track", lum(fill) > .4, fill);
+      }
+    }
+    // Dark pages often leave inherited text in the page's own color. The text is
+    // lightened, so marks drawn in that color must follow it, not the page.
+    await page.go(site("127.0.0.1", "pattern-inherited-marks.html"), 900);
+    const inherited = await page.eval(`(() => {
+      const css = (id, pseudo) => getComputedStyle(document.getElementById(id), pseudo);
+      return { "block outline": css("flow", "::before").borderTopColor, tick: css("tick", "::before").borderBottomColor,
+        bar: css("bar", "::after").backgroundColor, "box outline": css("box").borderTopColor };
+    })()`);
+    for (const [kind, value] of Object.entries(inherited))
+      check(`inherited ink: a ${kind} follows its lightened text`, lum(value) > .4, value);
+    const bubbleCover = await paint("cover", "borderTopColor");
+    check("inherited ink: a cover over a pale bubble still matches the black page", bubbleCover === "rgb(0, 0, 0)", bubbleCover);
+  };
+  await reportedPatterns();
+  if (process.env.OLED_TEST_SCOPE === "reported") break suite;
   await page.go(site("127.0.0.1", "pattern-layered-actions.html"));
   for (const [id, label, layer] of [["primary", "primary", "::before"], ["alternate", "caption", "::after"]]) {
     const surface = await css(id, "backgroundColor", layer), ink = await css(label, "color");
@@ -1762,25 +1868,10 @@ try {
   const capture=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true},popup.sessionId);
   writeFileSync(join(EXT,'dist','popup-audit.png'),Buffer.from(capture.result.data,'base64'));
 
-  check("no uncaught errors in extension pages or test pages", exceptions.length === 0, exceptions.slice(0, 3).join(" | "));
 
-  // After an extension update, already-open tabs lose their connection: say so and offer a reload.
-  await page.go(site("127.0.0.1", "light.html"));
-  await send("Extensions.loadUnpacked", { path: EXT });
-  await sleep(1000);
-  const ext2 = await openTab(`chrome-extension://${extId}/options.html`, true);
-  await ext2.eval(`(async()=>{const [t]=await chrome.tabs.query({url:"${site("127.0.0.1", "light.html")}"});await chrome.tabs.update(t.id,{active:true});})()`);
-  const popup2 = await openTab(`chrome-extension://${extId}/popup.html`, true);
-  await sleep(1200);
-  state = await ui(popup2);
-  check("popup: disconnected tab asks for a reload", state.status === "Reload this tab to apply OLED Night" && state.reload && !state.controls, JSON.stringify(state));
-  await popup2.eval("document.getElementById('reloadTab').click()").catch(() => {});
-  await sleep(2000);
-  const popup3 = await openTab(`chrome-extension://${extId}/popup.html`, true);
-  await sleep(1200);
-  state = await ui(popup3);
-  check("popup: reload reconnects the tab", state.status === "On · recoloring this page" && !state.reload, JSON.stringify(state));
+  await handoverScenario({ send, openTab, site, check, extId, path: EXT });
   }
+  check("no uncaught errors in extension pages or test pages", exceptions.length === 0, exceptions.slice(0, 3).join(" | "));
 } catch (error) {
   failures++;
   console.log(`FAIL  suite aborted: ${error.message}`);

@@ -2,8 +2,9 @@
   "use strict";
   const chrome = globalThis.browser || globalThis.chrome;
 
-  const VERSION = "0.6.122";
+  const VERSION = "0.6.123";
   const Settings = globalThis.OledNightSettings;
+  const { childrenOf, childCountOf, childNodesOf, classOf, firstChildOf, idOf, parentOf, styleOf, textOf } = globalThis.OledNightRead;
   const DEFAULTS = Settings.DEFAULTS;
   const MEDIA_SELECTOR = "img, picture, video, canvas, svg, iframe, object, embed, shreddit-player, shreddit-async-loader, shreddit-media-lightbox, zoomable-img";
   // Explicit color controls carry data, not decorative page colors.
@@ -52,7 +53,7 @@
   // over black they turn the whole photo black (Amazon product images).
   const DARKENING_BLENDS = /^(multiply|darken|color-burn|plus-darker)$/;
   const PROPS = ["bg", "img", "shadow", "fg", "ink", "caret", "placeholder", "field", "cover", "bt", "br", "bb", "bl", "fill", "stroke", "stop", "blend", "faded-icon", "asset-icon", "icon-invert", "data", "tshadow",
-    "before-bg", "before-img", "before-shadow", "before-fg", "before-choice", "before-tick", "after-bg", "after-img", "after-shadow", "after-fg", "after-choice", "after-tick", "sprite-ink", "before-ink", "after-ink"];
+    "before-bg", "before-img", "before-shadow", "before-fg", "before-choice", "before-tick", "after-bg", "after-img", "after-shadow", "after-fg", "after-choice", "after-tick", "sprite-ink", "before-ink", "after-ink", "before-edge", "after-edge"];
   const SIDES = [["Top", "bt"], ["Right", "br"], ["Bottom", "bb"], ["Left", "bl"]];
   // Frames that are players, maps, ads or challenges are left exactly as they are.
   const UNTOUCHED_FRAMES = /(youtube(-nocookie)?\.com|vimeo\.com|player\.|twitch\.tv|spotify\.com|soundcloud\.com|maps\.google|google\.[a-z.]+\/maps|doubleclick\.net|googlesyndication\.com)/i;
@@ -129,11 +130,16 @@
   let stopYouTubeTheme = null;
   let stopNativeChat = null;
   let stopInvertAssist = null;
+  let stopLightInvert = null;
   let earlyChatSheet = null;
   const EMPTY_CHAT = 'html:not(:has(main, [role="main"], form, [role="dialog"], #challenge-stage))';
   let challengeTimer = null;
   let active = false;
   let darkPage = false;
+  // The canvas of a game or another picture that fills the window of a light
+  // page. Such a page is not inverted, and text over it stands on a picture.
+  let sceneCanvas = null;
+  let protectedPlayer = null;
   let pageColor = { r: 255, g: 255, b: 255, a: 1 };
   let polarityDirty = false;
   // The page's own background follows color-scheme (light-dark(), Canvas):
@@ -201,11 +207,14 @@
   let originalSurface = new WeakMap();
   const slottedMarked = new Set();
   let mediaCopies = new WeakMap();
+  let coveredCopies = new WeakSet();
   const fadingLayers = new WeakSet();
   let canvasPaint = new WeakMap();
   let canvasVisits = new WeakMap();
   let canvasWatch = null;
   const veiledCanvases = new Set();
+  const PROTECTED = "data-oled-night-protected";
+  const VIDEO_EVENTS = ["encrypted", "loadedmetadata", "playing"];
   let mediaCopyMeasurements = new WeakSet();
   let textTiers = new WeakMap();
   // Each sampled logo remembers the source it was sampled from, so a lazy
@@ -247,6 +256,11 @@
   const settleSelf = new Set();
   const settleTrees = new Set();
   let settleTimer = null;
+  let restyles = new WeakMap();
+  const restyleChecks = new Map();
+  const laggingRestyles = new Set();
+  let restyleWrites = null;
+  let restyleTimer = null;
   const interactionSelf = new Set();
   const interactionTrees = new Set();
   let interactionFrame = null;
@@ -258,6 +272,9 @@
   const TEXT_FIELD_STATES = [":placeholder-shown", ":invalid", ":user-invalid", ":autofill", ":dir(rtl)", ":read-only"];
   const interactionSurfaces = new WeakSet();
   const SETTLE_MS = 400;
+  const RESTYLE_MS = 200;
+  const RESTYLE_PROOFS = 3;
+  const PAINT_OVERFLOW = 100;
   const INTERACTION_EVENTS = ["pointerover", "pointerout", "pointerdown", "pointerup", "pointercancel", "focusin", "focusout", "input", "change", "keydown", "keyup"];
   const TEXT_FIELD = 'textarea, select, input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="image"], [type="hidden"], [type="button"], [type="submit"], [type="reset"])';
   const CONTROL = 'a, button, input, textarea, select, option, label, li, [role="option"], [role^="menuitem"], [role="button"], [role="combobox"], [aria-haspopup], [aria-expanded], [data-action], [contenteditable="true"], [tabindex]';
@@ -449,6 +466,9 @@
   // Hosts can attach roots after their light-DOM scan without a mutation.
   // Poll only unresolved custom hosts, with a fixed per-frame work bound.
   const unresolvedShadowHosts = new Set();
+  // Elements decided while their component had no slot for them. They were not
+  // part of the page yet, so every style read back empty.
+  const awaitingSlot = new WeakSet();
   let shadowDiscoveryFrame = null;
   let handledInteractions = new WeakSet();
   let focusedSelects = new WeakSet();
@@ -541,19 +561,19 @@
     if (!tag.includes("-") || !colorsApi().isProtectedMediaTag(tag)) return false;
     if (/player|video|lightbox|embed|canvas/.test(tag)) return true;
     if (textComponents.has(element)) return false;
-    if (!element.textContent.trim()) return true;
+    if (!textOf(element).trim()) return true;
     textComponents.add(element);
     return false;
   }
 
   function hasMoreChildren(parent, limit) {
     let count = 0;
-    for (let child = parent?.firstElementChild; child; child = child.nextElementSibling) if (++count > limit) return true;
+    for (let child = (parent && firstChildOf(parent)); child; child = child.nextElementSibling) if (++count > limit) return true;
     return false;
   }
 
   function parentAcrossShadow(node) {
-    if (node.parentElement) return node.parentElement;
+    if (parentOf(node)) return parentOf(node);
     const parent = node.parentNode;
     return parent && parent.host ? parent.host : null;
   }
@@ -576,6 +596,7 @@
       // Listen inside every managed root; composed events are handled once.
       for (const type of INTERACTION_EVENTS) root.addEventListener(type, onInteraction, true);
       root.addEventListener("load", onImageLoad, true);
+      root.addEventListener("slotchange", onSlotChange, true);
       // Constructed sheets are not observed by MutationObserver. Some apps
       // replace the whole adoptedStyleSheets array after our initial pass.
       if (!shadowHealthTimer) {
@@ -599,7 +620,7 @@
       let removedContainer = false;
       for (const node of removedNodes) {
         if (!(node instanceof Element) || node.isConnected) continue;
-        if (node.childElementCount || node.shadowRoot || node.localName.includes("-")) {
+        if (childCountOf(node) || node.shadowRoot || node.localName.includes("-")) {
           removedContainer = true;
           continue;
         }
@@ -611,7 +632,7 @@
         if (observedPaint.delete(node)) viewportObserver?.unobserve(node);
         forgetHiddenPaint(node);
         refreshRoots.delete(node);
-        for (const set of [pendingTrees, pendingSelf, settleTrees, settleSelf, interactionTrees, interactionSelf]) set.delete(node);
+        for (const set of [pendingTrees, pendingSelf, settleTrees, settleSelf, laggingRestyles, interactionTrees, interactionSelf]) set.delete(node);
       }
       if (!removedContainer) {
         if (!observedPaint.size) { viewportObserver?.disconnect(); viewportObserver = null; }
@@ -627,12 +648,13 @@
       if (!root.host.isConnected) {
         for (const type of INTERACTION_EVENTS) root.removeEventListener(type, onInteraction, true);
         root.removeEventListener("load", onImageLoad, true);
+        root.removeEventListener("slotchange", onSlotChange, true);
         shadowRoots.delete(root);
       }
     }
     for (const host of unresolvedShadowHosts) if (!host.isConnected) unresolvedShadowHosts.delete(host);
     for (const root of refreshRoots.keys()) if (!root.isConnected) refreshRoots.delete(root);
-    for (const set of [pendingTrees, pendingSelf, settleTrees, settleSelf, interactionTrees, interactionSelf])
+    for (const set of [pendingTrees, pendingSelf, settleTrees, settleSelf, laggingRestyles, interactionTrees, interactionSelf])
       for (const node of set) if (!node.isConnected) set.delete(node);
     if (!unresolvedShadowHosts.size && shadowDiscoveryFrame !== null) {
       cancelAnimationFrame(shadowDiscoveryFrame);
@@ -660,7 +682,7 @@
     let picture = pictures.get(url);
     if (picture) return picture;
     if (pictures.size >= MAX_PICTURES) pictures.delete(pictures.keys().next().value);
-    picture = { state: "pending", settled: false, width: 0, height: 0, opaque: false, flat: null, users: new Set() };
+    picture = { state: "pending", settled: false, read: false, width: 0, height: 0, opaque: false, flat: null, users: new Set() };
     pictures.set(url, picture);
     const image = new Image();
     image.onerror = () => { picture.state = "failed"; picture.settled = true; repaintPictureUsers(picture); };
@@ -672,7 +694,7 @@
         const context = new OffscreenCanvas(size, size).getContext("2d", { willReadFrequently: true });
         context.drawImage(bitmap, 0, 0);
         bitmap.close();
-        Object.assign(picture, describePixels(context.getImageData(0, 0, size, size).data));
+        Object.assign(picture, { read: true }, describePixels(context.getImageData(0, 0, size, size).data));
         if (picture.opaque) repaintPictureUsers(picture);
       } catch {} finally { picture.settled = true; picture.users.clear(); }
     };
@@ -731,7 +753,9 @@
     if (picture?.state === "failed") return "void";
     if (picture && element && picture.users.size < 256 && !picture.settled) picture.users.add(element);
     const fills = layer.size === "cover" || layer.size === "100% 100%" || !layer.across && !layer.down && /contain|100%/.test(layer.size);
-    if (!fills) {
+    // The pixels of a photo from another host can't be read, so nothing more
+    // will be known about it. One sized to its box is there to fill it.
+    if (!fills && !(picture && !picture.read && !layer.washed && sizedToBox(layer.size, width, height))) {
       // A repeating tile under a nearly solid wash is only a faint texture.
       if (!picture?.opaque || layer.washed) return null;
       const [x, y = "auto"] = layer.size.split(/\s+/), natural = picture.width / picture.height;
@@ -746,11 +770,81 @@
     return picture?.flat || "photo";
   }
 
+  function sizedToBox(size, width, height) {
+    const sides = /^([\d.]+)px\s+([\d.]+)px$/.exec(size);
+    if (!sides || width < 120 || height < 60) return false;
+    return [parseFloat(sides[1]) / width, parseFloat(sides[2]) / height].every(share => share >= .9 && share <= 1.1);
+  }
+
   function backgroundPaint(computed, element = null) {
     if (!/url\(/i.test(computed.backgroundImage)) return { image: false, flat: null, blank: false };
     const layers = backgroundLayers(computed).map(layer => layerPaint(layer, computed, element));
     const flat = layers.find(paint => paint?.r !== undefined) || null;
     return { image: layers.includes("photo"), flat: layers.includes("photo") ? null : flat, blank: layers.length > 0 && layers.every(paint => paint === "void") };
+  }
+
+  // Markup often leaves a line break inside an otherwise empty layer.
+  function isBlankLayer(element) {
+    return !childCountOf(element) && !textOf(element).trim();
+  }
+
+  // An empty pale sheet with a darkening blend barely changes what is under
+  // it. Turned black it would hide a picture or video there, so it is cleared.
+  function isPaleSheet(element, style) {
+    if (!DARKENING_BLENDS.test(style.mixBlendMode) || style.backgroundImage !== "none" || paintsInk(style) ||
+        element.matches("input, textarea, select, " + MEDIA_SELECTOR)) return false;
+    const paint = colorsApi().parseColor(style.backgroundColor);
+    return paint?.a > 0 && colorsApi().luminance(paint) > .8;
+  }
+
+  // Pages round or cut a shape by painting their own color over part of it:
+  // a thick border, a ring, a small generated corner. That paint is page, so
+  // it must become what the page became, or it shows as a box round the shape.
+  // Paint in the text's own color right on the page is ink that the page left
+  // unseen, not a cover: there is no shape under it, and its text is lightened.
+  function mapPageCovers(element, style, ctx, mode, found, pseudo = "") {
+    const colors = colorsApi(), page = ctx.pageColor;
+    if (!(page?.a >= .95) || page.r + page.g + page.b === 0) return;
+    if (mode === "crush" ? !(colors.mapBackground(page, "crush") || basePaints.has(`${page.r},${page.g},${page.b}`)) :
+      colors.luminance(page) <= .5) return;
+    const same = (one, other) => ["r", "g", "b"].every(channel => one?.[channel] === other[channel]);
+    const isPage = value => {
+      const paint = colors.parseColor(value);
+      return paint?.a >= .95 && same(paint, page);
+    };
+    let ink = null;
+    const isInk = () => ink ??= isPage(style.color) && same(backdropOf(element, ctx).color, page);
+    const covers = value => isPage(value) && !isInk();
+    const sides = SIDES.filter(([side]) => parseFloat(style[`border${side}Width`]) > 0 && style[`border${side}Style`] !== "none");
+    if (!pseudo) {
+      for (const [side, key] of sides) if (covers(style[`border${side}Color`])) found[key] = "#000000";
+      if (parseFloat(style.outlineWidth) > 0 && style.outlineStyle !== "none" && covers(style.outlineColor)) found.outline = "#000000";
+    } else {
+      if (sides.length && sides.every(([side]) => covers(style[`border${side}Color`]))) found[`${pseudo}-edge`] = "#000000";
+      if (covers(style.backgroundColor) && !paintsInk(style)) found[`${pseudo}-bg`] = "#000000";
+    }
+    if (style.boxShadow !== "none") {
+      const shadow = style.boxShadow.replace(/rgba?\([^)]*\)/g, value => covers(value) ? "rgb(0, 0, 0)" : value);
+      if (shadow !== style.boxShadow) found[pseudo ? `${pseudo}-shadow` : "shadow"] = shadow;
+    }
+  }
+
+  // On a light page a white line can also be a frame or a control's outline.
+  // Only a thick rounded edge of an empty layer laid over something is a cover.
+  function isCornerCover(style) {
+    return style.position === "absolute" && style.backgroundImage === "none" && parseFloat(style.borderTopLeftRadius) > 0 &&
+      !(colorsApi().parseColor(style.backgroundColor)?.a >= .08) &&
+      (parseFloat(style.borderTopWidth) >= 4 || parseFloat(style.outlineWidth) >= 4 && style.outlineStyle !== "none");
+  }
+
+  // The same cut made with a filled patch: page-colored, laid over a shape and
+  // rounded on the one corner that faces it. Bars and dots round none, two or
+  // four corners, so a patch that happens to be their size is not one of them.
+  function isCornerPatch(style, ctx) {
+    if (style.position !== "absolute" || style.backgroundImage !== "none") return false;
+    const page = ctx.pageColor, paint = colorsApi().parseColor(style.backgroundColor);
+    return page?.a >= .95 && paint?.a >= .95 && ["r", "g", "b"].every(channel => paint[channel] === page[channel]) &&
+      ["TopLeft", "TopRight", "BottomRight", "BottomLeft"].filter(corner => parseFloat(style[`border${corner}Radius`]) > 0).length === 1;
   }
 
   function hasImageBackdrop(computed) {
@@ -786,7 +880,7 @@
 
   // What an element originally painted behind its children: real imagery,
   // a color, or nothing (transparent).
-  function surfaceInfo(computed) {
+  function surfaceInfo(computed, gradient = colorsApi().gradientSurface) {
     const colors = colorsApi();
     const image = computed.backgroundImage;
     if (image && image !== "none") {
@@ -797,7 +891,7 @@
         if (paint.image) return { image: true };
         if (paint.flat) return { color: paint.flat };
       } else if (!thinBackgroundLayers(computed)) {
-        const stop = colors.gradientBackdrop(image);
+        const stop = gradient(image, computed);
         if (stop) return { color: stop };
       }
     }
@@ -821,23 +915,24 @@
       // local walk so an overlay beside a large application tree stays cheap.
       // Breadth first: a card's backdrop layer is shallow, and must not be
       // starved by a deep product mock-up that happens to come before it.
-      const pending = sibling.hasChildNodes() || sibling.matches("img, video, canvas") ? [sibling] : [];
-      if (!pending.length && hasImageBackdrop(ctx.style(sibling))) candidates.push(sibling);
+      const layer = !sibling.matches("img, video, canvas") && isBlankLayer(sibling) && hasImageBackdrop(ctx.style(sibling));
+      const pending = !layer && (sibling.hasChildNodes() || sibling.matches("img, video, canvas")) ? [sibling] : [];
+      if (layer) candidates.push(sibling);
       candidates.slots = [];
       for (let visited = 0; pending.length && visited < 48; visited++) {
         const node = pending.shift();
-        if (!node.childElementCount && !node.matches("img, video, canvas") && !node.textContent.trim()) candidates.slots.push(node);
+        if (!childCountOf(node) && !node.matches("img, video, canvas") && !textOf(node).trim()) candidates.slots.push(node);
         if (node.matches("img, video, canvas")) candidates.push(node);
         // Responsive <picture> sources are metadata, not separate branches.
         // They must not push its actual image past the wrapper fanout bound.
         else if (node.localName === "picture") pending.push(...Array.from(node.children).filter(child => child.localName === "img"));
-        else if (node.childElementCount <= 4) pending.push(...node.children);
+        else if (childCountOf(node) <= 4) pending.push(...childrenOf(node));
       }
       ctx.media.set(sibling, candidates);
     }
     // A video may have no dimensions on the first pass. Remember only the
     // local copies that depend on it, so readiness can repair those copies.
-    for (const media of [...candidates, ...(candidates.slots || [])]) for (let node = media; node && node !== sibling.parentElement; node = node.parentElement) {
+    for (const media of [...candidates, ...(candidates.slots || [])]) for (let node = media; node && node !== parentOf(sibling); node = parentOf(node)) {
       let copies = mediaCopies.get(node);
       if (!copies) mediaCopies.set(node, copies = new Set());
       copies.add(copy);
@@ -859,7 +954,7 @@
       if (media.localName === "img" && /^https?:[^?#]*\.svg(?:[?#]|$)/i.test(media.currentSrc || media.src || "")) {
         const overlay = media === sibling && frame.width <= 360 && frame.height <= 480 &&
           ctx.style(copy).position === "absolute" && ctx.style(media).position === "static" &&
-          copy.parentElement?.childElementCount === 2 && copy.closest("a,button") && copy.textContent.trim() &&
+          parentOf(copy)?.childElementCount === 2 && copy.closest("a,button") && copy.textContent.trim() &&
           overlapWidth >= frame.width * .9 && overlapHeight >= frame.height * .9;
         if (!overlay) return false;
       }
@@ -870,7 +965,7 @@
       // see-through particles over the page. Only its pixels can tell, and a
       // WebGL buffer is readable only during a frame, so the answer arrives
       // later and repairs the copies that depend on it.
-      for (let node = media; node && node !== sibling.parentElement; node = node.parentElement) {
+      for (let node = media; node && node !== parentOf(sibling); node = parentOf(node)) {
         const style = ctx.style(node), opacity = parseFloat(style.opacity);
         if (opacity < 1 || (style.transitionDuration !== "0s" && /\b(?:opacity|all)\b/.test(style.transitionProperty)))
           awaitMediaFade(node);
@@ -879,6 +974,7 @@
       if (media.localName === "canvas" && !canvasOpaque(media)) { unread ||= media; return false; }
       return true;
     });
+    if (painted || unread) coveredCopies.add(copy);
     return painted || unread;
   }
 
@@ -943,6 +1039,16 @@
     canvas.setAttribute("data-oled-night-veil", "");
   }
 
+  // Browsers may show a copy-protected video as black once a filter is on it,
+  // so dimming skips any player that holds, or asks for, media keys.
+  function markProtectedVideo(video, encrypted = false) {
+    if (video?.localName === "video" && (encrypted || video.mediaKeys)) video.setAttribute(PROTECTED, "");
+  }
+
+  function onVideoState(event) {
+    markProtectedVideo(event.target, event.type === "encrypted");
+  }
+
   function unveilCanvas(canvas) {
     if (veiledCanvases.delete(canvas)) canvas.removeAttribute("data-oled-night-veil");
   }
@@ -1001,18 +1107,18 @@
       // even though no ancestor has a CSS background-image.
       // A small layered card stacks its copy, border and artwork as separate
       // children, so the artwork need not be the adjacent one.
-      const layers = node.parentElement && !hasMoreChildren(node.parentElement, 4) ? node.parentElement.children : [node.previousElementSibling, node.nextElementSibling];
+      const layers = parentOf(node) && !hasMoreChildren(parentOf(node), 4) ? childrenOf(parentOf(node)) : [node.previousElementSibling, node.nextElementSibling];
       for (const sibling of layers) {
         if (sibling === node) continue;
         // Most text siblings contain no media. Avoid style/layout reads for
         // them on every streaming update.
         // An empty layer can paint the artwork itself as a CSS cover image
-        // (a store's coupon card). It has no child nodes at all, unlike text.
-        if (!sibling || (!sibling.matches("img, video, canvas") && !sibling.childElementCount && sibling.hasChildNodes())) continue;
-        const directMedia = sibling?.matches("img, picture, video") || sibling?.firstElementChild?.matches("img, picture, video");
-        if (!sibling || (hasMoreChildren(node.parentElement, 4) && !directMedia) ||
+        // (a store's coupon card). It has no words at all, unlike text.
+        if (!sibling || (!sibling.matches("img, video, canvas") && !sibling.childElementCount && !isBlankLayer(sibling))) continue;
+        const directMedia = sibling?.matches("img, picture, video") || (sibling && firstChildOf(sibling))?.matches("img, picture, video");
+        if (!sibling || (hasMoreChildren(parentOf(node), 4) && !directMedia) ||
             !(directMedia || ctx.style(node).position === "absolute" || ctx.style(sibling).position === "absolute")) continue;
-        const frame = node.parentElement?.getBoundingClientRect();
+        const frame = parentOf(node)?.getBoundingClientRect();
         const content = node.getBoundingClientRect();
         const media = frame && mediaUnderlay(sibling, frame, content, ctx, node);
         if (media?.localName === "canvas") { if (!canvas) { canvas = media; over = chain.length; } continue; }
@@ -1031,6 +1137,11 @@
       for (let index = 0; index < chain.length; index++) ctx.backdrop.set(chain[index], index < over ? veiled : result);
       return veiled;
     }
+    // In a game the page's own ground is the scene, wherever the canvas reaches.
+    if (sceneCanvas?.isConnected && result.color === ctx.pageColor && !result.image) {
+      const scene = sceneCanvas.getBoundingClientRect(), box = element.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2;
+      if (x >= scene.left && x <= scene.right && y >= scene.top && y <= scene.bottom) return { image: true };
+    }
     for (const node of chain) ctx.backdrop.set(node, result);
     return result;
   }
@@ -1048,7 +1159,7 @@
     if (!mask || mask === "none") return false;
     if (opaqueGradientMask(mask)) return false;
     if (element && !/url\(|image-set\(|element\(/i.test(mask) &&
-        (element.childElementCount || element.textContent.trim())) return false;
+        (childCountOf(element) || textOf(element).trim())) return false;
     return true;
   }
 
@@ -1168,7 +1279,7 @@
   }
 
   function isControlAsset(element, computed, source) {
-    const named = /(?:icon|sprite|bell|hamburger|menu|search|cart|bag)(?:[\W_]|$)/i.test(`${element.className} ${source}`);
+    const named = /(?:icon|sprite|bell|hamburger|menu|search|cart|bag)(?:[\W_]|$)/i.test(`${classOf(element)} ${source}`);
     const labelledImage = element.localName === "img" &&
       /\b(?:payment|card|crypto|currency|back|icon|menu|notification|search|cart|bag)\b/i.test(element.alt || "");
     return (named || labelledImage) &&
@@ -1178,7 +1289,7 @@
   }
 
   function homeArtwork(element, width, height) {
-    const link = element.parentElement;
+    const link = parentOf(element);
     if (link?.localName !== "a" || link.childElementCount !== 1 ||
         !(link.href === `${location.origin}/` || link.matches('[rel~="home"], [aria-label~="home" i], .home')) || link.textContent.trim()) return false;
     width ??= element.width;
@@ -1199,7 +1310,7 @@
     const owner = (picture || img).parentElement;
     if (picture && (picture.matches('[itemprop~="logo"]') || wordmarkToken.test(`${picture.id} ${picture.className}`))) return true;
     if (owner?.childElementCount !== 1) return false;
-    const label = `${owner.id} ${owner.className} ${owner.getAttribute("aria-label") || ""}`;
+    const label = `${idOf(owner)} ${classOf(owner)} ${owner.getAttribute("aria-label") || ""}`;
     if (owner.matches('[itemprop~="logo"]') || wordmarkToken.test(label)) return true;
     return /(?:^|[\s_-])icon(?:[\s_-]|$)/i.test(label) && !img.alt &&
       img.width >= 12 && img.width <= 32 && img.height >= 12 && img.height <= 32 &&
@@ -1209,10 +1320,10 @@
   function inBrandGroup(img) {
     if (img.width < 24 || img.height < 10 || img.height > 160) return false;
     let node = img.parentElement;
-    for (let depth = 0; node && depth < 4; depth++, node = node.parentElement) {
-      if (node === document.body || node.childElementCount > 40) break;
-      if (/(?:^|[\s_/-])logos(?:$|[\s_-])/i.test(`${node.getAttribute("aria-label") || ""} ${node.className} ${node.id}`)) return true;
-      if (node.childElementCount > 2) break;
+    for (let depth = 0; node && depth < 4; depth++, node = parentOf(node)) {
+      if (node === document.body || childCountOf(node) > 40) break;
+      if (/(?:^|[\s_/-])logos(?:$|[\s_-])/i.test(`${node.getAttribute("aria-label") || ""} ${classOf(node)} ${idOf(node)}`)) return true;
+      if (childCountOf(node) > 2) break;
     }
     return false;
   }
@@ -1229,7 +1340,7 @@
     if (!byline) {
       if (rect.width < 32 || img.alt || !img.parentElement) return false;
       if (!inBrandGroup(img)) {
-        const peers = img.parentElement.children;
+        const peers = childrenOf(img.parentElement);
         if (peers.length < 3 || peers.length > 24) return false;
         let marks = 0;
         for (const peer of peers) {
@@ -1260,19 +1371,19 @@
 
   function cssArtwork(element, computed, ctx) {
     const background = computed.backgroundImage;
-    const clipped = element.childElementCount === 1 && background === "none" &&
+    const clipped = childCountOf(element) === 1 && background === "none" &&
       /^(hidden|clip)$/.test(computed.overflowX) && /^(hidden|clip)$/.test(computed.overflowY);
     if (!clipped && (!background.startsWith("url(") || !computed.backgroundRepeat.startsWith("no-repeat"))) return false;
     const w = parseFloat(computed.width), h = parseFloat(computed.height);
     const wordmark = !clipped && (homeArtwork(element, w, h) ||
-      (w >= 32 && w <= 640 && h >= 10 && h <= 160 && wordmarkToken.test(`${element.id} ${element.className}`)));
+      (w >= 32 && w <= 640 && h >= 10 && h <= 160 && wordmarkToken.test(`${idOf(element)} ${classOf(element)}`)));
     const tinted = !wordmark && !clipped && /^invert\(0?\.\d+\)(?: (?:sepia|saturate|hue-rotate|brightness|contrast)\([-\d.]+(?:deg)?\))+$/.test(computed.filter);
-    if (!wordmark && ((!clipped && element.childElementCount) || !(w >= 8 && w <= 48 && h >= 8 && h <= 48))) return false;
+    if (!wordmark && ((!clipped && childCountOf(element)) || !(w >= 8 && w <= 48 && h >= 8 && h <= 48))) return false;
     if (computed.filter !== "none" && !tinted || colorsApi().parseColor(computed.backgroundColor)?.a !== 0 || isProductMedia(element)) return false;
-    if (wordmark && element.childElementCount && (!element.matches('a, [role="img"]') || element.querySelector("img, video, svg, button"))) return false;
-    if (element.textContent.trim() && !(wordmark && (element.localName === "a" || parseFloat(computed.textIndent) < -w))) return false;
+    if (wordmark && childCountOf(element) && (!element.matches('a, [role="img"]') || element.querySelector("img, video, svg, button"))) return false;
+    if (textOf(element).trim() && !(wordmark && (element.localName === "a" || parseFloat(computed.textIndent) < -w))) return false;
     if (clipped) {
-      const sheet = ctx.style(element.firstElementChild);
+      const sheet = ctx.style(firstChildOf(element));
       if (sheet.position !== "absolute" || sheet.filter !== "none" || !sheet.content.startsWith("url(") ||
           !(parseFloat(sheet.width) >= 2 * w || parseFloat(sheet.height) >= 2 * h)) return false;
     } else if (!wordmark && !tinted && !/(^|\s)-[\d.]+px/.test(computed.backgroundPosition)) {
@@ -1284,17 +1395,17 @@
         if (!(Number(header.match(/\bwidth=['"](\d+)/i)?.[1]) >= w * 2 || Number(header.match(/\bheight=['"](\d+)/i)?.[1]) >= h * 2)) return false;
       }
     }
-    const backdrop = backdropOf(element.parentElement, ctx);
+    const backdrop = backdropOf(parentOf(element), ctx);
     if (backdrop.image || staysLight(backdrop) || colorsApi().luminance(backdrop.color) <= .5) return false;
     return wordmark ? "logo" : "sprite";
   }
 
   function isLabelledRowIcon(element, computed, source) {
-    if (!/icon(?:[\W_]|$)/i.test(`${element.className} ${source}`)) return false;
+    if (!/icon(?:[\W_]|$)/i.test(`${classOf(element)} ${source}`)) return false;
     const w = parseFloat(computed.width), h = parseFloat(computed.height);
     if (!(w >= 12 && w <= 32 && h >= 12 && h <= 32) || isProductMedia(element)) return false;
-    for (let node = element.parentElement, depth = 0; node && depth < 3; node = node.parentElement, depth++) {
-      const text = node.textContent.trim();
+    for (let node = parentOf(element), depth = 0; node && depth < 3; node = parentOf(node), depth++) {
+      const text = textOf(node).trim();
       if (text) return text.length <= 40 && node.getElementsByTagName("img").length <= 2;
     }
     return false;
@@ -1316,7 +1427,7 @@
       if (length > 0 && length <= 40) return true;
     }
     return [owner.previousElementSibling, label].some(item =>
-      decorativeGlyph(item) || (item?.childElementCount === 1 && decorativeGlyph(item.firstElementChild)));
+      decorativeGlyph(item) || (item?.childElementCount === 1 && decorativeGlyph(firstChildOf(item))));
   }
 
   function isLabelledControlGlyph(element, computed) {
@@ -1330,8 +1441,8 @@
         !/avatar|profile|emoji/i.test(element.alt || ""))
       return computed.filter === "none" && getComputedStyle(control).filter === "none";
     if (!/\p{L}/u.test(element.alt || "")) return false;
-    for (let node = element.parentElement, depth = 0; node && depth < 3; node = node.parentElement, depth++) {
-      const text = node.textContent.trim();
+    for (let node = parentOf(element), depth = 0; node && depth < 3; node = parentOf(node), depth++) {
+      const text = textOf(node).trim();
       if (text) return control.contains(node) && text.length <= 40 && node.getElementsByTagName("img").length <= 2;
     }
     return false;
@@ -1342,12 +1453,12 @@
   // or extra layout measurements. Ordinary panels and standalone separators
   // do not have this nested thin-track shape.
   function isDataFill(element, computed, ctx, pseudo = false) {
-    if (computed.backgroundImage !== "none" || paintsInk(computed, pseudo ? undefined : element)) return false;
-    if (!pseudo && (element.childElementCount || element.textContent.trim())) return false;
+    if (computed.backgroundImage !== "none" || paintsInk(computed, pseudo ? undefined : element) || isCornerPatch(computed, ctx)) return false;
+    if (!pseudo && (childCountOf(element) || textOf(element).trim())) return false;
     if (!pseudo && element.matches("input, select, textarea")) return false;
     const paint = colorsApi().parseColor(computed.backgroundColor);
     if (!paint || paint.a < .08) return false;
-    const track = pseudo ? element : element.parentElement;
+    const track = pseudo ? element : parentOf(element);
     if (!track || track.matches("html, body, svg")) return false;
     if (pseudo && !track.matches('[role="progressbar"], [role="meter"], [role="img"]')) return false;
     const trackStyle = ctx.style(track);
@@ -1362,15 +1473,15 @@
   }
 
   function isThinDataTrack(element, computed, ctx) {
-    const count = element.childElementCount;
+    const count = childCountOf(element);
     if (count < 1 || count > 2 || computed.backgroundImage !== "none") return false;
     const w = parseFloat(computed.width), h = parseFloat(computed.height);
     const thickness = Math.min(w, h), length = Math.max(w, h);
     if (!(thickness > 0 && thickness <= 6 && length >= Math.max(24, 6 * thickness))) return false;
     const colors = colorsApi(), paint = colors.parseColor(computed.backgroundColor);
     if (!paint || paint.a < .5 || colors.chroma(paint) >= .15) return false;
-    if (paintsInk(computed, element) || element.textContent.trim()) return false;
-    return [...element.children].some(child => isDataFill(child, ctx.style(child), ctx));
+    if (paintsInk(computed, element) || textOf(element).trim()) return false;
+    return [...childrenOf(element)].some(child => isDataFill(child, ctx.style(child), ctx));
   }
 
   // A design system can put role="radio"/"checkbox" on the whole option card
@@ -1379,8 +1490,8 @@
   // so ordinary bordered elements never pay for the ancestor lookup.
   function stateMarkerHost(element, computed) {
     const width = parseFloat(computed.width), height = parseFloat(computed.height);
-    if (!(width >= 10 && width <= 28) || Math.abs(width - height) > 2 || element.textContent.trim()) return null;
-    const host = element.parentElement?.closest('[role="radio"], [role="checkbox"]') || hiddenChoiceBeside(element);
+    if (!(width >= 10 && width <= 28) || Math.abs(width - height) > 2 || textOf(element).trim()) return null;
+    const host = parentOf(element)?.closest('[role="radio"], [role="checkbox"]') || hiddenChoiceBeside(element);
     return host && !host.matches(':disabled, [aria-disabled="true"], [data-disabled]') ? host : null;
   }
 
@@ -1455,15 +1566,37 @@
     return luminance >= 0.08 && luminance <= 0.6 && !!stateMarkerHost(element, computed)?.matches('[aria-checked="true"], input:checked');
   }
 
+  // A tiny solid shape is ink, not a panel: slider dots, the square beside a
+  // menu entry. It keeps its contrast with what is behind it. Marks over a
+  // picture or a dark layer keep their paint; dark marks on a page turned
+  // black become light, with the strongest one still the strongest.
+  function smallMark(element, computed, ctx) {
+    if (childCountOf(element) || computed.backgroundImage !== "none" || textOf(element).trim()) return null;
+    const w = parseFloat(computed.width), h = parseFloat(computed.height);
+    if (!(w >= 4 && w <= 12 && h >= 4 && h <= 12) || isCornerPatch(computed, ctx)) return null;
+    const colors = colorsApi(), paint = colors.parseColor(computed.backgroundColor);
+    if (!paint || paint.a < .5 || colors.chroma(paint) > .15 || paintsInk(computed, element) || isStateMarker(element, computed) ||
+        SIDES.some(([side]) => computed[`border${side}Style`] !== "none" && parseFloat(computed[`border${side}Width`]) > 0) ||
+        element.closest('label, [role="switch"], [role="slider"], [role="progressbar"], [role="meter"], [role="option"], [role="radio"], [class*="swatch" i]')) return null;
+    const behind = backdropOf(parentAcrossShadow(element), ctx);
+    if (behind.image) return computed.backgroundColor;
+    if (!behind.color) return null;
+    const own = colors.luminance(paint), around = colors.luminance(behind.color);
+    const ratio = (Math.max(own, around) + .05) / (Math.min(own, around) + .05);
+    if (ratio < 3) return null;
+    if (own > around) return computed.backgroundColor;
+    return staysLight(behind) ? null : colors.mapForeground(paint, ratio >= 9 ? 1 : .66);
+  }
+
   // Some compact controls draw their icon with thin neutral background bars.
   // Measure authored width/height, so rotating a hamburger into a close glyph
   // does not turn its thin stroke into a square surface. Exclude separators,
   // text, artwork and bars outside a small semantic control.
   function isControlStroke(element, computed, ctx) {
-    if (element.childElementCount || element.textContent.trim() || computed.backgroundImage !== "none") return false;
+    if (childCountOf(element) || textOf(element).trim() || computed.backgroundImage !== "none") return false;
     const w = parseFloat(computed.width), h = parseFloat(computed.height);
     if (!((w >= 6 && w <= 64 && h > 0 && h <= 3) || (h >= 6 && h <= 64 && w > 0 && w <= 3))) return false;
-    const control = element.parentElement?.closest('button, [role="button"]');
+    const control = parentOf(element)?.closest('button, [role="button"]');
     if (!control) return false;
     const style = ctx.style(control), cw = parseFloat(style.width), ch = parseFloat(style.height);
     if (!(cw > 0 && cw <= 96 && ch > 0 && ch <= 96) || backdropOf(element, ctx).image) return false;
@@ -1476,20 +1609,20 @@
   // black. Bound this to compact, empty, rounded children or generated knobs
   // of semantic switches; generated knobs otherwise follow surface mapping.
   function namedSwitchPart(element) {
-    return /(?:^|[\s_-])(?:switch|toggle|slider)(?:$|[\s_-])/i.test(`${element.className} ${element.parentElement?.className || ""}`);
+    return /(?:^|[\s_-])(?:switch|toggle|slider)(?:$|[\s_-])/i.test(`${classOf(element)} ${parentOf(element)?.className || ""}`);
   }
 
   function checkboxSwitchTrack(control, ctx) {
     if (!control) return false;
     const checkbox = control.matches('input[type="checkbox"]') ? control :
-      Array.prototype.find.call(control.parentElement?.children || [], child => child.matches('input[type="checkbox"]'));
+      Array.prototype.find.call(parentOf(control) ? childrenOf(parentOf(control)) : [], child => child.matches('input[type="checkbox"]'));
     if (!checkbox || checkbox.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_PRECEDING) return false;
     const track = ctx.style(control), w = parseFloat(track.width), h = parseFloat(track.height);
     return h >= 12 && h <= 40 && w >= h * 1.4 && w <= 96 && (parseFloat(track.borderTopLeftRadius) >= h / 3 || namedSwitchPart(control));
   }
 
   function choiceRing(element, computed) {
-    if (computed.boxShadow === "none" || element.childElementCount || element.textContent.trim() || computed.backgroundImage !== "none") return null;
+    if (computed.boxShadow === "none" || childCountOf(element) || textOf(element).trim() || computed.backgroundImage !== "none") return null;
     const w = parseFloat(computed.width), h = parseFloat(computed.height);
     if (!(w >= 10 && w <= 24 && Math.abs(w - h) <= 1 && parseFloat(computed.borderTopLeftRadius) >= w / 2 - 1)) return null;
     const colors = colorsApi();
@@ -1511,13 +1644,13 @@
   }
 
   function hasSwitchInput(parent) {
-    return !!parent && Array.prototype.some.call(parent.children, child => child.matches('input[role="switch"]'));
+    return !!parent && Array.prototype.some.call(childrenOf(parent), child => child.matches('input[role="switch"]'));
   }
 
   function isOffSwitchTrack(element, computed, ctx) {
-    if (element.childElementCount > 1 || computed.backgroundImage !== "none") return false;
+    if (childCountOf(element) > 1 || computed.backgroundImage !== "none") return false;
     const h = parseFloat(computed.height), w = parseFloat(computed.width);
-    if (!(h >= 12 && h <= 40 && w >= 1.4 * h && w <= 96) || element.textContent.trim()) return false;
+    if (!(h >= 12 && h <= 40 && w >= 1.4 * h && w <= 96) || textOf(element).trim()) return false;
     if (element.getAttribute("role") !== "switch" && !checkboxSwitchTrack(element, ctx) &&
         !hasSwitchInput(element.previousElementSibling)) return false;
     const colors = colorsApi(), fill = colors.parseColor(computed.backgroundColor);
@@ -1527,15 +1660,15 @@
 
   function switchThumb(element, computed, ctx, pseudo = false) {
     if (ctx.mode === "crush" && !ctx.recolorLightRegions) return null;
-    if (!pseudo && element.childElementCount) return null;
-    if ((!pseudo && element.textContent.trim()) || computed.backgroundImage !== "none" ||
+    if (!pseudo && childCountOf(element)) return null;
+    if ((!pseudo && textOf(element).trim()) || computed.backgroundImage !== "none" ||
         (pseudo && computed.content !== '""' && computed.content !== "''")) return null;
     const w = parseFloat(computed.width), h = parseFloat(computed.height);
     if (!(w >= 8 && w <= 32 && h >= 8 && h <= 32 && w / h >= .5 && w / h <= 2 &&
         (parseFloat(computed.borderTopLeftRadius) >= Math.min(w, h) / 4 || (pseudo && namedSwitchPart(element))))) return null;
-    let control = pseudo ? element : element.parentElement;
-    if (!pseudo && control?.childElementCount === 1 && control.parentElement?.getAttribute("role") === "switch")
-      control = control.parentElement;
+    let control = pseudo ? element : parentOf(element);
+    if (!pseudo && control?.childElementCount === 1 && parentOf(control)?.getAttribute("role") === "switch")
+      control = parentOf(control);
     const role = control?.getAttribute("role");
     if (role !== "switch" &&
         !(control?.localName === "button" && (!pseudo || !role) && control.hasAttribute("aria-checked")) &&
@@ -1558,20 +1691,20 @@
   function siblingRadioMarker(element, computed, ctx) {
     if (ctx.mode === "crush" && !ctx.recolorLightRegions) return null;
     if (element.localName !== "span" && element.localName !== "div") return null;
-    if (element.childElementCount || element.textContent.trim() || computed.backgroundImage !== "none") return null;
+    if (childCountOf(element) || textOf(element).trim() || computed.backgroundImage !== "none") return null;
     const w = parseFloat(computed.width), h = parseFloat(computed.height);
     if (!(w >= 4 && w <= 20 && h >= 4 && h <= 20 && Math.abs(w - h) <= 1 &&
         parseFloat(computed.borderTopLeftRadius) >= Math.min(w, h) / 2)) return null;
     const colors = colorsApi(), paint = colors.parseColor(computed.backgroundColor);
     if (!paint || paint.a < .5 || colors.chroma(paint) > .15 || isProductMedia(element)) return null;
-    for (let scope = element.parentElement, depth = 0; scope && depth < 3; scope = scope.parentElement, depth++) {
+    for (let scope = parentOf(element), depth = 0; scope && depth < 3; scope = parentOf(scope), depth++) {
       if (hasMoreChildren(scope, 8)) continue;
-      const control = Array.from(scope.children).find(child => child.matches('input[type="radio"]'));
+      const control = Array.from(childrenOf(scope)).find(child => child.matches('input[type="radio"]'));
       if (!control) continue;
       if (!control.checked || control.matches(':disabled, [aria-disabled="true"]')) return null;
       const style = ctx.style(control), cw = parseFloat(style.width), ch = parseFloat(style.height);
       if (!(parseFloat(style.opacity) <= .05)) return null;
-      const ring = element.parentElement, ringStyle = ring && ring !== scope && ring.previousElementSibling === control && ctx.style(ring);
+      const ring = parentOf(element), ringStyle = ring && ring !== scope && ring.previousElementSibling === control && ctx.style(ring);
       const rw = ringStyle && parseFloat(ringStyle.width), rh = ringStyle && parseFloat(ringStyle.height);
       const boxed = cw <= 40 && ch <= 40 ? w <= cw * .8 && h <= ch * .8 :
         rw >= 10 && rw <= 28 && Math.abs(rw - rh) <= 2 && parseFloat(ringStyle.borderTopLeftRadius) >= rw / 2 - 1 && w <= rw * .8 && h <= rh * .8;
@@ -1623,14 +1756,14 @@
   // label color on the text inside. Read both where the page put them.
   function controlOfFace(element, ctx) {
     if (element.matches(LABELLED_CONTROL)) return element;
-    const control = element.parentElement?.closest(LABELLED_CONTROL);
+    const control = parentOf(element)?.closest(LABELLED_CONTROL);
     if (!control || surfaceInfo(ctx.style(control))) return null;
     const face = element.getBoundingClientRect(), box = control.getBoundingClientRect();
     return face.width >= box.width * .9 && face.height >= box.height * .9 ? control : null;
   }
 
   function labelInk(element, ctx) {
-    if (!element.childElementCount) return ctx.style(element).color;
+    if (!childCountOf(element)) return ctx.style(element).color;
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
     for (let seen = 0; seen < 12 && walker.nextNode(); seen++)
       if (walker.currentNode.data.trim() && walker.currentNode.parentElement.getClientRects().length) return ctx.style(walker.currentNode.parentElement).color;
@@ -1664,7 +1797,7 @@
     if (!face || face.a < .95) return null;
     const lightness = colors.luminance(face), dark = lightness < .08 && !(colors.chroma(face) > .3 && lightness > .02);
     if (!dark && !(lightness > .6 && colors.chroma(face) < .12) || dark && darkPage) return null;
-    if (!element.textContent.trim() && !element.matches("input")) return null;
+    if (!textOf(element).trim() && !element.matches("input")) return null;
     const control = controlOfFace(element, ctx);
     if (!control || paintsInk(computed, element)) return null;
     if (control.matches("button, input") && computed.backgroundColor === systemButtonFace(computed.colorScheme)) return null;
@@ -1675,19 +1808,19 @@
       !outside.image && (!outside.color || (lightness + .05) / (colors.luminance(outside.color) + .05) < 4)) return null;
     if (!dark && !isRestingLightControl(control, ctx)) return null;
     const box = element.getBoundingClientRect();
-    if (element.childElementCount && (element.querySelector("img,svg use") ||
+    if (childCountOf(element) && (element.querySelector("img,svg use") ||
         (box.width <= box.height * 1.25 || !element.innerText?.trim()) && element.querySelector("svg"))) return null;
     if (!(box.height >= 20 && box.height <= 88 && box.width >= 40 && box.width <= 480)) return null;
     return dark ? colors.liftControlFace(face) : colors.softenControlFace(face);
   }
 
   function statusMark(element, computed, paint) {
-    if (element.childElementCount || element.textContent.trim() || element.matches(TEXT_FIELD) || colorsApi().chroma(paint) < 0.1) return false;
+    if (childCountOf(element) || textOf(element).trim() || element.matches(TEXT_FIELD) || colorsApi().chroma(paint) < 0.1) return false;
     return Math.min(parseFloat(computed.width), parseFloat(computed.height)) <= 12;
   }
 
   function embeddedGraphicFace(element, computed) {
-    if (isTopFrame || !frameDocumentClear || innerHeight > 96 || !element.childElementCount ||
+    if (isTopFrame || !frameDocumentClear || innerHeight > 96 || !childCountOf(element) ||
         computed.backgroundImage !== "none" || parseFloat(computed.height) < innerHeight * .7 ||
         (!element.closest('button, [role="button"]') && !element.getRootNode().host?.matches('[role="button"]'))) return false;
     const colors = colorsApi(), bg = colors.parseColor(computed.backgroundColor);
@@ -1705,6 +1838,7 @@
   function decide(element, ctx) {
     const colors = colorsApi();
     const computed = ctx.style(element);
+    if (!computed.display) awaitingSlot.add(element);
     if (ctx.rememberInk) nativeInk.set(element, colors.parseColor(computed.color));
     else nativeInk.delete(element);
     const found = {};
@@ -1723,10 +1857,10 @@
     if (DARKENING_BLENDS.test(computed.mixBlendMode) && computed.position === "absolute") {
       const matte = colors.parseColor(computed.backgroundColor);
       if (matte && matte.a >= 0.5 && colors.luminance(matte) > 0.8 &&
-          element.parentElement?.querySelector(":scope > img, :scope > picture")) {
+          parentOf(element)?.querySelector(":scope > img, :scope > picture")) {
         // The kept matte stays light: text inside it must not be lightened.
         originalSurface.get(element).dark = false;
-        if (element.textContent.trim() && colors.parseColor(computed.color)?.a >= 0.08) found.fg = keptInk(computed, matte);
+        if (textOf(element).trim() && colors.parseColor(computed.color)?.a >= 0.08) found.fg = keptInk(computed, matte);
         return found;
       }
     }
@@ -1747,12 +1881,12 @@
     // a white search box (Bing) turns dark while its input keeps black ink.
     const stateRing = (localMode !== "crush" || ctx.recolorLightRegions) && choiceRing(element, computed);
     const lightIsland = nativeBackdrop && !nativeBackdrop.image && colors.luminance(nativeBackdrop.color) > 0.5 &&
-      ((colors.chroma(nativeBackdrop.color) < 0.1 && (stateRing || element.childElementCount || element.textContent.trim() || element.shadowRoot?.childElementCount ||
+      ((colors.chroma(nativeBackdrop.color) < 0.1 && (stateRing || childCountOf(element) || textOf(element).trim() || element.shadowRoot?.childElementCount ||
         element.matches(TEXT_FIELD))) ||
         (uiScope && !statusMark(element, computed, nativeBackdrop.color) && paintsSurfaceWithin(element, uiScope, ctx)));
-    const maskPlate = localMode === "crush" && ctx.recolorLightRegions && !element.childElementCount &&
+    const maskPlate = localMode === "crush" && ctx.recolorLightRegions && !childCountOf(element) &&
       computed.maskImage?.startsWith("url(") && parseFloat(computed.width) <= 64 && parseFloat(computed.height) <= 64 &&
-      backdropOf(element.parentElement, ctx);
+      backdropOf(parentOf(element), ctx);
     const recolorMask = maskPlate && !maskPlate.image && !staysLight(maskPlate) &&
       (maskPlate.dark || colors.luminance(maskPlate.color) < .15);
     const mode = lightIsland || recolorMask ? "oled" : localMode;
@@ -1765,16 +1899,16 @@
     if (computed.backgroundRepeat === "repeat" && computed.backgroundImage.startsWith("url(") &&
         /[/_.-]pattern(?:ed)?[_.-]/i.test(computed.backgroundImage) &&
         parseFloat(computed.width) >= innerWidth * .7 && parseFloat(computed.height) >= innerHeight * .5 &&
-        element.childElementCount && (mode === "oled" || mode === "soft")) found.img = "none";
+        childCountOf(element) && (mode === "oled" || mode === "soft")) found.img = "none";
     // A compact logo/avatar tile paints its artwork as a background image over
     // a light plate (Stack Overflow collectives). Its ink is authored for that
     // plate; a black plate hides dark logos. Keep the plate with its image.
     if (found.bg && /^url\([^)]*\)$/.test(computed.backgroundImage) && computed.backgroundRepeat.startsWith("no-repeat") &&
-        (!element.childElementCount && !element.textContent.trim() ||
-         element.matches("a, [role=img]") && wordmarkToken.test(`${element.className} ${element.id}`))) {
+        (!childCountOf(element) && !textOf(element).trim() ||
+         element.matches("a, [role=img]") && wordmarkToken.test(`${classOf(element)} ${idOf(element)}`))) {
       const w = parseFloat(computed.width), h = parseFloat(computed.height);
       const plate = colors.parseColor(computed.backgroundColor);
-      if (w >= 12 && h >= 12 && (w <= 64 && h <= 64 || w <= 120 && h <= 120 && wordmarkToken.test(element.className)) &&
+      if (w >= 12 && h >= 12 && (w <= 64 && h <= 64 || w <= 120 && h <= 120 && wordmarkToken.test(classOf(element))) &&
           plate?.a >= .5 && colors.luminance(plate) > .6) delete found.bg;
     }
     // Native dark dashboards distinguish raised cards with subtle shades.
@@ -1790,7 +1924,7 @@
         const height = parseFloat(computed.height);
         if (document.readyState === 'loading' && height < 64) parsingSurfaces.add(element);
         else parsingSurfaces.delete(element);
-        if ((element.childElementCount || element.textContent.trim()) &&
+        if ((childCountOf(element) || textOf(element).trim()) &&
             (height >= 64 || (height >= 32 && element.closest('form')?.querySelector('textarea, [contenteditable="true"]'))))
           found.bg = computed.backgroundColor;
       }
@@ -1825,7 +1959,7 @@
     if (thumb) found.bg = thumb;
     if ((mode === "oled" || mode === "soft" || ctx.recolorLightRegions) &&
         (found.bg || element.getAttribute("role") === "switch") && isOffSwitchTrack(element, computed, ctx))
-      found.bg = parseFloat(computed.opacity) < .6 && !element.childElementCount ? computed.backgroundColor : "rgb(100 100 108)";
+      found.bg = parseFloat(computed.opacity) < .6 && !childCountOf(element) ? computed.backgroundColor : "rgb(100 100 108)";
     if (computed.backgroundImage !== "none" && (mode === "oled" || mode === "soft")) {
       const image = checkImage(element, computed.backgroundImage);
       if (image) found.img = image;
@@ -1835,16 +1969,18 @@
     if (stateRing && (mode === "oled" || mode === "soft")) found.shadow = stateRing;
     if ((mode === "oled" || mode === "soft") && found.bg && checkedStateMarker(element, computed)) found.bg = computed.backgroundColor;
     // Its light inner dot is the same state ink, not a surface to darken.
-    if ((mode === "oled" || mode === "soft") && found.bg && !element.childElementCount && computed.backgroundImage === "none" &&
-        parseFloat(computed.width) <= 16 && parseFloat(computed.height) <= 16 && !element.textContent.trim()) {
-      const glyph = colors.parseColor(computed.backgroundColor), marker = element.parentElement;
+    if ((mode === "oled" || mode === "soft") && found.bg && !childCountOf(element) && computed.backgroundImage === "none" &&
+        parseFloat(computed.width) <= 16 && parseFloat(computed.height) <= 16 && !textOf(element).trim()) {
+      const glyph = colors.parseColor(computed.backgroundColor), marker = parentOf(element);
       if (glyph?.a >= .5 && colors.chroma(glyph) <= .15 && colors.luminance(glyph) > .8 && marker &&
           checkedStateMarker(marker, ctx.style(marker))) found.bg = colors.mapForeground(glyph, 1);
     }
+    const mark = (mode === "oled" || mode === "soft") && smallMark(element, computed, ctx);
+    if (mark) found.bg = mark;
     // Apple-style checkboxes hide the native input and paint its label cover.
     // That inset shadow is the control boundary, not a decorative dark shadow.
     if ((mode === "oled" || mode === "soft") && element.classList.contains("form-input__label__cover") &&
-        !element.childElementCount && !element.textContent.trim() && computed.backgroundImage === "none" &&
+        !childCountOf(element) && !textOf(element).trim() && computed.backgroundImage === "none" &&
         parseFloat(computed.width) >= 8 && parseFloat(computed.width) <= 32 &&
         parseFloat(computed.height) >= 8 && parseFloat(computed.height) <= 32) {
       const control = element.closest("label")?.control;
@@ -1860,7 +1996,7 @@
     // The read-only popularity component encodes a value with tiny filled and
     // empty circles. Preserve that state instead of mapping both to surfaces.
     if ((mode === "oled" || mode === "soft") && element.classList.contains("popularity-dots__dot") &&
-        !element.childElementCount && !element.textContent.trim() && computed.backgroundImage === "none" &&
+        !childCountOf(element) && !textOf(element).trim() && computed.backgroundImage === "none" &&
         parseFloat(computed.width) > 0 && parseFloat(computed.width) <= 12 &&
         parseFloat(computed.height) > 0 && parseFloat(computed.height) <= 12) {
       const owner = element.getRootNode().host || element.closest("apui-wc-popularity-dots");
@@ -1930,7 +2066,7 @@
           // farther down the page retain their own surface and shadow.
           (computed.boxShadow === 'none' || element.matches('header, [role="banner"]') ||
             /^(sticky|fixed)$/.test(computed.position) ||
-            (element.parentElement && /^(sticky|fixed)$/.test(ctx.style(element.parentElement).position)))) found.bg = '#000000';
+            (parentOf(element) && /^(sticky|fixed)$/.test(ctx.style(parentOf(element)).position)))) found.bg = '#000000';
     }
     // Full-width neutral navigation is page chrome, rather than a raised card.
     // Paint it opaque black so translucent flyouts cannot reveal a white page.
@@ -1947,8 +2083,8 @@
         const authored = computed.filter === "none" ? "" : computed.filter + " ";
         found["sprite-ink"] = `${authored}url("#oled-night-${artwork}-ink")`;
         ctx.inkScopes[artwork].add(element.getRootNode());
-      } else if (mode !== "crush" && computed.filter === "none" && !element.childElementCount && computed.backgroundImage.startsWith("url(") &&
-          !element.textContent.trim() && isControlAsset(element, computed, computed.backgroundImage)) found["asset-icon"] = "1";
+      } else if (mode !== "crush" && computed.filter === "none" && !childCountOf(element) && computed.backgroundImage.startsWith("url(") &&
+          !textOf(element).trim() && isControlAsset(element, computed, computed.backgroundImage)) found["asset-icon"] = "1";
     }
     if ((mode === "oled" || mode === "soft") && isDataFill(element, computed, ctx)) {
       found.bg = colors.mapDataPaint(colors.parseColor(computed.backgroundColor));
@@ -1965,17 +2101,17 @@
     if (bandFill?.a >= .95 && found.bg && colors.luminance(bandFill) > .75 &&
         computed.width === computed.height && parseFloat(computed.width) >= 28 && parseFloat(computed.width) <= 56 &&
         parseFloat(computed.borderRadius) >= parseFloat(computed.width) / 2 && computed.boxShadow === "none" &&
-        element.parentElement?.matches("button,[role=button]") && element.childElementCount === 1 && element.firstElementChild.localName === "svg")
+        parentOf(element)?.matches("button,[role=button]") && childCountOf(element) === 1 && firstChildOf(element).localName === "svg")
       found.shadow = "inset 0 0 0 1px rgb(140 140 148)";
     if (bandFill?.a >= .8 && found.bg && parseFloat(computed.width) <= 14 &&
         parseFloat(computed.width) === parseFloat(computed.height) && parseFloat(computed.width) >= 4 &&
         parseFloat(computed.borderTopLeftRadius) >= parseFloat(computed.width) / 2 &&
         statusMark(element, computed, bandFill) && !element.closest('[role="switch"],[role="radio"],[role="checkbox"]')) {
-      const plate = backdropOf(element.parentElement, ctx);
+      const plate = backdropOf(parentOf(element), ctx);
       if (!plate.image && !staysLight(plate)) found.bg = colors.mapDataPaint(bandFill);
     }
     if (bandFill && colors.mapBrandBand(bandFill, false) && parseFloat(computed.height) >= 120 &&
-        parseFloat(computed.width) >= document.documentElement.clientWidth * .7 && !paintsInk(computed, element) && !element.closest(CONTROL) && element.textContent.trim()) {
+        parseFloat(computed.width) >= document.documentElement.clientWidth * .7 && !paintsInk(computed, element) && !element.closest(CONTROL) && textOf(element).trim()) {
       const ink = colors.parseColor(computed.color);
       found.bg = colors.mapBrandBand(bandFill, !!ink && colors.luminance(ink) >= .4);
     }
@@ -1998,8 +2134,8 @@
       nativeSurface.face = colors.parseColor(face);
     }
     if (element.matches("input, textarea, select")) found.field = "1";
-    if (computed.maskImage?.startsWith("url(") && !element.childElementCount && parseFloat(computed.width) <= 64 && parseFloat(computed.height) <= 64) {
-      const plate = backdropOf(element.parentElement, ctx);
+    if (computed.maskImage?.startsWith("url(") && !childCountOf(element) && parseFloat(computed.width) <= 64 && parseFloat(computed.height) <= 64) {
+      const plate = backdropOf(parentOf(element), ctx);
       const face = plate.face || colors.parseColor(plate.mapped) || (!plate.dark && !plate.mapped && plate.color);
       const ink = colors.parseColor(computed.backgroundColor);
       if (!plate.image && face && colors.luminance(face) > .3 && ink?.a >= .8 && colors.luminance(ink) < .08) {
@@ -2014,6 +2150,11 @@
       if (nativeBackdrop?.image) {
         found.fg = computed.color;
         if (found.field && colors.luminance(colors.parseColor(computed.color) || ctx.pageColor) < .4) found.cover = "rgb(232 240 254)";
+      }
+      mapPageCovers(element, computed, ctx, mode, found);
+      if (ctx.generated(element)) for (const pseudo of ["before", "after"]) {
+        const style = getComputedStyle(element, `::${pseudo}`);
+        if (/^(["'])\s*\1$/.test(style.content)) mapPageCovers(element, style, ctx, mode, found, pseudo);
       }
       const text = colors.parseColor(computed.color);
       // A dark panel inside a bright channel accent must keep its own
@@ -2037,11 +2178,11 @@
           // Keep actual text, controls, generated paint and uncertain scopes.
           const structural = !ctx.rememberInk && element instanceof HTMLElement &&
             (largeScopes.has(element) || element === document.body || element === document.documentElement) &&
-            element.childElementCount && !element.localName.includes('-') && !element.shadowRoot &&
+            childCountOf(element) && !element.localName.includes('-') && !element.shadowRoot &&
             !element.assignedSlot && !element.hasAttribute('part') && element.localName !== 'slot' &&
             computed.display !== 'list-item' && !element.matches(CONTROL) &&
             !element.isContentEditable && !paintsInk(computed, element) &&
-            !Array.from(element.childNodes).some(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+            !Array.from(childNodesOf(element)).some(node => node.nodeType === Node.TEXT_NODE && textOf(node).trim());
           const generated = structural && ['::before', '::after'].some(pseudo => {
             const content = getComputedStyle(element, pseudo).content;
             return content && content !== 'none' && content !== 'normal';
@@ -2092,7 +2233,10 @@
       }
       return found;
     }
-    if (DARKENING_BLENDS.test(computed.mixBlendMode)) found.blend = "normal";
+    if (DARKENING_BLENDS.test(computed.mixBlendMode)) {
+      found.blend = "normal";
+      if (isBlankLayer(element) && isPaleSheet(element, computed)) found.bg = "rgba(0, 0, 0, 0)";
+    }
     let visibleControlBoundary;
     for (const [side, key] of SIDES) {
       if (computed[`border${side}Width`] === "0px" || computed[`border${side}Style`] === "none") continue;
@@ -2119,12 +2263,19 @@
           parseFloat(computed.height) === parseFloat(computed.borderTopWidth) + parseFloat(computed.borderBottomWidth)) &&
           parseFloat(computed[`border${side}Width`]) <= 10 && element.closest('button,a,[role="button"],[aria-expanded]') &&
           SIDES.some(([s]) => parseFloat(computed[`border${s}Width`]) > 0 && colors.parseColor(computed[`border${s}Color`])?.a === 0)) {
-        const plate = backdropOf(element.parentElement, ctx);
+        const plate = backdropOf(parentOf(element), ctx);
         if (!plate.image && !staysLight(plate)) found[key] = colors.mapForeground(edge, 1);
         continue;
       }
       const border = colors.mapBorder(edge);
       if (border) found[key] = border;
+      // The light outline IS the button when it has no face of its own over a
+      // picture or a dark layer. Dimming it to a separator loses the button.
+      if (border && edge.a >= .8 && !(surface?.a >= .08) && (mode === "oled" || mode === "soft") && computed.backgroundImage === "none" &&
+          colors.chroma(edge) <= .15 && colors.luminance(edge) > .6 && element.matches('a, button, [role="button"]')) {
+        const behind = backdropOf(parentAcrossShadow(element), ctx);
+        if (behind.image || behind.color && colors.luminance(behind.color) < .18) found[key] = computed[`border${side}Color`];
+      }
       // Small form-control boundaries need stronger contrast than decorative
       // separators. Do not make the page's ordinary borders this bright.
       if (visibleControlBoundary) {
@@ -2136,6 +2287,8 @@
       const outline = colors.mapBorder(colors.parseColor(computed.outlineColor));
       if (outline) found.outline = outline;
     }
+    if (mode === "oled" && isCornerCover(computed) && isBlankLayer(element) && !backdropOf(parentOf(element), ctx).image)
+      mapPageCovers(element, computed, ctx, mode, found);
     let generatedInk = false;
     for (const pseudo of (ctx.generated(element) ? ["before", "after"] : [])) {
       const pseudoStyle = getComputedStyle(element, `::${pseudo}`);
@@ -2145,9 +2298,9 @@
         if (pseudoStyle.backgroundImage.startsWith("url(") && pseudoStyle.filter === "none" &&
             colors.parseColor(pseudoStyle.backgroundColor)?.a === 0 && /^["']{2}$/.test(pseudoStyle.content)) {
           const w = parseFloat(pseudoStyle.width), h = parseFloat(pseudoStyle.height);
-          const logo = wordmarkToken.test(`${element.className} ${element.id}`);
+          const logo = wordmarkToken.test(`${classOf(element)} ${idOf(element)}`);
           if (w >= 8 && h >= 8 && (logo ? w <= 640 && h <= 160 : w <= 56 && h <= 56 &&
-              (element.closest('a,button,[role="button"]') || /icon/i.test(element.className)))) {
+              (element.closest('a,button,[role="button"]') || /icon/i.test(classOf(element))))) {
             const plate = backdropOf(element, ctx);
             if (!plate.image && !staysLight(plate) && colors.luminance(plate.color) > .5) {
               const kind = logo ? "logo" : "glyph";
@@ -2156,10 +2309,12 @@
             }
           }
         }
+        if (mode === "oled" && isCornerCover(pseudoStyle) && /^["']{2}$/.test(pseudoStyle.content) && !backdropOf(element, ctx).image)
+          mapPageCovers(element, pseudoStyle, ctx, mode, found, pseudo);
         mapInsetChoice(element, pseudoStyle, pseudo, found);
         mapCheckStroke(element, pseudoStyle, pseudo, found);
-        if ((pseudoStyle.transform !== "none" || pseudoStyle.rotate !== "none") && !element.childElementCount &&
-            !element.textContent.trim() && element.closest('button,a,[role="button"],[aria-expanded]')) {
+        if ((pseudoStyle.transform !== "none" || pseudoStyle.rotate !== "none") && !childCountOf(element) &&
+            !textOf(element).trim() && element.closest('button,a,[role="button"],[aria-expanded]')) {
           const w = parseFloat(pseudoStyle.width), h = parseFloat(pseudoStyle.height);
           const paint = colors.parseColor(pseudoStyle.backgroundColor);
           if (Math.min(w, h) > 0 && Math.min(w, h) <= 3 && Math.max(w, h) <= 18 && paint?.a >= .5) {
@@ -2190,6 +2345,7 @@
           found[`${pseudo}-bg`] = colors.mapDataPaint(colors.parseColor(pseudoStyle.backgroundColor));
           found.data = "1";
         }
+        if (isPaleSheet(element, pseudoStyle)) found[`${pseudo}-bg`] = "rgba(0, 0, 0, 0)";
         // A custom radio's generated dot is state ink, not another surface.
         // Keep its authored geometry and state; repair only a small neutral
         // filled marker on a selected, site-drawn radio/checkbox.
@@ -2254,9 +2410,9 @@
     // A proven simple scope keeps inherited ink so newly streamed plain text
     // can reuse it without a measured paint batch on every animation frame.
     if (!ctx.rememberInk && (largeScopes.has(element) || element === document.body || element === document.documentElement) &&
-        element.childElementCount && !element.localName.includes('-') && !generatedInk &&
+        childCountOf(element) && !element.localName.includes('-') && !generatedInk &&
         computed.display !== 'list-item' && !element.matches(CONTROL) &&
-        !element.isContentEditable && !Array.from(element.childNodes).some(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim()))
+        !element.isContentEditable && !Array.from(childNodesOf(element)).some(node => node.nodeType === Node.TEXT_NODE && textOf(node).trim()))
       delete found.fg;
     if (lightened && found.fg && computed.textShadow !== "none") {
       const shade = darkTextShadow(computed.textShadow, colors);
@@ -2301,7 +2457,7 @@
   function importantInk(element, ctx) {
     const memo = ctx.importantInk ??= new Map(), chain = [];
     let node = element, result = false;
-    for (; node instanceof HTMLElement; node = node.parentElement) {
+    for (; node instanceof HTMLElement; node = parentOf(node)) {
       if (memo.has(node)) { result = memo.get(node); break; }
       chain.push(node);
       if (ownStyle(node).getPropertyPriority("color") === "important" && !ownStyle(node).getPropertyValue("-webkit-text-fill-color")) { result = true; break; }
@@ -2423,7 +2579,7 @@
     };
     const computed = ctx.style(use);
     let state = { color: ctx.style(svg).color, fill: computed.fill, stroke: computed.stroke, fillFixed: true, strokeFixed: true };
-    const ancestry = []; for (let node = target.parentElement; node && ancestry.length < 16; node = node.parentElement) { ancestry.unshift(node); if (node.localName === "svg") break; }
+    const ancestry = []; for (let node = parentOf(target); node && ancestry.length < 16; node = parentOf(node)) { ancestry.unshift(node); if (node.localName === "svg") break; }
     for (const node of ancestry) state = visit(node, state, false) || state;
     visit(target, state);
     if (unknown || !paints.length || paints.some(p => colors.chroma(p.color) > .1)) return null;
@@ -2432,12 +2588,12 @@
 
   function hasAuthoredIconInversion(svg, rect, ctx) {
     let inverted = false;
-    for (let owner = svg, depth = 0; owner && depth < 5; owner = owner.parentElement, depth++) {
+    for (let owner = svg, depth = 0; owner && depth < 5; owner = parentOf(owner), depth++) {
       const style = ctx.style(owner);
       if (owner !== svg) {
         // Only transparent, icon-sized wrappers participate. A filtered card
         // or page also transforms its backdrop and is a different paint seam.
-        if (owner.childElementCount !== 1 || owner.textContent.trim()) break;
+        if (childCountOf(owner) !== 1 || textOf(owner).trim()) break;
         const background = colorsApi().parseColor(style.backgroundColor);
         if (background?.a > 0) break;
         const bounds = owner.getBoundingClientRect();
@@ -2461,9 +2617,9 @@
     return rect.height > 0 && rect.height <= 64 && rect.width >= 2 * rect.height && rect.width <= 420;
   };
   function soleSvg(item) {
-    for (let node = item, depth = 0; node && depth < 4; node = node.firstElementChild, depth++) {
+    for (let node = item, depth = 0; node && depth < 4; node = firstChildOf(node), depth++) {
       if (node.localName === "svg") return node;
-      if (node.childElementCount !== 1) return null;
+      if (childCountOf(node) !== 1) return null;
     }
     return null;
   }
@@ -2508,7 +2664,7 @@
     }
     if (rect.width > 48) return false;
     let item = svg;
-    for (let depth = 0; depth < 3 && item.parentElement?.childElementCount === 1; depth++) item = item.parentElement;
+    for (let depth = 0; depth < 3 && parentOf(item)?.childElementCount === 1; depth++) item = parentOf(item);
     return repeatedMark(item, glyphKey);
   }
 
@@ -2549,10 +2705,10 @@
 
   function inInlineLogoWall(svg) {
     let item = svg;
-    for (let depth = 0; depth < 4 && item.parentElement?.childElementCount === 1; depth++) item = item.parentElement;
-    const row = item.parentElement;
+    for (let depth = 0; depth < 4 && parentOf(item)?.childElementCount === 1; depth++) item = parentOf(item);
+    const row = parentOf(item);
     if (!row || row === document.body || row === document.documentElement) return false;
-    let peers = 0, child = row.firstElementChild;
+    let peers = 0, child = firstChildOf(row);
     for (let read = 0; child && read < 12; child = child.nextElementSibling, read++) {
       if (child.localName === item.localName && wideSvg(soleSvg(child)) && ++peers >= 3) return true;
     }
@@ -2574,7 +2730,7 @@
     const control = svg.closest("button,[role=button]");
     if (!control || control.childElementCount < 2 || control.childElementCount > 6 ||
         parseFloat(ctx.style(control).width) > 80 || parseFloat(ctx.style(control).height) > 80) return false;
-    for (let layer = control.firstElementChild; layer && !layer.contains(svg); layer = layer.nextElementSibling) {
+    for (let layer = firstChildOf(control); layer && !layer.contains(svg); layer = layer.nextElementSibling) {
       const style = ctx.style(layer);
       if (style.position !== "absolute" || +style.opacity < .8 || style.visibility !== "visible") continue;
       const shape = layer.querySelector("path,rect,circle");
@@ -2610,7 +2766,7 @@
           rect.width <= 640 && rect.height <= 120 && wordmarkToken.test(svg.getAttribute("class") || "") && svg.closest('a'))) {
       const control = svg.closest('button,a,[role="button"]');
       if (!control.querySelector("picture,img,video,canvas")) {
-        for (let node = control, depth = 0; node && depth < 8; node = node.parentElement, depth++) {
+        for (let node = control, depth = 0; node && depth < 8; node = parentOf(node), depth++) {
           if (ctx.style(node).backgroundImage !== "none") break;
           const plate = originalSurface.get(node);
           if (!plate) continue;
@@ -2621,7 +2777,7 @@
     }
     if (svgBackdrop.image && rect.width <= 32 && rect.height <= 32 && !isProductMedia(svg) &&
         /(?:^|[\s_-])icon(?:$|[\s_-])/i.test(svg.getAttribute("class") || "")) {
-      for (let node = svg.parentElement, depth = 0; node && depth < 6; node = node.parentElement, depth++) {
+      for (let node = svg.parentElement, depth = 0; node && depth < 6; node = parentOf(node), depth++) {
         const panel = originalSurface.get(node);
         if (!panel) continue;
         if (panel.image && panel.darkenedBase) svgBackdrop = { color: panel.darkenedBase, dark: true };
@@ -2651,15 +2807,15 @@
           rect.width <= 120 && rect.height <= 120 && svg.matches('[itemprop~="logo"], [aria-label*="logo" i]') ||
           rect.width <= 160 && svg.closest('header a[href], [role="banner"] a[href]'))) {
       let isolated = true;
-      for (let owner = svg, depth = 0; owner && depth < 5; owner = owner.parentElement, depth++) {
-        if (owner !== svg && owner.childElementCount !== 1) isolated = false;
+      for (let owner = svg, depth = 0; owner && depth < 5; owner = parentOf(owner), depth++) {
+        if (owner !== svg && childCountOf(owner) !== 1) isolated = false;
         if (depth >= 4 && !isolated) break;
         const named = owner.matches('[itemprop~="logo"], [aria-label*="logo" i], [data-oled-night-logo]') ||
-          wordmarkToken.test(`${owner.id} ${owner.getAttribute("class") || ""}`) ||
+          wordmarkToken.test(`${idOf(owner)} ${owner.getAttribute("class") || ""}`) ||
           /[a-z](?:Wordmark|Logo)(?=$|[A-Z_ -])/.test(owner.getAttribute("class") || "");
         const home = owner.localName === "a" && (isolated || (depth < 3 && rect.width <= 420 && rect.height <= 64)) &&
           (owner.href === `${location.origin}/` || owner.matches('[rel~="home"], [aria-label~="home" i], .home')) &&
-          owner.textContent.trim() === svg.textContent.trim();
+          textOf(owner).trim() === svg.textContent.trim();
         if (named || home) {
           compactLogo = !svg.querySelector("image, foreignObject") && !isProductMedia(svg);
           break;
@@ -2672,9 +2828,9 @@
       const owner = svg.parentElement;
       compactLogo = !!owner && (owner.matches("h1,h2,h3,h4,[role=heading]") ||
         (rect.height <= 40 && /(?:^|[\s_-])title(?:[\s_-]|$)/i.test(owner.getAttribute("class") || "")) ||
-        (owner.localName === "a" && owner.childElementCount === 1 && !owner.innerText?.trim() && owner.hasAttribute("href") && !owner.hash && rect.width >= 3 * rect.height) ||
+        (owner.localName === "a" && childCountOf(owner) === 1 && !owner.innerText?.trim() && owner.hasAttribute("href") && !owner.hash && rect.width >= 3 * rect.height) ||
         owner.localName === "a" && (owner.href === location.origin + "/" || owner.hasAttribute("aria-label")) &&
-        (owner.childElementCount === 1 || owner.closest("h1,header,[role=banner]") !== null));
+        (childCountOf(owner) === 1 || owner.closest("h1,header,[role=banner]") !== null));
     }
     const marks = !nativeIcon && !compactLogo && !staysLight(svgBackdrop) && colors.luminance(svgBackdrop.color) > .5 && repeatedGlyphs(svg, rect);
     const icon = (rect.width <= 64 && rect.height <= 64) || compactLogo || marks ||
@@ -2738,7 +2894,7 @@
             if (!color || /^url\(/i.test(paint) || colors.chroma(color) > .1) neutral = false;
             if (color && color.a >= .5) paints.push(color);
             let authored = '';
-            for (let node = part, depth = 0; node && depth < 16; node = node.parentElement, depth++) {
+            for (let node = part, depth = 0; node && depth < 16; node = parentOf(node), depth++) {
               authored = ownStyle(node)?.[name] || node.getAttribute(name) || '';
               if (authored || node === svg) break;
             }
@@ -2791,6 +2947,25 @@
     const paleToDark = (color) => (!darkBackdrop && color && color.a >= 0.08 && colors.luminance(color) > 0.6 && colors.chroma(color) < 0.25
       ? colors.mapBackground(color, mode) : null);
     const keepArt = !icon && !dataChart && nativeIllustration(svg, ctx, colors, rect);
+    // A drawing with several text labels is a chart or diagram even when nothing
+    // names it one. Its near-black points and lines are the ink on a light plot,
+    // so they must turn light with the labels. Large dark tiles stay dark: they
+    // are surfaces that carry their own light text.
+    const labelledPlot = !icon && !dataChart && !keepArt && !darkBackdrop && !staysLight(svgBackdrop) &&
+      svg.querySelectorAll("text").length >= 3;
+    const nearBlack = color => color && color.a >= .5 && colors.luminance(color) < .1;
+    const plotPoint = part => {
+      if (part.closest("marker")) return true;
+      const box = part.getBoundingClientRect();
+      return box.width <= 24 && box.height <= 24;
+    };
+    // Labels drawn over data carry an outline in the page color. Once the page
+    // is dark a pale outline turns light text into a solid white blob.
+    const labelHalo = (computed, found) => {
+      const ink = colors.parseColor(computed.fill);
+      const halo = ink && colors.luminance(ink) < .5 ? paleToDark(colors.parseColor(computed.stroke)) : null;
+      if (halo) found.stroke = halo;
+    };
     const tintedPlate = icon && !darkBackdrop && svgBackdrop.dark !== false && svgBackdrop.color?.a >= .5 &&
       colors.luminance(svgBackdrop.color) > .5 && colors.chroma(svgBackdrop.color) > .12;
     const plateInk = color => tintedPlate && color && color.a >= .08 && colors.luminance(color) < .25 && colors.chroma(color) > .15 ?
@@ -2858,6 +3033,7 @@
       } else if (!dataChart && (part.localName === "text" || part.localName === "tspan") && !staysLight(svgBackdrop)) {
         const fill = colors.mapIconPaint(colors.parseColor(computed.fill));
         if (fill) found.fill = fill;
+        labelHalo(computed, found);
       } else if (keepArt && part === svg) {
         found.fg = computed.color;
       } else if (part.localName === "stop") {
@@ -2873,6 +3049,11 @@
           found.data = "1";
           const stroke = colors.mapDataPaint(colors.parseColor(computed.stroke));
           if (stroke) found.stroke = stroke;
+          if (part.localName === "text") labelHalo(computed, found);
+        } else if (labelledPlot && /^(rect|path|line|polyline|polygon|circle|ellipse)$/.test(part.localName)) {
+          const ink = colors.parseColor(computed.fill), line = colors.parseColor(computed.stroke);
+          if (nearBlack(ink) && plotPoint(part)) found.fill = colors.mapIconPaint(ink) || found.fill;
+          if (nearBlack(line)) found.stroke = colors.mapIconPaint(line) || found.stroke;
         }
       }
       out.push([part, found]);
@@ -2900,6 +3081,7 @@
   // All output stays inside SourceGraphic's alpha, so there is no outside glow.
   function ensureInkFilter(scope, kind) {
     if (scope.querySelector(`[data-oled-night-logo-filter="${kind}"]`)) return;
+    const logo = kind === "logo" || kind === "block" || kind === "line";
     const ns = 'http://www.w3.org/2000/svg';
     const node = (name, attrs) => {
       const element = document.createElementNS(ns, name);
@@ -2910,7 +3092,7 @@
     svg.style.cssText = 'position:absolute;top:0;left:0;pointer-events:none;overflow:hidden';
     const filter = node('filter', {id:`oled-night-${kind}-ink`, x:'0', y:'0', width:'1', height:'1', primitiveUnits:'objectBoundingBox', 'color-interpolation-filters':'sRGB'});
     const add = (name, attrs) => filter.append(node(name, attrs));
-    const source = kind === "logo" ? "SourceGraphic" : "opaque";
+    const source = logo ? "SourceGraphic" : "opaque";
     if (source === "opaque") add('feColorMatrix', {in:'SourceGraphic', type:'matrix', values:'1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 1', result:'opaque'});
     add('feColorMatrix', {in:source, type:'saturate', values:'0', result:'gray'});
     add('feBlend', {in:source, in2:'gray', mode:'difference', result:'chroma'});
@@ -2927,9 +3109,17 @@
     add('feComposite', {in:'neutral', in2:source, operator:'in', result:'neutralPaint'});
     // A filled icon/photographic plate has a broad neutral interior. Thin ink
     // has none. Expand any surviving interior to veto the entire image lift.
-    if (kind === "logo") {
+    if (logo) {
       add('feMorphology', {in:'neutralPaint', operator:'erode', radius:'.04 .24', result:'plateCore'});
       add('feMorphology', {in:'plateCore', operator:'dilate', radius:'1', result:'plate'});
+      // A "block" logo is a black plate with see-through lettering. It is
+      // lifted too, unless the lettering is painted in a light color.
+      if (kind === "block") {
+        add('feColorMatrix', {in:source, type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1.063 3.576 .361 0 -3', result:'light'});
+        add('feComposite', {in:'light', in2:source, operator:'in', result:'lightInk'});
+        add('feMorphology', {in:'lightInk', operator:'dilate', radius:'1', result:'lit'});
+        add('feComposite', {in:'plate', in2:'lit', operator:'in', result:'plate'});
+      }
       add('feColorMatrix', {in:'plate', type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1 1', result:'noPlate'});
     }
     // An opaque illustration carries its own background, including when its
@@ -2937,6 +3127,14 @@
     add('feColorMatrix', {in:'SourceAlpha', type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1 1', result:'gaps'});
     add('feMorphology', {in:'gaps', operator:'dilate', radius:'1', result:'hasGaps'});
     add('feComposite', {in:kind === "glyph" ? source : "noPlate", in2:'hasGaps', operator:'in', result:'sparse'});
+    // A photo with rounded corners has gaps too, but its middle is solid. A
+    // line icon is see-through between its lines.
+    if (kind === "line" || kind === "block") {
+      add('feColorMatrix', {in:'SourceAlpha', type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 20 -19', result:'solid'});
+      add('feMorphology', {in:'solid', operator:'erode', radius:'.25', result:'middle'});
+      add('feMorphology', {in:'middle', operator:'dilate', radius:'1', result:'filled'});
+      add('feComposite', {in:'sparse', in2:'filled', operator:'out', result:'sparse'});
+    }
     add('feColorMatrix', {in:source, type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1.2756 -4.2912 -.4332 0 2', result:'dark'});
     add('feComposite', {in:'dark', in2:'neutralPaint', operator:'in', result:'ink'});
     add('feComposite', {in:'ink', in2:'sparse', operator:'in', result:'eligible'});
@@ -2944,19 +3142,19 @@
     add('feColorMatrix', {in:'eligible', type:'matrix', values:`0 0 0 0 ${ink} 0 0 0 0 ${ink} 0 0 0 0 ${ink} 0 0 0 1 0`, result:'lift'});
     // Very dark blue/burgundy ink also needs light. Limit this curve by source
     // luminance, so bright brand accents retain their original painted pixels.
-    add('feColorMatrix', {in:source, type:'matrix', values:`0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 ${kind === 'logo' ? '-1.063 -3.576 -.361 0 2.3' : '-1.7008 -5.7216 -.5776 0 2.5'}`, result:'darkColor'});
+    add('feColorMatrix', {in:source, type:'matrix', values:`0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 ${logo ? '-1.063 -3.576 -.361 0 2.3' : '-1.7008 -5.7216 -.5776 0 2.5'}`, result:'darkColor'});
     const peaks = node('feComponentTransfer', {in:source, result:'peaks'});
-    for (const channel of ['R','G','B']) peaks.append(node('feFunc'+channel, {type:'gamma', amplitude:'1', exponent:kind === 'logo' ? '7' : '4', offset:'0'}));
+    for (const channel of ['R','G','B']) peaks.append(node('feFunc'+channel, {type:'gamma', amplitude:'1', exponent:logo ? '7' : '4', offset:'0'}));
     filter.append(peaks);
     add('feColorMatrix', {in:'peaks', type:'matrix', values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -5 -5 -5 0 1.3', result:'lowPeak'});
     add('feComposite', {in:'darkColor', in2:'lowPeak', operator:'in', result:'darkInk'});
     add('feComposite', {in:'darkInk', in2:'sparse', operator:'in', result:'colorMask'});
     const brighter = node('feComponentTransfer', {in:source, result:'brighter'});
-    for (const channel of ['R','G','B']) brighter.append(node('feFunc'+channel, {type:'linear', slope:kind === 'logo' ? '.36' : '.53', intercept:kind === 'logo' ? '.64' : '.47'}));
+    for (const channel of ['R','G','B']) brighter.append(node('feFunc'+channel, {type:'linear', slope:logo ? '.36' : '.53', intercept:logo ? '.64' : '.47'}));
     filter.append(brighter);
     add('feComposite', {in:'brighter', in2:'colorMask', operator:'in', result:'colorLift'});
-    add('feComposite', {in:'colorLift', in2:'SourceGraphic', operator:kind === "logo" ? 'over' : 'atop', result:'colorBase'});
-    add('feComposite', {in:'lift', in2:'colorBase', operator:kind === "logo" ? 'over' : 'atop'});
+    add('feComposite', {in:'colorLift', in2:'SourceGraphic', operator:logo ? 'over' : 'atop', result:'colorBase'});
+    add('feComposite', {in:'lift', in2:'colorBase', operator:logo ? 'over' : 'atop'});
     svg.append(filter);
     (scope === document ? document.body || document.documentElement : scope).append(svg);
   }
@@ -2970,10 +3168,10 @@
   function inLogoWall(img) {
     if (!svgImage(img)) return false;
     for (const item of [img, img.parentElement]) {
-      if (!item?.parentElement || (item !== img && item.childElementCount !== 1)) continue;
-      let peers = 0, wide = 0, child = item.parentElement.firstElementChild;
+      if (!(item && parentOf(item)) || (item !== img && item.childElementCount !== 1)) continue;
+      let peers = 0, wide = 0, child = parentOf(item).firstElementChild;
       for (let read = 0; child && read < 12; child = child.nextElementSibling, read++) {
-        const peer = child.localName === "img" ? child : child.childElementCount === 1 ? child.firstElementChild : null;
+        const peer = child.localName === "img" ? child : child.childElementCount === 1 ? firstChildOf(child) : null;
         if (!svgImage(peer)) continue;
         peers++;
         const rect = peer.getBoundingClientRect();
@@ -3004,7 +3202,7 @@
     const context = canvas.getContext("2d", { willReadFrequently: true });
     context.drawImage(img, 0, 0, w, h);
     const data = context.getImageData(0, 0, w, h).data;
-    let clear = 0, solid = 0, light = 0, colorful = 0, muted = 0;
+    let clear = 0, solid = 0, light = 0, colorful = 0, muted = 0, black = 0;
     for (let i = 0; i < data.length; i += 4) {
       const alpha = data[i + 3];
       if (alpha < 16) { clear++; continue; }
@@ -3015,9 +3213,10 @@
           colorsApi().luminance({r: data[i], g: data[i+1], b: data[i+2]}) >= .1)) light++;
       if (max - min > 60) colorful++;
       if (max <= 175 && min < 90) muted++;
+      if (max < 110 && colorsApi().luminance({r: data[i], g: data[i+1], b: data[i+2]}) < .04) black++;
     }
     const total = w * h;
-    const sample = { clear, solid, light, colorful, muted, total };
+    const sample = { clear, solid, light, colorful, muted, black, total };
     if (reusable) inlineLogoSamples.set(source, sample);
     return sample;
   }
@@ -3035,9 +3234,9 @@
     if (/(?:^|[\W_])(?:icons?|ico|picto|checkmark|check|arrow|menu|search|burger|phone|download|settings)(?:[\W_]|$)/i.test(label)) return true;
     if (/icon(?:img)?(?:$|[\s_-])/i.test(label)) return true;
     if (!action) return false;
-    if (img.width <= 32 && img.height <= 32) return !!action.textContent.trim() || /\.(?:svg|png)$/i.test(path);
+    if (img.width <= 32 && img.height <= 32) return !!textOf(action).trim() || /\.(?:svg|png)$/i.test(path);
     return !img.alt && img.parentElement === action && /\.(?:svg|png)$/i.test(path) &&
-      (action.childElementCount === 1 || action.childElementCount === 2 && img.width === img.height && action.textContent.trim().length <= 160);
+      (childCountOf(action) === 1 || childCountOf(action) === 2 && img.width === img.height && textOf(action).trim().length <= 160);
   }
 
   function checkLogo(img, ctx) {
@@ -3157,9 +3356,9 @@
   };
   const styleViews = new Map();
   function ownStyle(element) {
-    if (pageBlocksStyles || attributeStyles === false) return element.style;
+    if (pageBlocksStyles || attributeStyles === false) return styleOf(element);
     const text = element.getAttribute("style") || "";
-    if (text.length > 1024) return element.style;
+    if (text.length > 1024) return styleOf(element);
     let view = styleViews.get(text);
     if (!view) {
       if (styleViews.size >= 4096) styleViews.clear();
@@ -3174,7 +3373,7 @@
   function writeInline(element, changes) {
     if (!changes.size) return;
     if (!attributeStylesApply()) {
-      for (const [name, value] of changes) if (value === null) element.style.removeProperty(name); else element.style.setProperty(name, value);
+      for (const [name, value] of changes) if (value === null) styleOf(element).removeProperty(name); else styleOf(element).setProperty(name, value);
       return;
     }
     const draft = (inlineDraft ||= document.createElement("div")).style;
@@ -3216,6 +3415,7 @@
     inlineStyles.set(element, inlineSignature(element));
     element.removeAttribute(SHARED_BG);
     if (same) return;
+    restyleWrites?.add(element);
     const keys = Object.keys(found);
     const signature = signatureOf(found);
     if (rulePaint.has(element)) {
@@ -3329,14 +3529,14 @@
     const image = picture ? node.querySelector("img") : node.localName === "img" ? node : null;
     if (image) list.images.add(image);
     const box = picture ? node : image?.parentElement?.localName === "picture" ? image.parentElement : image;
-    const wrapper = box ? box.parentElement : node;
+    const wrapper = box ? parentOf(box) : node;
     if (wrapper?.localName.includes("-") && wrapper.childElementCount === 1 &&
         wrapper.firstElementChild.matches("img, picture") && isMedia(wrapper)) list.images.add(wrapper);
   }
 
   function deferFeedCard(node) {
     if (!(node.localName === "article" || node.localName === "li") ||
-        node.parentElement?.childElementCount < 48 || node.childElementCount < 2 ||
+        parentOf(node)?.childElementCount < 48 || childCountOf(node) < 2 ||
         node.getRootNode() !== document || applied.has(node) || deferredPaint.size >= MAX_DEFERRED_PAINT ||
         node.shadowRoot || !node.querySelector("img,svg") ||
         node.querySelector("input,textarea,select,dialog,iframe,video,canvas,[popover],[aria-live],[autofocus],[style*='fixed'],[style*='sticky']")) return false;
@@ -3371,7 +3571,7 @@
     // page. Re-check the outermost SVG so late-added fills get darkened too.
     if (root instanceof SVGElement) {
       let svg = root.closest("svg");
-      for (let up = svg?.parentElement?.closest("svg"); up; up = up.parentElement?.closest("svg")) svg = up;
+      for (let up = svg?.parentElement?.closest("svg"); up; up = parentOf(up)?.closest("svg")) svg = up;
       if (svg) list.icons.add(svg);
       return;
     }
@@ -3460,7 +3660,7 @@
       if (!colors.provenDarkImage(style.backgroundImage)) return false;
       const color = colors.parseColor(style.backgroundColor);
       if (color && color.a >= 0.5) return colors.provenDarkColor(style.backgroundColor);
-      const parent = node.parentElement || node.getRootNode().host;
+      const parent = parentOf(node) || node.getRootNode().host;
       if (!parent || !isMedia(parent)) return true;
       node = parent;
     }
@@ -3483,14 +3683,14 @@
     });
     for (let depth = 0; node && depth < 8; depth++) {
       frameHostWatch.observe(node, { attributes: true, attributeFilter: ["class", "style"] });
-      node = node.parentElement || node.getRootNode().host;
+      node = parentOf(node) || node.getRootNode().host;
       if (!node || !isMedia(node)) break;
     }
     addEventListener("load", recheckFrameHost, { once: true });
   }
 
   function recheckFrameHost() {
-    if (!active || !frameDocumentClear || !document.documentElement.hasAttribute("data-oled-night-root")) return;
+    if (!active || !frameDocumentClear || !document.documentElement.matches("[data-oled-night-root], [data-oled-night-light-invert]")) return;
     try { document.documentElement.toggleAttribute("data-oled-night-transparent-frame", frameHostDark()); } catch {}
   }
 
@@ -3545,7 +3745,11 @@
         scheduleShadowDiscovery();
       }
     }
-    for (let node = root.firstElementChild; node; node = node.nextElementSibling) yield* refreshElements(node, skipDescendants);
+    for (let node = firstChildOf(root); node; node = node.nextElementSibling) yield* refreshElements(node, skipDescendants);
+  }
+
+  function* refreshParts(parts) {
+    for (const part of parts) if (part.isConnected && !covered(part, parts)) yield* refreshElements(part);
   }
 
   function appendRefresh(batch, node) {
@@ -3555,7 +3759,7 @@
 
   function completeSubtrees(traversed, open) {
     const complete = new Set(traversed.filter(node => !open.has(node) && node !== document.documentElement && node !== document.body));
-    return [...complete].filter(node => !complete.has(node.parentElement) && (node.hasAttribute(MARK) || node.querySelector(`[${MARK}]`)));
+    return [...complete].filter(node => !complete.has(parentOf(node)) && (node.hasAttribute(MARK) || node.querySelector(`[${MARK}]`)));
   }
 
   function scheduleRefresh() {
@@ -3585,6 +3789,7 @@
           const next = state.cursor.next();
           if (next.done) {
             if (state.again) { state.cursor = refreshElements(root); state.again = false; }
+            else if (state.parts.size) { state.cursor = refreshParts(state.parts); state.parts = new Set(); }
             else { refreshRoots.delete(root); endThemeSweep(root); }
             finished = true;
             break;
@@ -3595,13 +3800,13 @@
           count++;
           last = node;
           if (state.fresh?.has(node)) continue;
-          if (surfaceEpoch.get(node) === refreshEpoch && !node.childElementCount) {
+          if (surfaceEpoch.get(node) === refreshEpoch && !childCountOf(node)) {
             const surface = originalSurface.get(node);
             if (surface?.color?.a === 1 && surface.mapped && surface.dark && !surface.retained && !node.matches(CONTROL)) continue;
           }
           traversed.push(node);
           appendRefresh(batch, node);
-          if (state.again) state.fresh.add(node);
+          if (state.again || state.parts.size) state.fresh.add(node);
         }
         if (!finished) for (let node = last; node; node = parentAcrossShadow(node)) open.add(node);
         if (count >= limit) break;
@@ -3682,13 +3887,15 @@
         // weakly so the follow-up pass only repaints what can still be stale.
         state.fresh = new WeakSet();
         refreshEpoch++;
-        state.again = true; scheduleRefresh(); return true;
+        if (owner === root) { state.again = true; state.parts.clear(); }
+        else if (!state.again) state.parts.add(root);
+        scheduleRefresh(); return true;
       }
       if (root.contains(owner)) refreshRoots.delete(owner);
     }
     if (refreshRoots.size >= MAX_PENDING_OBSERVED_PAINT) return false;
     refreshEpoch++;
-    refreshRoots.set(root, { cursor: refreshElements(root), again: false, fresh: null });
+    refreshRoots.set(root, { cursor: refreshElements(root), again: false, parts: new Set(), fresh: null });
     scheduleRefresh();
     return true;
   }
@@ -3901,7 +4108,7 @@
     if (node.getRootNode() !== document) return false;
     const path = [];
     let safe = true;
-    for (let parent = node; parent; parent = parent.parentElement) {
+    for (let parent = node; parent; parent = parentOf(parent)) {
       if (cache.has(parent)) { safe = cache.get(parent); break; }
       path.push(parent);
       if (parent.localName.includes('-') || parent.assignedSlot || parent.hasAttribute('part')) { safe = false; break; }
@@ -3947,9 +4154,9 @@
   }
 
   function inheritsPlainInk(node, scope, contexts) {
-    if (!scope || scope.mayAnimate || node.hasAttribute(MARK) || node.childElementCount || ownStyle(node).length ||
+    if (!scope || scope.mayAnimate || node.hasAttribute(MARK) || childCountOf(node) || ownStyle(node).length ||
         !/^(p|span|b|strong|em|i|small)$/.test(node.localName) || !plainDocumentContext(node, contexts) ||
-        !node.parentElement?.getAttribute(MARK)?.split(' ').includes('fg') || !overridesIntact(node.parentElement)) return false;
+        !parentOf(node)?.getAttribute(MARK)?.split(' ').includes('fg') || !overridesIntact(parentOf(node))) return false;
     if (scope.rules.some(rule => node.matches(rule.selector))) return false;
     // Complete document CSS, no matching rule and no hidden slot scope:
     // these ordinary text tags inherit ink. Native controls, explicit styles,
@@ -3958,7 +4165,7 @@
     applied.set(node, '');
     inlineStyles.set(node, '');
     nativeInk.delete(node);
-    textTiers.set(node, textTiers.get(node.parentElement) ?? 1);
+    textTiers.set(node, textTiers.get(parentOf(node)) ?? 1);
     return true;
   }
 
@@ -4017,9 +4224,9 @@
     // Ordinary already-styled buttons/menus need no scope analysis. Pay for
     // this proof only for repeated containers or unstyled text leaves.
     const mayReusePaint = list.some(node => paintContainers.has(node) ||
-      (node.firstElementChild && hasMoreChildren(node.parentElement, 31) && node.getRootNode() === document) ||
+      (firstChildOf(node) && hasMoreChildren(parentOf(node), 31) && node.getRootNode() === document) ||
       (!node.hasAttribute(MARK) && /^(p|span|b|strong|em|i|small)$/.test(node.localName) &&
-        node.parentElement?.getAttribute(MARK)?.split(' ').includes('fg')));
+        parentOf(node)?.getAttribute(MARK)?.split(' ').includes('fg')));
     const paintScope = mayReusePaint ? simplePaintScope() : null;
     primeSharedBackgrounds(paintScope);
     const documentContexts = new Map();
@@ -4167,7 +4374,7 @@
     if (!needsCalm) { calm.length = 0; calmSelf.clear(); }
     const calmRoots = new Set(calm);
     const underCalm = node => {
-      for (let ancestor = node; ancestor; ancestor = ancestor.parentElement) if (calmRoots.has(ancestor)) return true;
+      for (let ancestor = node; ancestor; ancestor = parentOf(ancestor)) if (calmRoots.has(ancestor)) return true;
       return false;
     };
     // Suppress paint transitions without canceling the page's layout motion.
@@ -4226,7 +4433,7 @@
       if (!node.isConnected) { slottedMarked.delete(node); continue; }
       if (measuredPseudo.includes(node)) continue;
       let switched = measuredSelf.includes(node);
-      for (let parent = node; !switched && measured.length && parent; parent = parent.parentElement || parent.getRootNode().host) switched = measured.includes(parent);
+      for (let parent = node; !switched && measured.length && parent; parent = parentOf(parent) || parent.getRootNode().host) switched = measured.includes(parent);
       if (switched) measuredPseudo.push(node);
     }
     for (const node of measuredPseudo) node.setAttribute(MEASURE_PSEUDO, "");
@@ -4262,6 +4469,8 @@
       },
       style: computedStyle
     };
+    for (const node of [...list.icons, ...list.images])
+      if (parentOf(node)?.localName.includes("-") && !ctx.style(node).display) awaitingSlot.add(node);
     if (inheritsMappedInk) {
       // Primary ink and independently owned native ink can stay local on a
       // light native backdrop. Switching a page wrapper's foreground for a
@@ -4366,7 +4575,7 @@
     }
     for (const [element, found] of writes) write(element, found, !changed.has(element));
     // Register only repeated, fully styled container rows, never every leaf.
-    for (const [node, found] of writes) if (node.firstElementChild && hasMoreChildren(node.parentElement, 31) &&
+    for (const [node, found] of writes) if (firstChildOf(node) && hasMoreChildren(parentOf(node), 31) &&
       node.hasAttribute(MARK) && !rulePaint.has(node) && node.getRootNode() === document && !node.localName.includes("-")) {
       if (!paintContainers.has(node) && paintContainers.size < MAX_OBSERVED_PAINT) {
         paintContainers.add(node);
@@ -4462,7 +4671,9 @@
     pendingSelf.clear();
     const rechecks = [...sheetRechecks];
     sheetRechecks.clear();
-    process(trees, selves);
+    if (restyleChecks.size) restyleWrites = new Set();
+    try { process(trees, selves); }
+    finally { if (restyleWrites) proveRestyles(); }
     const nowDark = batchPolarity?.dark;
     batchPolarity = null;
     if (followPolarity(nowDark)) return;
@@ -4657,8 +4868,8 @@
       // typing pauses, rather than restarting a whole-editor scan per key.
       const selection = control.getRootNode().getSelection?.() || document.getSelection();
       for (const endpoint of [selection?.anchorNode, selection?.focusNode]) {
-        let node = endpoint instanceof Element ? endpoint : endpoint?.parentElement;
-        for (; node && node !== control && control.contains(node); node = node.parentElement)
+        let node = endpoint instanceof Element ? endpoint : (endpoint && parentOf(endpoint));
+        for (; node && node !== control && control.contains(node); node = parentOf(node))
           queueInteraction(node, false, currentPaint);
       }
       settleTrees.add(control);
@@ -4685,7 +4896,7 @@
     if ((event.type === "input" || event.type === "change") &&
         control?.matches('input[type="checkbox"]')) {
       for (const label of control.labels || []) queueInteraction(label, true, currentPaint);
-      if (control.parentElement) queueInteraction(control.parentElement, true, currentPaint);
+      if (parentOf(control)) queueInteraction(parentOf(control), true, currentPaint);
     }
     if ((event.type === "input" || event.type === "change") && control?.matches('input[type="radio"]')) {
       const group = control.name ? Array.prototype.filter.call(control.getRootNode().querySelectorAll('input[type="radio"]'),
@@ -4931,7 +5142,7 @@
         node.isContentEditable || hasDescendantShadow(node)) return null;
     const found = {self: false, tree: false, has: false, targets: new Set()};
     const keys = ['*', node.localName.toLowerCase()];
-    if (node.id) keys.push(`#${node.id}`);
+    if (idOf(node)) keys.push(`#${idOf(node)}`);
     for (const name of node.classList) keys.push(`.${name}`);
     const candidates = keys.flatMap(key => entries.get(key) || []);
     // An unindexed broad sheet stays on the conservative path.
@@ -5006,16 +5217,24 @@
   }
 
   function isPageSheet(node) {
-    return node instanceof Element && node.matches('style, link[rel~="stylesheet"]') && !node.id.startsWith("oled-night-");
+    return node instanceof Element && node.matches('style, link[rel~="stylesheet"]') && !idOf(node).startsWith("oled-night-");
   }
 
-  function coverableCopies(media, copies) {
+  // A picture whose box cannot hold the text beside it never decided that
+  // text's ink, unless it was once large enough to.
+  function resizedCopies(media, copies) {
+    if (!media.matches("img, video")) return copies;
+    const coverable = coverableCopies(media, copies, new Set());
+    return new Set([...copies].filter(copy => coverable.has(copy) || coveredCopies.has(copy)));
+  }
+
+  function coverableCopies(media, copies, unsized = copies) {
     const underlay = media.getBoundingClientRect();
-    if (!underlay.width || !underlay.height) return copies;
+    if (!underlay.width || !underlay.height) return unsized;
     const coverable = new Set();
     for (const copy of copies) {
       if (!copy.isConnected) { copies.delete(copy); continue; }
-      const frame = copy.parentElement?.getBoundingClientRect();
+      const frame = parentOf(copy)?.getBoundingClientRect();
       if (!frame || (underlay.width >= frame.width * 0.7 && underlay.height >= frame.height * 0.7)) coverable.add(copy);
     }
     return coverable;
@@ -5029,9 +5248,100 @@
     }
   }
 
+  // Scripted animations rewrite an inline size, position or custom property
+  // every frame. The same properties of one element that keep changing without
+  // changing any decision wait for one shared pass every RESTYLE_MS. Anything
+  // that names a color or other paint is still decided before the next frame,
+  // and so is a layer that repaints itself, unless it is off screen.
+  function restyledProperties(target) {
+    const before = new Set((inlineStyles.get(target) || "").split(";")), after = new Set(inlineSignature(target).split(";"));
+    const names = new Set();
+    for (const [part, other] of [...[...before].map(part => [part, after]), ...[...after].map(part => [part, before])]) {
+      if (!part || other.has(part)) continue;
+      const end = part.indexOf(":"), name = part.slice(0, end);
+      if (!/^(?:--[\w-]+|(?:min-|max-)?(?:width|height|inline-size|block-size)|top|right|bottom|left|inset(?:-[a-z-]+)?|margin(?:-[a-z-]+)?|padding(?:-[a-z-]+)?|clip-path|stroke-dash(?:array|offset))$/.test(name)) return null;
+      if (name.startsWith("--") && CSS.supports("color", part.slice(end + 1, part.lastIndexOf("!")).trim())) return null;
+      names.add(name);
+    }
+    return names;
+  }
+
+  function deferRestyle(target) {
+    if (target === document.documentElement || target === document.body || !overridesIntact(target)) return false;
+    const now = performance.now(), names = restyledProperties(target);
+    let state = restyles.get(target);
+    if (!names || !state || now - state.at > RESTYLE_MS) restyles.set(target, state = { proofs: new Map(), at: now, painted: false });
+    state.at = now;
+    if (!names) return false;
+    if (names.size && [...names].every(name => state.proofs.get(name) >= RESTYLE_PROOFS) && (!state.painted || offscreen(target))) {
+      lagRestyle(target);
+      return true;
+    }
+    restyleChecks.set(target, names);
+    return false;
+  }
+
+  function lagRestyle(target) {
+    laggingRestyles.add(target);
+    restyleTimer ??= setTimeout(flushRestyles, RESTYLE_MS);
+  }
+
+  // Lazy loaders walk every image through several state classes, most of them
+  // before it is scrolled into view.
+  function deferImageClass(target) {
+    if (target.localName !== "img" || !applied.has(target) || !overridesIntact(target) || !offscreen(target)) return false;
+    classSnapshots.set(target, target.getAttribute("class"));
+    lagRestyle(target);
+    return true;
+  }
+
+  function offscreen(target) {
+    const box = target.getBoundingClientRect();
+    return box.bottom < -PAINT_OVERFLOW || box.top > innerHeight + PAINT_OVERFLOW ||
+      box.right < -PAINT_OVERFLOW || box.left > innerWidth + PAINT_OVERFLOW;
+  }
+
+  function flushRestyles() {
+    restyleTimer = null;
+    if (!observer) { laggingRestyles.clear(); return; }
+    for (const target of laggingRestyles) {
+      if (!target.isConnected) continue;
+      restyleChecks.set(target, new Set());
+      pendingTrees.add(target);
+      const copies = mediaCopies.get(target);
+      if (copies) queueMediaCopies(copies);
+    }
+    laggingRestyles.clear();
+    schedule();
+  }
+
+  function proveRestyles() {
+    const writes = restyleWrites;
+    restyleWrites = null;
+    for (const [target, names] of restyleChecks) {
+      const state = restyles.get(target), copies = mediaCopies.get(target);
+      if (!state) continue;
+      if (largeScopes.has(target) || writes.size > 256 || [...writes].some(node =>
+        (node === target ? target.childElementCount || target.shadowRoot : target.contains(node)) ||
+        copies?.has(node) || node.getRootNode() !== target.getRootNode())) { state.proofs.clear(); continue; }
+      if (writes.has(target)) state.painted = true;
+      for (const name of names) state.proofs.set(name, (state.proofs.get(name) || 0) + 1);
+    }
+    restyleChecks.clear();
+  }
+
   // Image loads do not bubble or cross shadow boundaries; each managed root
   // listens in the capture phase. Only images first seen with another source
   // or before loading are queued; other loads cost one map lookup.
+  function onSlotChange(event) {
+    if (!observer) return;
+    let arrived = false;
+    for (const element of event.target.assignedElements({ flatten: true })) {
+      if (awaitingSlot.delete(element)) { pendingTrees.add(element); arrived = true; }
+    }
+    if (arrived) schedule(true);
+  }
+
   function onImageLoad(event) {
     const img = event.target;
     if (!observer || img?.localName !== "img") return;
@@ -5301,7 +5611,7 @@
         // would see the old match: keep the conservative path then.
         const leading = parts.slice(0, Math.max(index, 0)), batch = scopes.get('classTargets');
         if (index > 0 && batch && ![...batch].some(other => other !== node && other.contains(node)) && leading.every(part => !affected.test(part) && /^(?:(?:html|body|:root)?(?:\.[\w-]+|:not\(\.[\w-]+\))+|html|body|:root)$/.test(part))) {
-          try { if (leading.some(part => !node.parentElement?.closest(part))) continue; }
+          try { if (leading.some(part => !parentOf(node)?.closest(part))) continue; }
           catch { return null; }
         }
         if (index < 0 || index === parts.length - 1 || !parts.slice(0,index+1).every(part => /^(?:(?:html|body|:root)?(?:\.[\w-]+|:not\(\.[\w-]+\))+|html|body|:root)$/.test(part))) return null;
@@ -5315,11 +5625,25 @@
     return [...roots];
   }
 
+  // Resolve a nested rule against its parent, so native CSS nesting stays a
+  // bounded list of elements. A bare & outside a rule means the root, and an
+  // & inside an attribute value is text: both stay uncertain.
+  function resolvedSelector(text, parent) {
+    if (/:host|::part|::slotted|\[[^\]]*&/.test(text) || !parent && text.includes('&')) throw Error('Uncertain selector scope');
+    return parent ? nestedSelectors(text, [`:is(${parent})`]).join(', ') : text;
+  }
+  const withoutPseudoElements = selector => selector.replace(/::?(?:before|after|placeholder)\b/g, '');
+
+  // `broad` marks a list that needs the page polarity checked again.
   function pageSheetSelectors(node) {
     if (!node.sheet) return node.isConnected ? [] : null;
     let count = 0, length = 0, keyframes = false; const selectors = [];
-    const inspect = rules => {for(const rule of rules) {
-      if (++count > 512 || rule.type === 3) throw Error('Unbounded or indirect sheet');
+    const add = selector => {
+      if ((length += selector.length) > 131072) throw Error('Uncertain selector scope');
+      selectors.push(withoutPseudoElements(selector));
+    };
+    const inspect = (rules, parent) => {for(const rule of rules) {
+      if (++count > 2048 || rule.type === 3) throw Error('Unbounded or indirect sheet');
       // A font face defines glyphs for a family name. It applies no color and
       // no selector; nothing here reads fonts. Other global definitions such
       // as @property can set colors and keep the conservative path below.
@@ -5331,40 +5655,46 @@
         // possibly unreadable sheets. Color/geometry/custom-property animation
         // definitions still require the conservative consumer search below.
         for (const frame of rule.cssRules) {
-          if (++count > 512) throw Error('Unbounded keyframe definition');
+          if (++count > 2048) throw Error('Unbounded keyframe definition');
           if (Array.from(frame.style).some(property =>
             !/^(?:opacity|transform|translate|rotate|scale|will-change|animation-timing-function)$/.test(property))) keyframes = true;
         }
         continue;
       }
+      let subject = parent;
       if (rule.selectorText) {
+        subject = resolvedSelector(rule.selectorText, parent);
         // Event hit testing does not alter any color, image, geometry or
         // generated paint we measure. A late tooltip module often sets this
         // on every citation child; rereading those children is wasted work.
-        if (changesOnlyInteractionBehavior(rule.style)) continue;
-        length += rule.selectorText.length; if(length > 32768 || /:host|::part|::slotted|&/.test(rule.selectorText)) throw Error('Uncertain selector scope');
-        selectors.push(rule.selectorText.replace(/::?(?:before|after|placeholder)\b/g,''));
-      } else if (!rule.cssRules) throw Error('Global stylesheet definition');
-      if(rule.cssRules) inspect(rule.cssRules);
+        if (rule.style.length && !changesOnlyInteractionBehavior(rule.style)) add(subject);
+        if (parent) selectors.broad = true;
+      } else if (!rule.cssRules) {
+        // Declarations written after a nested rule belong to its parent.
+        if (!parent || !rule.style) throw Error('Global stylesheet definition');
+        if (!changesOnlyInteractionBehavior(rule.style)) add(parent);
+      }
+      if(rule.cssRules) inspect(rule.cssRules, subject);
     }};
     try {
       inspect(node.sheet.cssRules);
+      if (count > 512 || length > 32768) selectors.broad = true;
       // Keyframe definitions affect animation subjects, rather than every
       // article node. Include every authored animation declaration, including
       // variables and inactive states; uncertain scopes retain the full scan.
       if (keyframes) {
         let total = 0;
-        const animations = rules => {for (const rule of rules) {
+        const animations = (rules, parent) => {for (const rule of rules) {
           if (++total > 8192 || rule.type === 3) throw Error('Unknown animation scope');
           // A new keyframe definition can affect animation names/shorthands.
           // Global duration/iteration resets (often in reduced-motion rules)
           // introduce no animation subject and must not promote this to a
           // page-wide scan.
-          if (rule.selectorText && rule.style && Array.from(rule.style).some(p => /^(?:-webkit-)?animation(?:-name)?$/.test(p))) {
-            if (/:host|::part|::slotted|&/.test(rule.selectorText)) throw Error('Unknown animation subject');
-            selectors.push(rule.selectorText.replace(/::?(?:before|after)\b/g,''));
+          const subject = rule.selectorText ? resolvedSelector(rule.selectorText, parent) : parent;
+          if (subject && rule.style && rule.type !== 7 && Array.from(rule.style).some(p => /^(?:-webkit-)?animation(?:-name)?$/.test(p))) {
+            selectors.push(withoutPseudoElements(subject));
           }
-          if (rule.type !== 7 && rule.cssRules) animations(rule.cssRules);
+          if (rule.type !== 7 && rule.cssRules) animations(rule.cssRules, subject);
         }};
         for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) {
           if (sheet === shadowSheet || sheet.ownerNode?.id?.startsWith('oled-night-')) continue;
@@ -5374,6 +5704,20 @@
       }
       return selectors;
     } catch {return null;}
+  }
+
+  // The elements a sheet newly added to the document can restyle, or null when
+  // that is not known or is most of the page.
+  function sheetTargets(node) {
+    const selectors = pageSheetSelectors(node), targets = new Set();
+    if (!selectors) return null;
+    try {
+      for (const selector of new Set(selectors)) for (const target of document.querySelectorAll(selector)) {
+        if (target === document.body || target === document.documentElement || targets.size >= 200) return null;
+        targets.add(target);
+      }
+    } catch { return null; }
+    return targets;
   }
 
   function pageSheetFingerprint(node) {
@@ -5475,6 +5819,7 @@
         roots.add(target); if(roots.size > 2048 || target === document.body || target === document.documentElement) {full();return;}
       }
     }} catch {full();return;}
+    if (roots.size && (previous?.broad || after?.broad)) polarityDirty = true;
     for(const root of roots) pendingTrees.add(root);
   }
 
@@ -5549,17 +5894,29 @@
         if (["style", MARK].includes(record.attributeName) && overridesIntact(node) &&
             inlineSignature(node) === (inlineStyles.get(node) || "")) continue;
         if (record.attributeName === "class" && paintContainers.has(node)) node = parentAcrossShadow(node);
-      } else if (!(node instanceof Element)) node = node.parentElement;
+      } else if (!(node instanceof Element)) node = parentOf(node);
       for (; node && !invalidatedAncestors.has(node); node = parentAcrossShadow(node)) {
         invalidatedAncestors.add(node); containerPaint.delete(node);
       }
     }
+    const deferredRestyles = new Map();
+    const checkedSheets = new Set();
+    // One component insert reports every nested wrapper as added. The CSSOM
+    // cannot change within a delivery, so one look at each sheet is enough.
+    const checkSheet = sheet => {
+      if (checkedSheets.has(sheet)) return;
+      checkedSheets.add(sheet);
+      queuePageSheet(sheet);
+    };
     for (const record of records) {
       const target = record.target;
+      if (record.attributeName === "class" && deferImageClass(target)) continue;
+      if (record.attributeName === "style" && !deferredRestyles.has(target))
+        deferredRestyles.set(target, inlineSignature(target) !== (inlineStyles.get(target) || "") && deferRestyle(target));
       const copies = mediaCopies.get(target);
       if (copies && (record.type === "childList" || record.attributeName === "class" ||
-          (record.attributeName === "style" && inlineSignature(target) !== (inlineStyles.get(target) || "")))) {
-        queueMediaCopies(copies);
+          (record.attributeName === "style" && !deferredRestyles.get(target) && inlineSignature(target) !== (inlineStyles.get(target) || "")))) {
+        queueMediaCopies(resizedCopies(target, copies));
       }
       const scope = target.getRootNode();
       if (scope instanceof ShadowRoot && shadowRoots.has(scope)) changedRoots.add(scope);
@@ -5571,8 +5928,8 @@
         if (names.has(record.attributeName)) continue;
         names.add(record.attributeName);
       }
-      if (isPageSheet(target) || (record.type === "characterData" && isPageSheet(target.parentElement))) {
-        queuePageSheet(isPageSheet(target) ? target : target.parentElement);
+      if (isPageSheet(target) || (record.type === "characterData" && isPageSheet(parentOf(target)))) {
+        checkSheet(isPageSheet(target) ? target : parentOf(target));
       } else if (record.type === "childList") {
         removed.push(...record.removedNodes);
         if (record.removedNodes.length === 1 && record.addedNodes.length === 1) {
@@ -5581,8 +5938,8 @@
               next.localName === previous.localName && !applied.has(next) && !next.hasAttribute(MARK)) noteLostPaint(next, previous);
         }
         for(const node of [...record.addedNodes,...record.removedNodes]) {
-          if(isPageSheet(node)) queuePageSheet(node);
-          else if(node instanceof Element) for(const sheet of node.querySelectorAll('style, link[rel~="stylesheet"]')) if(isPageSheet(sheet)) queuePageSheet(sheet);
+          if(isPageSheet(node)) checkSheet(node);
+          else if(node instanceof Element) for(const sheet of node.querySelectorAll('style, link[rel~="stylesheet"]')) if(isPageSheet(sheet)) checkSheet(sheet);
         }
         for (const node of record.addedNodes) if (node.nodeType === Node.ELEMENT_NODE) pendingTrees.add(node);
         // A retired structural foreground may gain or lose direct text.
@@ -5591,10 +5948,10 @@
             (target.isContentEditable || largeScopes.has(target) || target === document.body || target === document.documentElement) &&
             [...record.addedNodes, ...record.removedNodes].some(node => node.nodeType === Node.TEXT_NODE))
           pendingSelf.add(target);
-      } else if (record.type === "characterData" && target.parentElement &&
-          (target.parentElement.isContentEditable || largeScopes.has(target.parentElement) ||
-            target.parentElement === document.body || target.parentElement === document.documentElement)) {
-        pendingSelf.add(target.parentElement);
+      } else if (record.type === "characterData" && parentOf(target) &&
+          (parentOf(target).isContentEditable || largeScopes.has(parentOf(target)) ||
+            parentOf(target) === document.body || parentOf(target) === document.documentElement)) {
+        pendingSelf.add(parentOf(target));
       } else if (record.attributeName === SHARED_BG) {
         pendingTrees.add(target);
       } else if (record.attributeName === "class" || stateAttribute(record.attributeName)) {
@@ -5620,7 +5977,7 @@
           const controlled = target.getAttribute("aria-controls");
           const menu = controlled && target.getRootNode().getElementById?.(controlled);
           if (menu) pendingTrees.add(menu);
-          else if (target.parentElement && target.parentElement !== document.body && target.parentElement !== document.documentElement && target.parentElement.children.length <= 20) pendingTrees.add(target.parentElement);
+          else if (parentOf(target) && parentOf(target) !== document.body && parentOf(target) !== document.documentElement && childCountOf(parentOf(target)) <= 20) pendingTrees.add(parentOf(target));
         }
       } else if (!overridesIntact(target)) {
         if (record.attributeName === "style" && applied.get(target) && target.hasAttribute(MARK) &&
@@ -5630,7 +5987,7 @@
         pendingTrees.add(target);
       } else if (record.attributeName === "style") {
         const signature = inlineSignature(target);
-        if (signature !== (inlineStyles.get(target) || "")) {
+        if (!deferredRestyles.get(target) && signature !== (inlineStyles.get(target) || "")) {
           inlineStyles.set(target, signature);
           if (target === document.documentElement || target === document.body) polarityDirty = true;
           // Custom properties and inherited ink can restyle descendants.
@@ -5735,6 +6092,7 @@
       [${MARK}~="before-fg"]${onPseudo}::before { --oln-before-fg: inherit !important; color: var(--oln-before-fg) !important; }
       [${MARK}~="after-bg"]${onPseudo}::after { --oln-after-bg: inherit !important; background-color: var(--oln-after-bg) !important; }
       [${MARK}~="after-img"]${onPseudo}::after { --oln-after-img: inherit !important; background-image: var(--oln-after-img) !important; }
+      ${["before", "after"].map(pseudo => `[${MARK}~="${pseudo}-edge"]${onPseudo}::${pseudo} { --oln-${pseudo}-edge: inherit !important; border-color: var(--oln-${pseudo}-edge) !important; }`).join("\n")}
       [${MARK}~="after-shadow"]${onPseudo}::after { --oln-after-shadow: inherit !important; box-shadow: var(--oln-after-shadow) !important; }
       [${MARK}~="after-fg"]${onPseudo}::after { --oln-after-fg: inherit !important; color: var(--oln-after-fg) !important; }
       ${["before", "after"].map(pseudo => `[${MARK}~="${pseudo}-tick"]${onPseudo}::${pseudo} {
@@ -5894,7 +6252,7 @@
       if (element.hasAttribute(SCRIM) || /^(script|style|link|meta|head|svg|path)$/.test(element.localName)) return;
       const style = getComputedStyle(element), image = style.backgroundImage;
       if (image.includes("url(")) {
-        element.toggleAttribute(UNFLIP, !vector(image) && !element.childElementCount && !element.textContent.trim() &&
+        element.toggleAttribute(UNFLIP, !vector(image) && !childCountOf(element) && !textOf(element).trim() &&
           element.offsetWidth >= 24 && element.offsetHeight >= 24);
       } else if (!darkCanvas && image.includes("gradient(")) {
         const stops = (image.match(/rgba?\([^)]*\)/g) || []).map(token => colors.parseColor(token));
@@ -5942,6 +6300,143 @@
     };
   }
 
+  // Firefox ignores SVG filters on the root element, so it keeps Automatic.
+  const filtersRoot = () => !CSS.supports("-moz-appearance", "none");
+  // Inverting turns white into pure black, so Soft Dark recolors instead.
+  function invertsLightPage(site) {
+    return settings.lightInvert && resolvedAppearance(settings) !== "soft" && filtersRoot() && !darkPage && !sceneCanvas?.isConnected && !protectedPlayer?.isConnected && (site === "global" || site === "on") && !colorsApi().usesNativeSafeMode(hostname());
+  }
+
+  // The page's filter covers its videos too, whatever they carry themselves, so
+  // a page that plays a protected one is recolored instead of inverted.
+  function watchProtectedVideo() {
+    const look = event => {
+      if (event.target?.localName !== "video" || event.type !== "encrypted" && !event.target.mediaKeys) return;
+      protectedPlayer = event.target;
+      enable();
+    };
+    for (const type of VIDEO_EVENTS) document.addEventListener(type, look, true);
+    return () => { for (const type of VIDEO_EVENTS) document.removeEventListener(type, look, true); };
+  }
+
+  function startLightInvert() {
+    const vector = (img) => /^data:image\/svg|\.svg(?:[?#]|$)|image\/svg/i.test(img.currentSrc || img.src);
+    const branded = (img) => /logo|wordmark|brand/i.test(`${img.id} ${img.className} ${img.alt} ${img.currentSrc || img.src}`) || !!img.closest('header, [role="banner"], a[href="/"]');
+    // A colorful drawing is a picture, not ink: it keeps its own colors. So
+    // does a colored logo, except that its black lettering is lifted.
+    const drawings = new Map();
+    const kindOf = (img) => {
+      const source = img.currentSrc || img.src;
+      if (!drawings.has(source)) {
+        if (!img.complete) return "picture";
+        let sample = null;
+        try { sample = logoSample(img, source); } catch {}
+        const colorful = sample?.solid ? sample.colorful / sample.solid : 0;
+        drawings.set(source, colorful <= (branded(img) ? .05 : .4) ? "ink" : sample.black / sample.solid > .02 ? "mixed" : "picture");
+      }
+      return drawings.get(source);
+    };
+    const foreign = (img) => { try { return !img.crossOrigin && /^https?:/.test(img.currentSrc) && new URL(img.currentSrc).origin !== location.origin; } catch { return false; } };
+    // A small see-through picture with thin dark lines is an icon. The pixels
+    // of another site's picture cannot be read, so for a small one in a
+    // labelled link the filter itself looks for thin dark lines.
+    const lineIcons = new Map();
+    const lineIcon = (img) => {
+      const source = img.currentSrc || img.src;
+      if (!img.complete || img.width < 12 || img.height < 12 || img.width > 96 || img.height > 96 || foreign(img)) return false;
+      if (!lineIcons.has(source)) {
+        let sample = null;
+        try { sample = logoSample(img, source); } catch {}
+        lineIcons.set(source, !!sample?.solid && sample.solid / sample.total < .5 && sample.black / sample.solid > .1);
+      }
+      return lineIcons.get(source);
+    };
+    const labelled = (link) => !!link && !!(link.textContent.trim() || link.getAttribute("aria-label"));
+    const mark = (img) => vector(img) && (branded(img) || img.height < 120);
+    // Black words in a see-through picture, such as a scanned notice.
+    const inkWords = new Map();
+    const inkPicture = (img) => {
+      const source = img.currentSrc || img.src;
+      if (!img.complete || img.height < 12 || img.height >= 120 || img.width < img.height || /\.jpe?g/i.test(source) || foreign(img)) return false;
+      if (!inkWords.has(source)) {
+        inkWords.set(source, false);
+        // Thin letters fade away in a small copy, so the height stays large.
+        if (inkWords.size <= 60 && img.naturalWidth) try {
+          const scale = Math.min(1, 64 / img.naturalHeight), canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.min(1280, img.naturalWidth * scale));
+          canvas.height = Math.max(1, img.naturalHeight * scale);
+          const context = canvas.getContext("2d", { willReadFrequently: true });
+          context.drawImage(img, 0, 0, img.naturalWidth * scale, canvas.height);
+          const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+          let solid = 0, black = 0, inky = 0, colorful = 0;
+          for (let i = 0; i < data.length; i += 4) {
+            if (data[i + 3] < 128) continue;
+            solid++;
+            const max = Math.max(data[i], data[i + 1], data[i + 2]);
+            if (max < 40) black++;
+            else if (max < 110) inky++;
+            else if (max - Math.min(data[i], data[i + 1], data[i + 2]) > 60) colorful++;
+          }
+          inkWords.set(source, solid > 0 && solid * 8 < data.length && black > solid * .4 && black + inky > solid * .7 && colorful <= solid * .05);
+        } catch {}
+      }
+      return inkWords.get(source);
+    };
+    // A short embedded picture of one pale color stands in for a photo that has
+    // not arrived. It is a plain surface, so it goes dark with the page.
+    const standIns = new Map();
+    const standIn = (img) => {
+      const source = img.currentSrc || img.src;
+      if (source.length > 30000 || !/^data:image\/(?!svg)/i.test(source) || !img.complete || !img.naturalWidth) return false;
+      if (!standIns.has(source)) {
+        if (standIns.size >= 200) standIns.clear();
+        let plain = false;
+        try {
+          const canvas = document.createElement("canvas");
+          canvas.width = canvas.height = 12;
+          const context = canvas.getContext("2d", { willReadFrequently: true });
+          context.drawImage(img, 0, 0, 12, 12);
+          const { data } = context.getImageData(0, 0, 12, 12), { flat } = describePixels(data);
+          plain = !!flat && ["r", "g", "b"].every((name, channel) => data.every((value, i) => i % 4 !== channel || Math.abs(value - flat[name]) <= 4));
+        } catch {}
+        standIns.set(source, plain);
+      }
+      return standIns.get(source);
+    };
+    // An embedded picture with nothing in it only lends its box to its own
+    // ground, and a mask cuts that ground into an icon.
+    const blanks = new Map();
+    const cutIcon = (img) => {
+      const source = img.currentSrc || img.src;
+      if (source.length > 2000 || !/^data:image\/(?!svg)/i.test(source) || !img.complete || !img.naturalWidth) return false;
+      if (!blanks.has(source)) {
+        if (blanks.size >= 200) blanks.clear();
+        let blank = false;
+        try {
+          const canvas = document.createElement("canvas");
+          canvas.width = canvas.height = 12;
+          const context = canvas.getContext("2d", { willReadFrequently: true });
+          context.drawImage(img, 0, 0, 12, 12);
+          blank = context.getImageData(0, 0, 12, 12).data.every((value, i) => i % 4 !== 3 || !value);
+        } catch {}
+        blanks.set(source, blank);
+      }
+      if (!blanks.get(source) || img.width > 64 || img.height > 64) return false;
+      const computed = getComputedStyle(img);
+      return computed.maskImage.startsWith("url(") && computed.backgroundImage === "none";
+    };
+    return globalThis.OledNightLightInvert.start({
+      colors: colorsApi(), layer: LAYER, preserve: COLOR_CONTROL, surfaceOf: computed => surfaceInfo(computed, colorsApi().gradientBody), writeInline, standIn,
+      staysFlipped: (img) => mark(img) && kindOf(img) === "ink" || !vector(img) && (standIn(img) || cutIcon(img) || inkPicture(img) && !isProductMedia(img)),
+      needsLift: (img) => mark(img) && kindOf(img) === "mixed" || !vector(img) && (homeArtwork(img) || namedWordmark(img) && img.width <= MAX_WORDMARK_WIDTH && img.height <= 160 || lineIcon(img)) && !isProductMedia(img),
+      needsLineLift: (img) => !vector(img) && foreign(img) && img.width >= 12 && img.height >= 12 && img.width <= 160 && img.height <= 160 &&
+        !/\.jpe?g/i.test(img.currentSrc) && labelled(img.closest('a, button, [role="button"], [href]')) && !isProductMedia(img),
+      addLiftFilter: (kind) => ensureInkFilter(document, kind),
+      isDarkPage: detectDarkPage, onDarkPage: enable, sheetTargets,
+      onScene: (canvas) => { sceneCanvas = canvas; enable(); }
+    });
+  }
+
   function startNativeChat() {
     // A sheet owned by the document survives ChatGPT replacing its root or
     // reconciling its head. Keep the app's authored light theme and controls.
@@ -5974,7 +6469,7 @@
       html:is([data-theme="dark"], .dark) .codex-docx-preview :is(img, picture, video, canvas, object, embed) {
         filter: invert(1) hue-rotate(180deg) !important;
       }
-      html[data-oled-night-dim] :is(img, video) { filter: brightness(0.78) !important; }
+      html[data-oled-night-dim] :is(img, video):where(:not([${PROTECTED}])) { filter: brightness(0.78) !important; }
       html :focus-visible { outline-color: #66a3ff !important; }
     }`);
 
@@ -6076,7 +6571,7 @@
     const selection = document.getSelection();
     const range = selection?.rangeCount && !selection.isCollapsed && selection.getRangeAt(0);
     const node = range && range.commonAncestorContainer;
-    const scope = node instanceof Element ? node : node?.parentElement || null;
+    const scope = node instanceof Element ? node : (node && parentOf(node)) || null;
     if (scope === selectedScope) return;
     selectedScope?.removeAttribute(SELECTION);
     selectedScope = scope;
@@ -6118,7 +6613,7 @@
         outline: 2px solid #66a3ff !important; outline-offset: 2px !important;
       }
       ${selectionRules(root)}
-      html[data-oled-night-root][data-oled-night-dim]:not([data-oled-night-invert]) :is(img, video) { filter: brightness(0.78) !important; }
+      html[data-oled-night-root][data-oled-night-dim]:not([data-oled-night-invert], [data-oled-night-light-invert]) :is(img, video):where(:not([${PROTECTED}])) { filter: brightness(0.78) !important; }
       html[data-oled-night-root]:not([data-oled-night-invert]) canvas[data-oled-night-veil] { filter: brightness(0.3) !important; }
       html[data-oled-night-invert] { filter: invert(1) hue-rotate(180deg) !important; background: #fff !important; }
       html[data-oled-night-root]:not([data-oled-night-invert]) img[${LOGO}] { filter: invert(1) hue-rotate(180deg) !important; }
@@ -6267,7 +6762,7 @@
     const parent = document.head || document.documentElement;
     if (layerOrder?.parentNode === parent) {
       let node = layerOrder.previousElementSibling;
-      while (node && (node.id?.startsWith("oled-night-") ||
+      while (node && (idOf(node)?.startsWith("oled-night-") ||
           !(node.localName === "style" || (node.localName === "link" && /\bstylesheet\b/i.test(node.rel || ""))))) node = node.previousElementSibling;
       if (!node) return;
     }
@@ -6303,11 +6798,15 @@
     stopNativeChat = null;
     stopInvertAssist?.();
     stopInvertAssist = null;
+    stopLightInvert?.();
+    stopLightInvert = null;
     stopYouTubeTheme?.();
     stopYouTubeTheme = null;
     document.removeEventListener("load", onSheetLoad, true);
     document.removeEventListener("loadeddata", onSheetLoad, true);
     document.removeEventListener("load", onImageLoad, true);
+    for (const type of VIDEO_EVENTS) document.removeEventListener(type, onVideoState, true);
+    for (const video of document.querySelectorAll(`[${PROTECTED}]`)) video.removeAttribute(PROTECTED);
     for (const type of INTERACTION_EVENTS) document.removeEventListener(type, onInteraction, true);
     if (flushHandle !== null) {
       if (flushTimer) clearTimeout(flushHandle); else cancelAnimationFrame(flushHandle);
@@ -6320,6 +6819,11 @@
     frameRepairs = 0;
     clearTimeout(settleTimer);
     settleTimer = null;
+    clearTimeout(restyleTimer);
+    restyleTimer = null;
+    laggingRestyles.clear();
+    restyleChecks.clear();
+    restyles = new WeakMap();
     settleSelf.clear();
     settleTrees.clear();
     if (interactionFrame !== null) cancelAnimationFrame(interactionFrame);
@@ -6385,6 +6889,7 @@
     simpleScopeIdentity = 0;
     originalSurface = new WeakMap();
     mediaCopies = new WeakMap();
+    coveredCopies = new WeakSet();
     canvasPaint = new WeakMap();
     canvasVisits = new WeakMap();
     canvasWatch?.disconnect(); canvasWatch = null;
@@ -6405,7 +6910,7 @@
     logoBudget = 80;
     for (const scope of [document, ...shadowRoots]) {
       for (const resource of scope.querySelectorAll('[data-oled-night-logo-filter]')) resource.remove();
-      if (scope !== document) { for (const type of INTERACTION_EVENTS) scope.removeEventListener(type, onInteraction, true); scope.removeEventListener("load", onImageLoad, true); }
+      if (scope !== document) { for (const type of INTERACTION_EVENTS) scope.removeEventListener(type, onInteraction, true); scope.removeEventListener("load", onImageLoad, true); scope.removeEventListener("slotchange", onSlotChange, true); }
       for (const node of scope.querySelectorAll(`[${MEASURE}], [${NOANIM}], [${MEASURE_SELF}], [${NOANIM_SELF}], [${MEASURE_PSEUDO}], [${MEASURE_ROOT}], [${LOGO}], [${LOGO_INK}], [${SHARED_BG}]`)) {
         for (const name of [MEASURE, NOANIM, MEASURE_SELF, NOANIM_SELF, MEASURE_PSEUDO, MEASURE_ROOT, LOGO, LOGO_INK, SHARED_BG]) node.removeAttribute(name);
       }
@@ -6436,7 +6941,10 @@
     const brightness = clamp(tuning.brightness, 40, 100);
     root.setProperty("--oln-light", `${brightness}%`);
     root.setProperty("--oln-strength", String(clamp(tuning.contrast, 0, 100) / 100));
-    if (tuning.dimImages) document.documentElement.setAttribute("data-oled-night-dim", "");
+    if (tuning.dimImages) {
+      for (const video of document.getElementsByTagName("video")) markProtectedVideo(video);
+      document.documentElement.setAttribute("data-oled-night-dim", "");
+    }
     else document.documentElement.removeAttribute("data-oled-night-dim");
     // Only YouTube consumes this inherited palette. Other pages should not
     // carry unused values through every descendant during brightness changes.
@@ -6493,6 +7001,24 @@
       stopNativeChat = startNativeChat();
       return;
     }
+    if (settings.lightInvert) protectedPlayer = Array.prototype.find.call(document.getElementsByTagName("video"), video => video.mediaKeys) || protectedPlayer;
+    if (invertsLightPage(site)) {
+      // Some pages have rules of their own for our recoloring, keyed to this
+      // name. An inverted page is not recolored, so those would be flipped.
+      root.removeAttribute("data-oled-night-root");
+      root.setAttribute('data-oled-night-mode', 'invert');
+      root.setAttribute("data-oled-night-page", "none");
+      // A page that fades its own background starts that fade from our black
+      // loading cover, and black shows as white once the page is flipped.
+      for (const element of [root, document.body]) {
+        for (const fade of element?.getAnimations() || []) {
+          if (fade.transitionProperty === "background-color" || fade.transitionProperty === "color") fade.finish();
+        }
+      }
+      const stopWatching = watchProtectedVideo(), stop = startLightInvert();
+      stopLightInvert = () => { stopWatching(); stop?.(); };
+      return;
+    }
     const mode = modeFor();
     root.setAttribute('data-oled-night-mode', mode);
     if (mode === "none" || keepsNativePage(site)) root.setAttribute("data-oled-night-page", "none");
@@ -6536,6 +7062,7 @@
     document.addEventListener("load", onSheetLoad, true);
     document.addEventListener("loadeddata", onSheetLoad, true);
     document.addEventListener("load", onImageLoad, true);
+    for (const type of VIDEO_EVENTS) document.addEventListener(type, onVideoState, true);
     for (const type of INTERACTION_EVENTS) document.addEventListener(type, onInteraction, true);
     if (settingsChanging && document.body && document.getElementsByTagName("*").length > LARGE_ENABLE_ELEMENTS) {
       largeScopes.add(root);
@@ -6550,7 +7077,7 @@
   }
 
   let scheduleTimer = null;
-  const structureKey = (config) => `${resolvedAppearance(config)}|${Settings.siteMode(config, hostname())}|${config.openClosedShadows}`;
+  const structureKey = (config) => `${resolvedAppearance(config)}|${Settings.siteMode(config, hostname())}|${config.openClosedShadows}|${config.lightInvert}`;
 
   function cancelTuning() {
     clearTimeout(tuningTimer);
@@ -6568,7 +7095,25 @@
     }, 16);
   }
 
+  // Turning the extension off, updating it or reloading it cuts this copy off
+  // from the browser but leaves it running, with its paint, in every open tab.
+  // It lets go when the page is seen again or when a new copy takes over.
+  let released = false;
+  const RELEASE = "oled-night-release";
+  function release() {
+    if (released || chrome.runtime?.id) return;
+    released = true;
+    clearTimeout(scheduleTimer);
+    disable();
+    document.documentElement.removeAttribute("data-oled-night-version");
+    removeEventListener("visibilitychange", release, true);
+    removeEventListener(RELEASE, release);
+    removeEventListener("focus", release);
+    removeEventListener("pageshow", release);
+  }
+
   function applySettings(config, preview = false) {
+    if (released) return;
     revision += 1;
     if (!preview) cancelTuning();
     const previous = settings;
@@ -6601,7 +7146,7 @@
     const colors = colorsApi();
     const lowContrast = [];
     const lowContrastGraphics = [];
-    const up = (node) => node.parentElement || node.parentNode?.host || null;
+    const up = (node) => parentOf(node) || node.parentNode?.host || null;
     const shownBg = (el) => {
       for (let n = el; n; n = up(n)) {
         const c = colors.parseColor(getComputedStyle(n).backgroundColor);
@@ -6610,8 +7155,8 @@
       return { r: 0, g: 0, b: 0, a: 1 };
     };
     const describe = (el) => {
-      const cls = typeof el.className === "string" ? el.className.trim().split(/\s+/).filter(Boolean).slice(0, 3) : [];
-      return el.localName + (el.id ? `#${el.id}` : "") + (cls.length ? `.${cls.join(".")}` : "");
+      const cls = typeof classOf(el) === "string" ? classOf(el).trim().split(/\s+/).filter(Boolean).slice(0, 3) : [];
+      return el.localName + (idOf(el) ? `#${idOf(el)}` : "") + (cls.length ? `.${cls.join(".")}` : "");
     };
     const scan = (root) => {
       for (const el of root.querySelectorAll("*")) {
@@ -6666,7 +7211,7 @@
         try { origin = new URL(frame.src || "about:blank", location.href).origin; } catch {}
         try {
           const root = frame.contentDocument?.documentElement;
-          if (root) { reachable = true; darkened = root.hasAttribute("data-oled-night-root"); }
+          if (root) { reachable = true; darkened = root.matches("[data-oled-night-root], [data-oled-night-light-invert]"); }
         } catch {}
         return { origin, size: `${Math.round(rect.width)}x${Math.round(rect.height)}`, reachable, darkened };
       }),
@@ -6674,6 +7219,11 @@
     };
   }
 
+
+  // A new copy is also put into open tabs by the background script. A page that
+  // loads at that moment gets it from the browser too, and must run it once.
+  if (globalThis.oledNightDocument === document) return;
+  globalThis.oledNightDocument = document;
 
   const untouched = frameIsUntouched();
   if (untouched === true) return;
@@ -6690,6 +7240,11 @@
   boot();
 
   function boot() {
+  if (document.documentElement?.hasAttribute?.("data-oled-night-version")) dispatchEvent(new Event(RELEASE));
+  globalThis.addEventListener?.("visibilitychange", release, true);
+  globalThis.addEventListener?.(RELEASE, release);
+  globalThis.addEventListener?.("focus", release);
+  globalThis.addEventListener?.("pageshow", release);
   installEarly();
   // Start as soon as <body> exists rather than after the whole document has
   // loaded, so heavy pages don't show their own white panels first. The page's

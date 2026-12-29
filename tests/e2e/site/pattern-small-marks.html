@@ -1,0 +1,31 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Small marks</title>
+<style>
+body { margin: 0; background: white; color: #111; font: 16px system-ui }
+.hero { position: relative; height: 240px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='800' height='240'%3E%3Crect width='800' height='240' fill='%23323a40'/%3E%3C/svg%3E") center / cover; color: white; padding: 20px }
+.scrim { background: rgba(0, 0, 0, .7); padding: 20px }
+.marks { display: flex; gap: 10px; padding: 10px }
+.marks span { width: 8px; height: 8px; border-radius: 50%; background: white }
+.marks span + span { opacity: .4 }
+.more { display: inline-block; border: 1px solid white; color: white; padding: 10px 20px; text-decoration: none }
+nav { display: grid; gap: 12px; padding: 20px }
+nav a { display: flex; gap: 8px; align-items: center; color: #111; text-decoration: none }
+nav a span { width: 8px; height: 8px; background: #737373 }
+nav a span.now { background: #000 }
+.badge { width: 8px; height: 8px; background: #d11; border-radius: 50% }
+.track { width: 200px; height: 8px; background: #111 }
+.pale { width: 12px; height: 12px; background: #f4f4f4 }
+.box { border: 1px solid #111; padding: 10px 20px; display: inline-block }
+.slide { position: relative; height: 240px }
+.slide > div { height: 240px }
+.slide .copy { position: absolute; inset: 0; color: white; padding: 20px }
+</style>
+<div class="hero"><div class="marks"><span id="photoNow"></span><span id="photoOther"></span></div><a class="more" id="more" href="#">View</a></div>
+<div class="slide"><div style="background: url('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGMwsnLAihiGlgQAyjgrAe73+YMAAAAASUVORK5CYII=') center / cover">
+  </div><div class="copy"><b id="slideText">New season</b> <a class="more" id="slideMore" href="#">View</a></div></div>
+<div class="scrim"><div class="marks"><span id="scrimNow"></span><span id="scrimOther"></span></div></div>
+<nav class="color-nav"><a href="#"><span class="now" id="navNow"></span>Overview</a><a href="#"><span class="fade-colors" id="navOther"></span>Details</a></nav>
+<div class="badge" id="badge"></div>
+<div class="pale" id="pale"></div>
+<div class="box" id="box">Plain outlined panel</div>

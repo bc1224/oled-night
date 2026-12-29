@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Inherited marks</title>
+<!-- A dark page whose inherited text color equals the page. Marks drawn in that
+     color are ink, not page color painted over a shape. -->
+<style>
+body { margin: 0; padding: 40px; min-height: 100vh; background: rgb(32 33 36); color: rgb(32 33 36); font: 16px sans-serif }
+p { color: rgb(232 234 237) }
+.row { position: relative; margin-bottom: 30px }
+#flow::before { content: ""; display: block; width: 20px; height: 20px; border: 2px solid currentColor }
+#tick::before { content: ""; position: absolute; left: 0; top: 0; width: 8px; height: 14px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg) }
+#bar::after { content: ""; position: absolute; left: 0; top: 0; width: 18px; height: 2px; background: currentColor }
+#box { width: 60px; border: 2px solid currentColor }
+.bubble { position: relative; display: inline-block; padding: 10px 14px; background: rgb(240 240 240) }
+#cover { position: absolute; inset: -10px; border: 10px solid rgb(32 33 36); border-radius: 28px; pointer-events: none }
+</style>
+<p>Readable copy on a dark page</p>
+<div class="row" id="flow">Inherited label</div>
+<div class="row" id="tick">&emsp;&emsp;Inherited label</div>
+<div class="row" id="bar">&emsp;&emsp;Inherited label</div>
+<div class="row" id="box">Boxed</div>
+<div class="row"><div class="bubble">Dark text on a pale bubble<span id="cover"></span></div></div>
+</html>

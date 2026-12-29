@@ -7,6 +7,7 @@ import {launchChrome,wait} from './browser.mjs';
 import {frameWorkload,frameChecks} from '../../docs/lab/performance.js';
 import {largeUpdatesScenario} from './large-updates-scenario.mjs';
 import {restoredSelectionScenario} from './restored-selection-scenario.mjs';
+import {ACTIVE} from './engine.mjs';
 const root=resolve(import.meta.dirname,'../..'),out=join(root,'dist/performance');
 mkdirSync(out,{recursive:true});
 const server=await serveLab(buildLab({output:join(out,'site')}).output);
@@ -25,7 +26,7 @@ try{
    for(const enabled of order){
     await options.eval(`chrome.storage.sync.set({extensionEnabled:${enabled},globalEnabled:true,siteRules:{'127.0.0.1':'recolor'}})`);await wait(500);
     await page.go(`${server.origin}/lab/fixtures/large-updates.html`);await wait(2000);
-    pair.pageOnly&&=await page.eval(`document.documentElement.hasAttribute('data-oled-night-root')===${enabled}&&document.querySelectorAll('.row').length===2500`);
+    pair.pageOnly&&=await page.eval(`${ACTIVE}===${enabled}&&document.querySelectorAll('.row').length===2500`);
     await page.hover(200,650);await wait(160);
     const before=await metrics();pair[enabled?'active':'native']=await page.eval(`(${frameWorkload.toString()})()`);const after=await metrics();
     resources.push({width,enabled,frames:pair[enabled?'active':'native'].frames,scriptMs:1000*(after.ScriptDuration-before.ScriptDuration),layoutMs:1000*(after.LayoutDuration-before.LayoutDuration),styleMs:1000*(after.RecalcStyleDuration-before.RecalcStyleDuration),stylePasses:after.RecalcStyleCount-before.RecalcStyleCount});

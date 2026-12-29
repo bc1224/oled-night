@@ -68,6 +68,7 @@
     $("scheduleStart").value = settings.schedule.start;
     $("scheduleEnd").value = settings.schedule.end;
     $("openClosedShadows").checked = !!settings.openClosedShadows;
+    $("lightInvert").checked = !!settings.lightInvert;
   }
 
   async function save(patch) {
@@ -109,11 +110,13 @@
   const saveSchedule = () => save({ schedule: { enabled: $("scheduleEnabled").checked, start: $("scheduleStart").value || "20:00", end: $("scheduleEnd").value || "07:00" } });
   for (const id of ["scheduleEnabled", "scheduleStart", "scheduleEnd"]) $(id).addEventListener("change", saveSchedule);
   $("openClosedShadows").addEventListener("change", (event) => save({ openClosedShadows: event.target.checked }));
+  $("lightInvert").addEventListener("change", (event) => save({ lightInvert: event.target.checked }));
   $("shortcuts").addEventListener("click", () => {
     if (isFirefox) {
       $("shortcutHelp").hidden = false;
     } else chrome.tabs.create({ url: "chrome://extensions/shortcuts" });
   });
+  if (isFirefox) for (const row of [$("lightInvert").closest("label"), $("lightInvert").closest("label").nextElementSibling]) row.hidden = true;
   if (isFirefox) $("getTheme").closest("section").hidden = true;
   $("getTheme").addEventListener("click", () => chrome.tabs.create({ url: THEME_URL }));
 
