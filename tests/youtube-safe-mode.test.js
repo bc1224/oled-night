@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 
 require("../settings.js");
+require("../page-read.js");
 require("../color-utils.js");
 require("../youtube-theme.js");
 
@@ -53,6 +54,7 @@ global.document = {
   documentElement: root,
   head: { appendChild(node) { nodesById.set(node.id, node); if (node.id === "oled-night-sheet") sheet = node; }, prepend(node) { nodesById.set(node.id, node); } },
   querySelectorAll() { return []; },
+  getElementsByTagName() { return []; },
   getElementById(id) { return nodesById.get(id) || null; },
   createElement() { return { id: "", textContent: "", remove() { nodesById.delete(this.id); if (sheet === this) sheet = null; } }; },
   createTreeWalker() { walkerStarted = true; throw new Error("YouTube DOM traversal must stay disabled"); }

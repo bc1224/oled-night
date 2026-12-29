@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en" style="background:#84949e">
+<head>
+<meta charset="utf-8">
+<title>A game that fills the window</title>
+<style>
+  body { margin: 0; overflow: hidden; font: 28px/1.4 sans-serif; }
+  canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+  #hud { position: fixed; left: 40px; top: 40px; color: #fff; }
+</style>
+</head>
+<body>
+  <canvas id="game" width="640" height="360"></canvas>
+  <div id="hud">West 11th Street</div>
+<script src="light-invert-grain.js"></script>
+<script>scene(document.getElementById("game"));</script>
+</body>
+</html>

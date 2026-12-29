@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Covered and protected video</title>
+<!-- A pale blended sheet over moving pictures, and a copy-protected player. -->
+<style>
+body { margin: 0; background: white; color: #111; font: 16px sans-serif }
+.stage { position: relative; width: 320px; height: 160px; margin: 20px; isolation: isolate }
+.stage .player, .stage canvas { display: block; width: 320px; height: 160px }
+.sheet { position: absolute; inset: 0; background: white; mix-blend-mode: multiply }
+video { width: 160px; height: 90px }
+#after::after { content: ""; position: absolute; inset: 0; background: white; mix-blend-mode: multiply }
+#bare { position: relative; isolation: isolate; width: 320px; height: 60px; margin: 20px }
+#bare div { position: absolute; inset: 0; background: white; mix-blend-mode: multiply }
+#panel { position: relative; width: 320px; height: 60px; margin: 20px; background: #f4f4f4 }
+#tint { position: absolute; inset: 0; background: #fafafa; mix-blend-mode: multiply }
+</style>
+<div class="stage"><div class="player"><div><canvas id="picture" width="320" height="160"></canvas></div></div><div class="sheet" id="sheet"></div></div>
+<div class="stage" id="after"><div class="player"><canvas id="picture2" width="320" height="160"></canvas></div></div>
+<div id="bare"><div id="bareSheet"></div></div>
+<div id="panel"><div id="tint"></div></div>
+<video id="ordinary"></video><video id="protected"></video><video id="announced"></video><img id="photo" alt="" width="40" height="40">
+<script>
+for (const canvas of [picture, picture2]) {
+  const ink = canvas.getContext("2d");
+  ink.fillStyle = "rgb(220,60,40)";
+  ink.fillRect(0, 0, 320, 160);
+}
+navigator.requestMediaKeySystemAccess("org.w3.clearkey", [{ initDataTypes: ["keyids", "webm"], videoCapabilities: [{ contentType: 'video/webm; codecs="vp8"' }] }])
+  .then(access => access.createMediaKeys())
+  .then(keys => document.getElementById("protected").setMediaKeys(keys))
+  .then(() => { document.documentElement.dataset.keys = "set" },
+    error => { document.documentElement.dataset.keys = String(error) });
+</script>
+</html>

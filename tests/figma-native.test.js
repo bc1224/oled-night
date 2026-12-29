@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 
 require("../settings.js");
+require("../page-read.js");
 require("../color-utils.js");
 
 let sheet = null;

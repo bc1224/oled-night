@@ -156,3 +156,23 @@ export function crop(png,rect,pad=12){
   const x=Math.max(0,Math.floor(rect.x-pad)),y=Math.max(0,Math.floor(rect.y-pad)),w=Math.max(1,Math.min(png.width-x,Math.ceil(rect.width+pad*2))),h=Math.max(1,Math.min(png.height-y,Math.ceil(rect.height+pad*2)));
   const out=new PNG({width:w,height:h});PNG.bitblt(png,out,x,y,w,h,0,0);return PNG.sync.write(out).toString('base64');
 }
+
+// A picture keeps its real colors on an inverted page. Black ink on nothing is
+// flipped with the page, and a backdrop behind text is darkened on purpose, so
+// a flipped picture counts only when it was colorful or had many tones.
+export function pictureFindings(onPng,onRect,offPng,offRect,turn){
+  const inset=r=>({x:r.x+r.width*.12,y:r.y+r.height*.12,width:r.width*.76,height:r.height*.76}),on=pixels(onPng,inset(onRect)),off=pixels(offPng,inset(offRect));
+  const count=Math.min(on.length,off.length);if(count<100||turn==='deep')return[];
+  let changed=0,colorful=0;const tones=new Map();
+  for(let i=0;i<count;i++){if(distance(on[i],off[i])>60)changed++;if(chroma(off[i])>.25)colorful++;const k=key(off[i]);tones.set(k,(tones.get(k)||0)+1)}
+  const usual=[...tones.values()].sort((a,b)=>b-a).slice(0,6).reduce((a,b)=>a+b,0)/count,share=changed/count;
+  if(share<.08||colorful/count<.12&&usual>.55)return[];
+  return[{check:'picture',detail:`${Math.round(share*100)}% of its pixels changed color`}];
+}
+
+// A colored button keeps its color.
+export function tintedButtonFindings(onPng,onRect,offPng,offRect){
+  const on=mode(pixels(onPng,onRect))?.c,off=mode(pixels(offPng,offRect))?.c;
+  if(!on||!off||chroma(off)<.3||luminance(off)>.75||distance(on,off)<=45)return[];
+  return[{check:'button-color',detail:`${fmt(off)} became ${fmt(on)}`}];
+}

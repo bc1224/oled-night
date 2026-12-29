@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Bars that change with the page</title>
+  <style>
+    body { margin: 0; background: #fff; color: #181918; font: 16px/1.4 Arial, sans-serif; }
+    #bar { position: sticky; top: 0; z-index: 5; height: 70px; background: rgba(23, 19, 33, .1); transition: background-color .2s; }
+    #bar.solid { background: #fcfcfc; }
+    #bar nav { display: flex; gap: 40px; padding: 22px 40px; }
+    #bar a { color: #fff; font-weight: 700; text-decoration: none; transition: color .6s; }
+    #bar.solid a { color: #171321; }
+    .hero { height: 330px; margin-top: -70px; padding: 110px 40px 0; box-sizing: border-box; background: #171321; color: #fff; }
+    .fade { height: 180px; background: linear-gradient(in oklab, rgb(0, 0, 0) 0%, rgba(0, 0, 0, 0) 100%) rgb(0, 0, 0); }
+    .fade > div { position: relative; padding: 30px 40px; }
+    .fade a { color: #fff; font-weight: 700; font-size: 20px; }
+    .drop { position: absolute; left: 700px; top: 420px; width: 90px; height: 24px; }
+    p { margin: 0; padding: 40px; }
+  </style>
+</head>
+<body>
+  <div id="bar" class="solid"><nav><a id="first" href="#a">Platform</a><a href="#b">Pricing</a><a href="#c">Resources</a><a href="#d">Contact</a></nav></div>
+  <div class="hero"><h1>Build it faster</h1></div>
+  <div class="fade"><div><a id="faded" href="#e">Games</a></div><span class="drop"><a id="dropped" href="#f">More</a></span></div>
+  <p><span id="after">Copy below both bars.</span></p>
+</body>
+</html>

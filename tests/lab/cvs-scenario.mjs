@@ -1,4 +1,5 @@
 import {sampleNavigationPaint,navigationPaint} from './smoke-policy.mjs';
+import {ACTIVE} from './engine.mjs';
 // Arm inside the page before dispatching native input: waiting 200ms after input
 // loses the entry interval. Keep every sample; never average away a pale one.
 export async function watchHover(tab,point){
@@ -9,7 +10,7 @@ export async function watchHover(tab,point){
 export async function cvsScenario(page,origin){
   const checks=[],add=(name,ok,detail='')=>checks.push({name,ok,detail});
   await page.size(1200,1000);await page.go(origin+'/lab/fixtures/cvs-hover.html');
-  add('CVS stress / extension active',await page.eval("document.documentElement.hasAttribute('data-oled-night-root')"));
+  add('CVS stress / extension active',await page.eval(ACTIVE));
   // A framework may attach roots to an existing, already-scanned host. Make
   // that order explicit; loading speed must not decide whether this is tested.
   await page.eval('window.CVSHoverLab.resetHost()');

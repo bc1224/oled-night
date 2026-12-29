@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.123
+
+- Light sites in Chrome now go dark by inverting the page, and this is on by default. Photos, video, dark sections, logos and bright brand buttons keep their own colors. To go back, turn off **Invert light pages** in settings. Firefox, Soft Dark and sites that are already dark work as before.
+- Pages load with less work from the extension. In our tests a long Wikipedia article needed about a third less and ESPN over half less, and scrolling long pages is smoother.
+- Turning OLED Night off now puts open tabs back the way they were.
+- Fixed the five open reports: content that loads late, chart labels, small icons, light corners on rounded boxes, and video with something on top of it.
+- The test suites now also run with inverted pages, and hundreds of live sites were checked for text, images, icons and buttons.
+- No new permissions. The Chrome theme stays at 1.0.5.
+
 ## 0.6.122
 
 - Fields your browser fills in (email, name, address) stay readable instead of turning grey, on light and dark pages and over photos.

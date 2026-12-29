@@ -15,7 +15,7 @@ Free and open source · readable text · images preserved · per-site control</p
   <a href="https://buymeacoffee.com/brandonbuilds">Buy me a coffee</a>
 </p>
 
-**Latest version:** 0.6.122, December 2026 ([changelog](CHANGELOG.md), [all releases](https://github.com/bc1224/oled-night/releases)).
+**Latest version:** 0.6.123, December 2026 ([changelog](CHANGELOG.md), [all releases](https://github.com/bc1224/oled-night/releases)).
 
 Most dark modes paint pages dark gray (around `#121212`). OLED Night paints page backgrounds true black, `#000000`. On an OLED or AMOLED screen a black pixel is switched off, so true black means deeper contrast, no gray glow in a dark room and less power drawn by the panel. Text stays readable, and photos, video and artwork keep their original colors.
 
@@ -41,8 +41,8 @@ Every dark mode extension I tried either left everything grey, or made sites dar
 - **Readable logos.** Dark logo lettering can be lightened without an outside glow while bright brand accents and product images stay protected.
 - **No automatic analytics or background tracking.** The extension does not log your browsing history. Settings stay in browser storage and can sync through your browser profile. Optional reports share the previewed domain and technical diagnostics, plus any notes or screenshot you choose to include, privately with the maintainer for up to 30 days. The public GitHub tracking issue shows a generic title, or the site domain, problem type, extension version and color mode if you pick a problem type. See the [privacy policy](store/PRIVACY.md).
 
-## How it differs from filter-based dark modes
-Filter-based dark modes invert the whole page with a CSS filter, then try to invert images back. OLED Night does not use a page-wide filter.
+## How it differs from other dark modes
+In Chrome, a light page is inverted to true black, then OLED Night works out what must not be inverted: photos, video, dark sections, logos and bright brand buttons keep their own colors. Turn off **Invert light pages** in settings to recolor each element instead. Firefox and Soft Dark always recolor.
 - **Per-element recoloring.** Each background, text color, border, icon, chart fill, gradient and shadow gets its own dark color, so layouts keep their structure and text keeps its emphasis.
 - **Images preserved.** Photos, video, artwork and brand colors are left alone instead of being double-inverted. Image dimming is optional.
 - **No white flash.** Pages are black before they first draw, and later updates are batched into a single style pass.
@@ -137,7 +137,7 @@ Google Docs document pages use dark display colors in Automatic and Full recolor
 If a site still looks wrong, click **Report a broken site** in the popup. Add optional notes, then choose **Screenshot this page** or paste, drop or select an image. Review the image and choose **Use screenshot**. Nothing is uploaded until you choose **Submit report**. The reporting service stores your scrubbed diagnostics, notes and any screenshot privately for up to 30 days, accessible only with the maintainer's GitHub authentication. It creates a public tracking issue with a generic title, or with the site domain, problem type, extension version and color mode if you pick a problem type. Your notes, diagnostics and screenshot link are never published. No GitHub sign-in is required to submit. A success popup confirms submission. Anything you manually add to a public GitHub issue or comment is public. Fixes require reproduction, tests and review. Full local report downloads can contain visible text and identifiers, so review them before sharing.
 
 ## How it works
-OLED Night doesn't run one filter over the whole page. It works out a color for each element on its own: backgrounds, text, borders, SVG icons, chart fills, gradients, shadows and `::before`/`::after`. It keeps each text's original emphasis and remembers what was originally behind it. Every update reads all the styles it needs first and writes the changes after, so a batch costs a single style recalculation. Brightness and contrast are CSS variables, so moving a slider never re-scans the page.
+On a light page in Chrome, one filter turns the page dark and a second one turns photos, dark sections, logos and brand buttons back. When a page is recolored instead (Firefox, dark sites, Full recolor, Soft Dark, or **Invert light pages** off), OLED Night works out a color for each element on its own: backgrounds, text, borders, SVG icons, chart fills, gradients, shadows and `::before`/`::after`. It keeps each text's original emphasis and remembers what was originally behind it. Every update reads all the styles it needs first and writes the changes after, so a batch costs a single style recalculation. Brightness and contrast are CSS variables, so moving a slider never re-scans the page.
 
 | File | Role |
 |---|---|

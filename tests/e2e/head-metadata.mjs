@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { launchChrome, wait } from "../lab/browser.mjs";
+import { ENGINE, MARKED } from "../lab/engine.mjs";
 
 const headTags = `<meta data-managed name="description" content="Homes">
   <link data-managed rel="preload" as="style" href="data:text/css,">
@@ -39,14 +40,17 @@ try {
   await wait(2500);
   const result = await page.eval(`({
     painted: getComputedStyle(document.body).backgroundColor,
-    content: document.querySelectorAll('main [data-oled-night], main[data-oled-night]').length,
+    content: [...document.querySelectorAll('main, main *')].filter(e => e.matches('${MARKED}')).length,
+    heading: getComputedStyle(document.querySelector('h1')).color,
     metadata: [...document.querySelectorAll('head, head *, script, style, link, meta, noscript, template, title')]
-      .filter(e => e.hasAttribute('data-oled-night') || e.hasAttribute('style'))
+      .filter(e => e.matches('${MARKED}') || e.hasAttribute('style'))
       .map(e => e.localName + (e.id ? '#' + e.id : '')),
     reinserted: window.__reinserted, runs: window.__runs
   })`);
   assert.equal(result.painted, "rgb(0, 0, 0)", "The extension must still darken the page");
-  assert.ok(result.content > 0, "Rendered content must still be painted");
+  // Inverting draws plain text light through the page's own filter, so it needs no marks.
+  if (ENGINE.lightInvert) assert.ok(Math.min(...result.heading.match(/\d+/g).map(Number)) >= 180, `Rendered content must still be painted: ${result.heading}`);
+  else assert.ok(result.content > 0, "Rendered content must still be painted");
   assert.deepEqual(result.metadata, [], "Non-rendered metadata must not be marked or styled");
   assert.deepEqual(result.reinserted, [], "A head manager must see unchanged head tags");
   assert.equal(result.runs, 1, "Head scripts must execute exactly once");

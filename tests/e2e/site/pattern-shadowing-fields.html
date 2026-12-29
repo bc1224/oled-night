@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Form fields named after element properties</title>
+<style>
+  body { margin: 0; font: 16px/1.4 system-ui, sans-serif; background: #fff; color: #111; }
+  p { margin: 0; padding: 4px; width: max-content; }
+  form { padding: 12px; background: #fff; }
+  .box p { padding: 0 2px; font: bold 24px/1.2 system-ui, sans-serif; }
+  .box { width: 300px; height: 60px; background: #f2f2f2; color: #222; }
+  .story { background: #101418; color: #fff; padding: 12px; }
+  .story img, #plain { display: block; width: 200px; height: 120px; }
+</style>
+</head>
+<body>
+  <img id="plain" alt="" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII=">
+  <form action="#">
+    <input type="hidden" name="id" value="1"><input type="hidden" name="children" value="2"><input type="hidden" name="style" value="3">
+    <input type="hidden" name="className" value="4"><input type="hidden" name="textContent" value="5"><input type="hidden" name="childElementCount" value="6">
+    <input type="hidden" name="parentElement" value="7"><input type="hidden" name="firstElementChild" value="8"><input type="hidden" name="childNodes" value="9">
+    <div class="box"><p id="inForm">Choose a size</p></div>
+  </form>
+  <section class="story" id="story"><p id="storyText">Built by hand</p><img id="storyPhoto" alt="" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwierBihiGlgQAQGxIgWxQBLgAAAAASUVORK5CYII="></section>
+  <div id="late"></div>
+  <script>
+    addEventListener("add-late", () => {
+      const form = document.querySelector("form").cloneNode(true);
+      form.querySelector("p").id = "lateInForm";
+      const story = document.getElementById("story").cloneNode(true);
+      story.id = "lateStory";
+      story.querySelector("p").id = "lateText";
+      story.querySelector("img").id = "latePhoto";
+      document.getElementById("late").append(form, story);
+    });
+  </script>
+</body>
+</html>

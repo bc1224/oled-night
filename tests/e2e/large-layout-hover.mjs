@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import {resolve} from 'node:path';
 import {launchChrome,wait} from '../lab/browser.mjs';
+import {ACTIVE,ENGINE,readCounts} from '../lab/engine.mjs';
 
 const root=resolve(import.meta.dirname,'../..');
 const paragraphs=Array.from({length:240},(_,i)=>`<p>Paragraph ${i} with <a href="#r${i}">a link</a> and <span class="note">note</span>.</p>`).join('');
@@ -29,14 +30,24 @@ try{
   await browser.send('Fetch.enable',{patterns:[{urlPattern:'*'}]},page.sessionId);
   await page.size(1280,900);
   await page.go('https://layout.example.test/article');await wait(2500);
-  for(let i=0;i<40&&!await page.eval(`document.documentElement.hasAttribute('data-oled-night-root')`);i++)await wait(250);
-  assert.equal(await page.eval(`document.documentElement.hasAttribute('data-oled-night-root')`),true,'extension active');
+  for(let i=0;i<40&&!await page.eval(ACTIVE);i++)await wait(250);
+  assert.equal(await page.eval(ACTIVE),true,'extension active');
   const total=await page.eval(`document.getElementById('layout').getElementsByTagName('*').length`);
   await page.eval(`window.__measured=new Set();new MutationObserver(r=>{for(const x of r)if(x.oldValue===null)window.__measured.add(x.target)}).observe(document.documentElement,{subtree:true,attributes:true,attributeOldValue:true,attributeFilter:['data-oled-night-measure','data-oled-night-measure-self','data-oled-night-measure-pseudo']});1`);
+  // The inverting engine marks nothing while it reads, so its reads are counted instead.
+  await browser.send('Profiler.enable',{},page.sessionId);
+  await browser.send('Profiler.startPreciseCoverage',{callCount:true,detailed:false},page.sessionId);
+  const reads=async()=>readCounts((await browser.send('Profiler.takePreciseCoverage',{},page.sessionId)).result).decide||0;
+  if(ENGINE.lightInvert){
+    await reads();
+    await page.eval(`document.getElementById('layout').lastElementChild.append(Object.assign(document.createElement('p'),{textContent:'added',id:'probe'}));1`);await wait(600);
+    assert.ok(await reads()>0,'the reread counter sees new elements being read');
+    await page.eval(`document.getElementById('probe').remove();1`);await wait(600);await reads();
+  }
   // Left and right padding of #layout: the pointer target is the large container itself.
   for(let i=0;i<8;i++){await page.hover(i%2?40:1240,300+i*40);await wait(60);await page.hover(640,8);await wait(60)}
   await wait(1500);
-  const measured=await page.eval(`window.__measured.size`);
+  const measured=ENGINE.lightInvert?await reads():await page.eval(`window.__measured.size`);
   console.log(`layout gap hover re-read ${measured} of ${total} layout elements`);
   assert.ok(measured<=60,`gap hover re-read ${measured} of ${total} elements; expected a bounded path`);
   // Authored descendant hover rules still repaint readably.

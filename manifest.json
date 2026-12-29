@@ -2,7 +2,7 @@
   "default_locale": "en",
   "manifest_version": 3,
   "name": "__MSG_extName__",
-  "version": "0.6.122",
+  "version": "0.6.123",
   "description": "__MSG_extDescription__",
   "permissions": [
     "storage",
@@ -84,7 +84,9 @@
       "js": [
         "settings.js",
         "color-utils.js",
+        "page-read.js",
         "youtube-theme.js",
+        "light-invert.js",
         "content.js"
       ],
       "run_at": "document_start",

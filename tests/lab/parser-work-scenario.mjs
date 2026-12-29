@@ -14,7 +14,7 @@ export async function parserWorkResult(){
  while(document.readyState!=='complete'&&performance.now()<deadline)await new Promise(r=>setTimeout(r,50));
  await new Promise(r=>setTimeout(r,300));
  const root=document.documentElement,last=document.querySelector('article:last-of-type'),nav=performance.getEntriesByType('navigation')[0];
- return {active:root.hasAttribute('data-oled-night-root'),initialActive:root.getAttribute('data-parser-initial-active')==='true',
+ return {active:root.hasAttribute('data-oled-night-root')||root.hasAttribute('data-oled-night-light-invert'),initialActive:root.getAttribute('data-parser-initial-active')==='true',
   complete:document.readyState==='complete',cards:document.querySelectorAll('article').length,
   rootMeasurements:Number(root.getAttribute('data-parser-measurements')),loadMs:nav.loadEventEnd,framePaint:JSON.parse(root.getAttribute('data-parser-frame-paint')||'null'),
   ink:last&&getComputedStyle(last).color,background:last&&getComputedStyle(last).backgroundColor};

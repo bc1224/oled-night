@@ -1,6 +1,7 @@
 // Isolated Chrome comparison. BENCH_VARIANT=base|oled|darkreader.
 // DARKREADER_PATH must point to an official unpacked MV3 release.
 // Run variants sequentially; see PERFORMANCE.md for methodology.
+import { pinEngine } from '../lab/engine.mjs';
 import { spawn, execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
@@ -93,6 +94,7 @@ try {
     const loaded=await send('Extensions.loadUnpacked',{path:variant==='darkreader'?resolve(process.env.DARKREADER_PATH):EXT});
     if(!loaded.result?.id) throw Error(JSON.stringify(loaded));
     await sleep(1000);
+    if(variant!=='darkreader')await pinEngine(async(...args)=>(await send(...args)).result,loaded.result.id);
     const targets=(await send('Target.getTargets')).result.targetInfos;
     for(const t of targets) if(t.type==='page' && t.url!=='about:blank') await send('Target.closeTarget',{targetId:t.targetId});
   }
@@ -104,7 +106,7 @@ try {
     for(let repeat=0;repeat<3;repeat++) {
       const navStart=performance.now();
       await page.go(site('127.0.0.1',file),2000);
-      const pageState=await page.eval("({bg:getComputedStyle(document.body).backgroundColor,oln:document.documentElement.hasAttribute('data-oled-night-root'),dr:!!document.querySelector('style.darkreader'),mode:document.documentElement.dataset.darkreaderMode,loadMs:performance.getEntriesByType('navigation')[0].loadEventEnd})");
+      const pageState=await page.eval("({bg:getComputedStyle(document.body).backgroundColor,oln:document.documentElement.hasAttribute('data-oled-night-root')||document.documentElement.hasAttribute('data-oled-night-light-invert'),dr:!!document.querySelector('style.darkreader'),mode:document.documentElement.dataset.darkreaderMode,loadMs:performance.getEntriesByType('navigation')[0].loadEventEnd})");
       if(variant==='oled'&&!pageState.oln || variant==='darkreader'&&!pageState.dr || variant==='base'&&(pageState.oln||pageState.dr))throw Error('Invalid variant activation '+JSON.stringify(pageState));
       await send('HeapProfiler.collectGarbage',{},page.sessionId);
       const ids=(await processes()).map(p=>p.id);

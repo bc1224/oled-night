@@ -49,6 +49,44 @@ assert.equal(colors.mapShadow("none", "oled"), null);
 
 // Gradient backdrop reports the lightest opaque stop.
 assert.deepEqual(colors.gradientBackdrop("linear-gradient(rgb(0, 0, 0), rgb(250, 250, 250))"), { r: 250, g: 250, b: 250, a: 1 });
+
+// A gradient that only draws a line leaves the text on what is behind it.
+for (const line of [
+  "linear-gradient(rgba(0, 0, 0, 0) calc(100% - 2px), rgb(140, 14, 22) 0px)",
+  "linear-gradient(to top, rgb(140, 14, 22) 2px, rgba(0, 0, 0, 0) 2px)",
+  "linear-gradient(90deg, rgb(140, 14, 22) 0px, rgb(140, 14, 22) 4px, rgba(0, 0, 0, 0) 4px)",
+  "linear-gradient(rgba(0, 0, 0, 0) 92%, rgb(20, 40, 120) 92%)",
+]) assert.equal(colors.gradientSurface(line), null, line);
+for (const fill of [
+  "linear-gradient(rgb(140, 14, 22), rgb(140, 14, 22))",
+  "linear-gradient(rgba(0, 0, 0, 0) 60%, rgb(140, 14, 22) 60%)",
+  "linear-gradient(rgba(0, 0, 0, 0), rgb(140, 14, 22))",
+  "linear-gradient(rgba(0, 0, 0, 0), rgb(140, 14, 22) 50%, rgba(0, 0, 0, 0))",
+  "linear-gradient(rgb(140, 14, 22) 2px, rgb(140, 14, 22) 90%)",
+  "linear-gradient(rgba(0, 0, 0, 0) 1em, rgb(140, 14, 22) 1em)",
+  "radial-gradient(rgb(140, 14, 22) 5%, rgba(0, 0, 0, 0) 5%)",
+  "linear-gradient(rgba(0, 0, 0, 0) 95%, rgb(1, 2, 3) 95%), linear-gradient(rgb(140, 14, 22), rgb(140, 14, 22))",
+]) assert.deepEqual(colors.gradientSurface(fill), { r: 140, g: 14, b: 22, a: 1 }, fill);
+
+// The page filter asks what most of a gradient looks like, not its lightest tone.
+const DARK_HERO = "linear-gradient(rgb(29, 29, 33) 0px, rgb(29, 29, 33) 25%, rgb(20, 95, 228) 70%, rgb(153, 190, 255) 100%)";
+assert.ok(colors.luminance(colors.gradientBody(DARK_HERO)) < .2);
+assert.ok(colors.luminance(colors.gradientSurface(DARK_HERO)) > .5);
+assert.ok(colors.luminance(colors.gradientBody("linear-gradient(90deg, rgb(255, 255, 255), rgb(240, 244, 250) 80%, rgb(20, 30, 60))")) > .7);
+assert.ok(colors.luminance(colors.gradientBody("radial-gradient(circle at 20% 0%, rgb(10, 10, 20), rgb(20, 20, 40), rgb(200, 220, 255))")) < .2);
+assert.equal(colors.gradientBody("linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.3))"), null);
+// A pale glow in one corner is not what the box looks like, but a shade that fades to black is still dark.
+assert.equal(colors.gradientBody("radial-gradient(150% 140% at 22% 0%, rgba(0, 0, 0, 0) 65%, rgba(209, 244, 112, 0.6) 80%, rgba(209, 244, 112, 0.8) 100%)"), null);
+assert.ok(colors.luminance(colors.gradientBody("linear-gradient(rgba(0, 0, 0, 0) 60%, rgb(0, 0, 0))")) < .1);
+assert.equal(colors.gradientBody("radial-gradient(at 100% 100%, rgb(53, 94, 52), rgba(53, 94, 52, 0) 40%)"), null);
+// A gradient twice as large as its box shows only the part at its position.
+const TWO_HALVES = "linear-gradient(rgb(16, 32, 57) 0px, rgb(16, 32, 57) 50%, rgb(255, 255, 255) 50%, rgb(255, 255, 255) 100%)";
+assert.ok(colors.luminance(colors.gradientBody(TWO_HALVES, { backgroundSize: "100% 200%", backgroundPosition: "0% 0%" })) < .1);
+assert.ok(colors.luminance(colors.gradientBody(TWO_HALVES, { backgroundSize: "100% 200%", backgroundPosition: "0% 100%" })) > .9);
+const SIDES = "linear-gradient(to right, rgb(16, 32, 57) 50%, rgb(255, 255, 255) 50%)";
+assert.ok(colors.luminance(colors.gradientBody(SIDES, { backgroundSize: "200% 100%", backgroundPosition: "0% 0%" })) < .1);
+assert.ok(colors.luminance(colors.gradientBody(SIDES, { backgroundSize: "200%", backgroundPosition: "100% 0%" })) > .9);
+assert.deepEqual(colors.gradientBody("conic-gradient(rgb(0, 0, 0) 10deg, rgb(250, 250, 250))"), { r: 250, g: 250, b: 250, a: 1 });
 assert.equal(colors.parseColor("rgb(1 2 3 / 50%)").a, 0.5);
 console.log("color-effects: 11 assertions passed");
 
