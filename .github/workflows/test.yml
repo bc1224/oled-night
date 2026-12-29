@@ -62,6 +62,10 @@ jobs:
         run: node tests/e2e/large-layout-hover.mjs
         env:
           CHROME_PATH: /usr/bin/google-chrome
+      - name: First hover on a very large stylesheet
+        run: node tests/e2e/first-hover-work.mjs
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
       - name: Package
         run: node tools/package.mjs
       - name: Gmail typing with large authored stylesheets

@@ -13,7 +13,7 @@ if(!['recolor','invert'].includes(engine))throw Error('--engine is recolor or in
 mkdirSync(out,{recursive:true});
 const e2e=name=>[name,['node',`tests/e2e/${name}.mjs`]],lab=name=>[name,['node',`tests/lab/${name}.mjs`]];
 const units=['tests','tests/lab'].flatMap(dir=>readdirSync(join(root,dir)).filter(file=>file.endsWith('.test.js')).map(file=>[`unit:${file}`,['node',`${dir}/${file}`]]));
-const both=[...['text-hover','large-layout-hover','row-hover-work','nested-hover-work','page-update-work','text-field-typing','typing-churn','task-mutation-batching','head-metadata','gmail-large-css','amazon-search','youtube-chat','shortcut-conflicts','report-ui'].map(e2e),...['run-navigation-work','run-late-sheet','qa-interface'].map(lab)];
+const both=[...['text-hover','large-layout-hover','first-hover-work','row-hover-work','nested-hover-work','page-update-work','text-field-typing','typing-churn','task-mutation-batching','head-metadata','gmail-large-css','amazon-search','youtube-chat','shortcut-conflicts','report-ui'].map(e2e),...['run-navigation-work','run-late-sheet','qa-interface'].map(lab)];
 const recolor=[['e2e',['node','tests/e2e/run.mjs']],['firefox',['node','tests/firefox/run.mjs']],['firefox-hover',['node','tests/firefox/run.mjs','--text-hover']],['lint',['npm','run','lint:firefox']],
   ...['dark-page-fields','chatgpt-startup','historical-fixes'].map(e2e),...['run-cvs','run-chrome','run-firefox','run-oled-components','run-oled-firefox','run-chatgpt-streaming','run-compact-switches','run-compact-switches-firefox','run-reported-controls'].map(lab),
   ['performance',['node','tests/lab/run-performance.mjs','--correctness']],...units];
