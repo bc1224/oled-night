@@ -482,6 +482,20 @@ export async function lightInvertScenario({ send, page, site, check, setSettings
   await sleep(1200);
   await reads("a dark heading over a pale photo that a header draws behind the page", "headline", true);
   await reads("a dark line over a pale photo in a wrapper behind the page", "line", true);
+  await page.eval(`(() => {
+    const wrap = document.getElementById("wall").parentElement;
+    wrap.style.opacity = "0";
+    wrap.classList.add("hidden-image");
+  })()`);
+  await sleep(500);
+  await page.eval(`(() => {
+    const wrap = document.getElementById("wall").parentElement;
+    wrap.style.transition = "opacity 140ms linear 400ms";
+    wrap.style.opacity = "1";
+    wrap.classList.remove("hidden-image");
+  })()`);
+  await sleep(1150);
+  await reads("text stays visible after its image fades in from fully transparent", "line", true);
   await reads("white words over a dark photo behind the page", "white", true);
   await reads("a word over a plain white picture that stands in for a photo", "stand", true);
 

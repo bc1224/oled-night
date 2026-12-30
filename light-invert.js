@@ -1489,8 +1489,15 @@
     const onToggle = event => { if (isElement(event.target)) schedule(event.target); };
     // A color read while it fades is not the final one.
     const onFade = event => {
-      if (!isElement(event.target) || event.pseudoElement || event.target.matches(":hover")) return;
-      const changed = event.propertyName === "background-color" ? event.target : event.propertyName === "color" && relabeled(event.target);
+      const target = event.target;
+      if (!isElement(target) || event.pseudoElement) return;
+      if (event.propertyName === "opacity") {
+        if (isBig(target.getBoundingClientRect()) && shown(target) &&
+            (target.matches("img, video, canvas") || target.querySelector("img, video, canvas"))) schedule(target);
+        return;
+      }
+      if (target.matches(":hover")) return;
+      const changed = event.propertyName === "background-color" ? target : event.propertyName === "color" && relabeled(target);
       if (changed) schedule(changed);
     };
     const onAnimated = event => { if (isElement(event.target) && !event.pseudoElement) schedule(event.target); };
