@@ -5058,82 +5058,117 @@
     }
     throw Error('Deep state selector');
   }
-  function compileStateRules(rules, entries, parents = null) {
-    for (const rule of rules) {
-      if (rule.type === 3) throw Error('Unknown imported state rules');
-      const selectors = rule.selectorText != null ? nestedSelectors(rule.selectorText, parents) :
-        parents && rule.style ? parents : null;
-      if (selectors && selectors.some(selector => STATE_PSEUDO.test(selector))) {
-        const style = rule.style, names = style ? [...style] : [];
-        const paint = !style || /\b(?:inherit|all)\b/.test(style.cssText) ||
-          names.some(name => name.startsWith('--') || (!name.startsWith('text-decoration') && STATE_PAINT.test(name)));
-        const ink = !style || /\b(?:inherit|all)\b/.test(style.cssText) ||
-          names.some(name => name.startsWith('--') || STATE_INK.test(name) || /^(?:background|filter|backdrop-filter|opacity|mix-blend-mode)/.test(name));
-        for (const written of selectors) {
-          if (!STATE_PSEUDO.test(written)) continue;
-          if (/::part|::slotted|:scope\b|&/.test(written)) throw Error('Unknown state subject');
-          for (const {selector, has, sibling: hasSibling} of hasStateVariants(written)) {
-            const {compounds, combinators} = splitCompounds(selector);
-            for (let i = 0; i < compounds.length; i++) {
-              if (!STATE_PSEUDO.test(compounds[i])) continue;
-              const prefix = compounds.slice(0, i + 1).map((part, index) => {
-                const bare = part.replace(/(?<!\\):not\(:(?:hover|focus(?:-visible|-within)?|active)\)/g, '')
-                  .replace(/(?<!\\):(?:hover|focus(?:-visible|-within)?|active)\b/g, '').replace(/(?<!\\)::?(?:before|after|marker|placeholder)\b/g, '');
-                return `${index ? combinators[index] : ''} ${bare || '*'}`;
-              }).join('').trim();
-              const key = stateKey(compounds[i]);
-              if (hasSibling) { entries.push({prefix, key, sibling: true}); continue; }
-              if (i === compounds.length - 1) { if (paint) entries.push({prefix, key, ink, has}); continue; }
-              if (/[+~]/.test(combinators[i + 1])) { entries.push({prefix, key, sibling: true}); continue; }
-              const tail = compounds.slice(i + 1).map((part, index) => `${combinators[i + 1 + index]} ${part}`).join('')
-                .replace(/(?<!\\)::?(?:before|after|marker|placeholder)\b/g, '').trim();
-              if (/[+~]/.test(tail)) { entries.push({prefix, key, sibling: true}); continue; }
-              if (paint) entries.push({prefix, key, tail, has});
-            }
-          }
+  // What a state rule's declarations repaint. Reading them is the slowest part
+  // of analyzing a sheet, so only rules that could match a hovered element pay.
+  const statePaints = new WeakMap();
+  function statePaintOf(rule) {
+    let known = statePaints.get(rule);
+    if (!known) {
+      const style = rule.style, names = style ? [...style] : [];
+      const all = !style || /\b(?:inherit|all)\b/.test(style.cssText) || names.some(name => name.startsWith('--'));
+      known = {
+        paint: all || names.some(name => !name.startsWith('text-decoration') && STATE_PAINT.test(name)),
+        ink: all || names.some(name => STATE_INK.test(name) || /^(?:background|filter|backdrop-filter|opacity|mix-blend-mode)/.test(name))
+      };
+      statePaints.set(rule, known);
+    }
+    return known;
+  }
+  function compileStateRule(rule, selectors, entries) {
+    for (const written of selectors) {
+      if (!STATE_PSEUDO.test(written)) continue;
+      if (/::part|::slotted|:scope\b|&/.test(written)) throw Error('Unknown state subject');
+      for (const {selector, has, sibling: hasSibling} of hasStateVariants(written)) {
+        const {compounds, combinators} = splitCompounds(selector);
+        for (let i = 0; i < compounds.length; i++) {
+          if (!STATE_PSEUDO.test(compounds[i])) continue;
+          const prefix = compounds.slice(0, i + 1).map((part, index) => {
+            const bare = part.replace(/(?<!\\):not\(:(?:hover|focus(?:-visible|-within)?|active)\)/g, '')
+              .replace(/(?<!\\):(?:hover|focus(?:-visible|-within)?|active)\b/g, '').replace(/(?<!\\)::?(?:before|after|marker|placeholder)\b/g, '');
+            return `${index ? combinators[index] : ''} ${bare || '*'}`;
+          }).join('').trim();
+          const key = stateKey(compounds[i]);
+          if (hasSibling) { entries.push({prefix, key, sibling: true}); continue; }
+          if (i === compounds.length - 1) { entries.push({prefix, key, rule, has}); continue; }
+          if (/[+~]/.test(combinators[i + 1])) { entries.push({prefix, key, sibling: true}); continue; }
+          const tail = compounds.slice(i + 1).map((part, index) => `${combinators[i + 1 + index]} ${part}`).join('')
+            .replace(/(?<!\\)::?(?:before|after|marker|placeholder)\b/g, '').trim();
+          if (/[+~]/.test(tail)) { entries.push({prefix, key, sibling: true}); continue; }
+          entries.push({prefix, key, rule, tail, has});
         }
       }
-      if (rule.cssRules) compileStateRules(rule.cssRules, entries, rule.selectorText != null ? selectors : parents);
     }
   }
+  // Analyzing a sheet can stop at a deadline and continue later: sites ship
+  // tens of thousands of state rules, about 200 ms of work in one piece.
+  function advanceStateRules(job, deadline) {
+    try {
+      for (let count = 1; job.stack.length; count++) {
+        if (count % 32 === 0 && performance.now() >= deadline) return false;
+        const level = job.stack[job.stack.length - 1], rule = level.rules[level.index++];
+        if (!rule) { job.stack.pop(); continue; }
+        if (rule.type === 3) throw Error('Unknown imported state rules');
+        const selectors = rule.selectorText != null ? nestedSelectors(rule.selectorText, level.parents) :
+          level.parents && rule.style ? level.parents : null;
+        if (selectors) compileStateRule(rule, selectors, job.entries);
+        if (rule.cssRules?.length) job.stack.push({rules: rule.cssRules, index: 0, parents: rule.selectorText != null ? selectors : level.parents});
+      }
+    } catch { job.entries = null; job.stack.length = 0; }
+    return true;
+  }
   let stateRuleSet = null;
-  function stateRules() {
+  // Without a deadline the analysis is always finished. With one, undefined
+  // means unfinished work, and a sheet whose text is still unknown ends it.
+  function stateRules(deadline = Infinity) {
     // Unknown sheets (cross-origin, @import, nesting, :has) are cached as
     // unknown too, so a page that cannot be analyzed pays one scan per change.
-    const sheets = [];
+    const ahead = deadline !== Infinity, sheets = [];
     for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) {
       if (sheet === shadowSheet || sheet.ownerNode?.id?.startsWith('oled-night-')) continue;
       let rules = null;
-      try { rules = sheet.cssRules; } catch { rules = fetchedSheetRules(sheet); }
-      sheets.push([sheet, rules, rules?.length]);
+      try { rules = sheet.cssRules; } catch { rules = ahead ? fetchedSheets.get(sheet) : fetchedSheetRules(sheet); }
+      if (rules === 'pending') rules = null;
+      // A constructed sheet replaced in place can keep its list and length.
+      sheets.push([sheet, rules, rules?.length, rules?.[0], rules?.[rules.length - 1]]);
     }
     if (stateRuleSet && stateRuleSet.sheets.length === sheets.length &&
-        sheets.every(([sheet, rules, length], index) => {
-          const [oldSheet, oldRules, oldLength] = stateRuleSet.sheets[index];
-          return sheet === oldSheet && rules === oldRules && length === oldLength;
-        })) return stateRuleSet.entries;
+        sheets.every((sheet, index) => sheet.every((value, part) => value === stateRuleSet.sheets[index][part]))) return stateRuleSet.entries;
     let entries = [];
-    for (const [sheet, rules, length] of sheets) {
-      let cached = stateRuleCache.get(sheet);
-      if (!cached || cached.rules !== rules || cached.length !== length) {
-        let own = [];
-        try { if (!rules) throw Error('Unreadable sheet'); compileStateRules(rules, own); } catch { own = null; }
-        cached = {rules, length, entries: own};
-        stateRuleCache.set(sheet, cached);
+    for (const state of sheets) {
+      const [sheet, rules] = state;
+      if (!rules && ahead) return null;
+      let job = stateRuleCache.get(sheet);
+      if (!job || state.some((value, part) => value !== job.state[part])) {
+        job = {state, entries: rules ? [] : null, stack: rules ? [{rules, index: 0, parents: null}] : []};
+        stateRuleCache.set(sheet, job);
       }
-      if (!cached.entries) { entries = null; break; }
-      entries.push(...cached.entries);
+      if (!advanceStateRules(job, deadline)) return undefined;
+      if (!job.entries) { entries = null; break; }
+      entries.push(job.entries);
     }
     let index = null;
     if (entries) {
       index = new Map();
-      for (const entry of entries) {
-        if (!index.has(entry.key)) index.set(entry.key, []);
-        index.get(entry.key).push(entry);
+      for (const own of entries) for (const entry of own) {
+        const same = index.get(entry.key);
+        if (same) same.push(entry); else index.set(entry.key, [entry]);
       }
     }
     stateRuleSet = {sheets, entries: index};
     return index;
+  }
+  // Analyze the page's state rules while it is idle, so the first pointer
+  // crossing after a load or a stylesheet change finds the answer ready.
+  let stateRulesWarmup = null;
+  function warmStateRules() {
+    if (!observer || stateRulesWarmup !== null || shadowRoots.size > 64) return;
+    const run = deadline => {
+      stateRulesWarmup = null;
+      if (!observer) return;
+      const budget = deadline && !deadline.didTimeout ? Math.max(4, Math.min(12, deadline.timeRemaining() - 2)) : 6;
+      if (stateRules(performance.now() + budget) === undefined) warmStateRules();
+    };
+    stateRulesWarmup = typeof requestIdleCallback === 'function' ? requestIdleCallback(run, {timeout: 1000}) : setTimeout(run, 50);
   }
   // What a state change on this element can repaint: null when unknown.
   function statePaint(node, entries) {
@@ -5144,9 +5179,12 @@
     const keys = ['*', node.localName.toLowerCase()];
     if (idOf(node)) keys.push(`#${idOf(node)}`);
     for (const name of node.classList) keys.push(`.${name}`);
-    const candidates = keys.flatMap(key => entries.get(key) || []);
-    // An unindexed broad sheet stays on the conservative path.
-    if (candidates.length > 512) return null;
+    const candidates = [];
+    for (const key of keys) for (const entry of entries.get(key) || []) {
+      if (entry.rule && !statePaintOf(entry.rule).paint) continue;
+      // An unindexed broad sheet stays on the conservative path.
+      if (candidates.push(entry) > 512) return null;
+    }
     try {
       for (const entry of candidates) {
         if (!node.matches(entry.prefix)) continue;
@@ -5159,7 +5197,7 @@
           }
         // Own state paint: ink inherits and a new backdrop changes the
         // readable ink of every descendant, so both recheck the subtree.
-        } else { found.self = true; if (entry.ink) found.tree = true; }
+        } else { found.self = true; if (statePaintOf(entry.rule).ink) found.tree = true; }
       }
     } catch { return null; }
     return found;
@@ -5481,7 +5519,7 @@
   function requestSheetText(sheet) {
     const done = text => {
       if (typeof text !== 'string' || /@import/i.test(text)) { fetchedSheets.set(sheet, null); return; }
-      try { const parsed = new CSSStyleSheet(); parsed.replaceSync(text); fetchedSheets.set(sheet, parsed.cssRules); }
+      try { const parsed = new CSSStyleSheet(); parsed.replaceSync(text); fetchedSheets.set(sheet, parsed.cssRules); warmStateRules(); }
       catch { fetchedSheets.set(sheet, null); }
     };
     fetchedSheets.set(sheet, 'pending');
@@ -5756,6 +5794,7 @@
   }
 
   function queuePageSheet(node, loaded = false, nativeLoad = false) {
+    warmStateRules();
     if (node.isConnected && node.getRootNode() === document) learnThemeAttributes([node.sheet]);
     const before = sheetSnapshots.get(node), scope = node.isConnected ? node.getRootNode() : before?.scope;
     // Every decision runs in its own task after mutation delivery, and enable()
@@ -6849,6 +6888,10 @@
       if (refreshIdle) cancelIdleCallback(refreshFrame); else cancelAnimationFrame(refreshFrame);
     }
     refreshFrame = null;
+    if (stateRulesWarmup !== null) {
+      if (typeof cancelIdleCallback === 'function') cancelIdleCallback(stateRulesWarmup); else clearTimeout(stateRulesWarmup);
+    }
+    stateRulesWarmup = null;
     refreshBatchLimit = 32; bulkBatchLimit = 256;
     refreshRoots.clear();
     for (const root of [...themeSweeps.keys()]) endThemeSweep(root);
@@ -7074,6 +7117,7 @@
       if (state) state.bulk = true;
     } else process([root], [], true);
     observer.takeRecords();
+    warmStateRules();
   }
 
   let scheduleTimer = null;
@@ -7275,7 +7319,7 @@
         startShadowDiscoveryWalk();
       }
     }, { once: true });
-    addEventListener("load", () => { if (active) { polarityDirty = true; schedule(); } }, { once: true });
+    addEventListener("load", () => { if (active) { polarityDirty = true; schedule(); warmStateRules(); } }, { once: true });
   }
   if (globalThis.browser) chrome.storage.sync.get(DEFAULTS).then(applySettings);
   else chrome.storage.sync.get(DEFAULTS, applySettings);
