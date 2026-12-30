@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Overlapping blocks in normal flow</title>
+<style>
+  body { margin: 0; background: white; color: #181818; font: bold 24px/48px system-ui; }
+  header { height: 184px; color: white; background: linear-gradient(#123574, #2359aa); }
+  header p { margin: 0; padding: 16px; width: fit-content; }
+  article { margin: -80px 32px 0; padding: 12px; background: white; }
+  a { display: block; color: inherit; width: fit-content; }
+  aside { height: 160px; color: white; background: #006642; }
+</style>
+<header><p id="bannerText">Reading list</p></header>
+<article><a href="#latest" id="story">Latest articles</a></article>
+<aside>Collections</aside>
+<article><a href="#collections" id="collection">Saved items</a></article>
+</html>

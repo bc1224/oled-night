@@ -316,6 +316,17 @@
     // holds something that the page itself draws over them.
     const lifts = new WeakMap(), lifted = new Set(), drawnOver = new WeakMap();
     const meets = (a, b) => Math.min(a.right, b.right) > Math.max(a.left, b.left) && Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top);
+    function coversFollowingBlock(element) {
+      for (let next = element.nextElementSibling, seen = 0; next && seen < 12; next = next.nextElementSibling, seen++) {
+        if (SKIP.test(next.localName)) continue;
+        const style = getComputedStyle(next);
+        if (style.display === "none" || style.position === "absolute" || style.position === "fixed") continue;
+        const box = next.getBoundingClientRect();
+        if (!box.width || !box.height) continue;
+        return style.position === "static" && meets(element.getBoundingClientRect(), box) && !layering(next, style).stacks;
+      }
+      return false;
+    }
     function drawnOnTop(element) {
       const boxes = [], walker = document.createTreeWalker(element, NodeFilter.SHOW_ELEMENT);
       for (let node = walker.nextNode(), seen = 0; node && seen < 400; node = walker.nextNode(), seen++) {
@@ -1147,7 +1158,11 @@
       let next = { flipped, own };
       if (own === flipped) {
         const facts = layering(element, style), { moves, raise } = reach(element, facts);
-        const split = !moves && raise > 1 && color && style.backgroundImage === "none" && !hasText(element) && isOverlapped(element, raise, facts.position === "static");
+        const split = !moves && color && (
+          raise > 1 && style.backgroundImage === "none" && !hasText(element) && isOverlapped(element, raise, facts.position === "static") ||
+          !facts.stacks && facts.position === "static" && !style.display.startsWith("inline") &&
+            !DRAWN.test(style.backgroundImage) && coversFollowingBlock(element) && (!childCountOf(element) || !hasText(element))
+        );
         if (split) for (const side of ["before", "after"]) {
           const pseudo = getComputedStyle(element, `::${side}`), paint = pseudo.content === "none" ? null : colors.parseColor(pseudo.backgroundColor);
           if (paint?.a >= .08) marks[side] = (flipped ? restoreColor : flipColor)(paint);

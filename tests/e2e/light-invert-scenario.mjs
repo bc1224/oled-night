@@ -410,6 +410,15 @@ export async function lightInvertScenario({ send, page, site, check, setSettings
   }
   await reads("copy below those photos", "copy", true);
 
+  await page.go(url("pattern-overlapping-flow.html"));
+  await reads("an in-flow link pulled over a gradient stays readable", "story", true);
+  await reads("the uncovered part of the gradient keeps readable text", "bannerText");
+  await reads("an in-flow link pulled over a solid section stays readable", "collection", true);
+  check("light invert: the overlapping link receives clicks", await page.eval(`(() => {
+    const link = document.getElementById("story"), box = link.getBoundingClientRect();
+    return document.elementFromPoint(box.left + 10, box.top + box.height / 2) === link;
+  })()`));
+
   await page.go(url("pattern-colored-layers.html"));
   await sleep(1200);
   await reads("words over a small brand-colored layer", "bar");
