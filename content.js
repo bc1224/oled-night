@@ -690,12 +690,18 @@
       Object.assign(picture, { state: "loaded", width: image.naturalWidth, height: image.naturalHeight });
       try {
         if (/^https?:/i.test(url) && new URL(url).origin !== location.origin) return;
-        const size = 24, bitmap = await createImageBitmap(image, { resizeWidth: size, resizeHeight: size });
+        const size = 24;
         const context = new OffscreenCanvas(size, size).getContext("2d", { willReadFrequently: true });
-        context.drawImage(bitmap, 0, 0);
-        bitmap.close();
-        Object.assign(picture, { read: true }, describePixels(context.getImageData(0, 0, size, size).data));
-        if (picture.opaque) repaintPictureUsers(picture);
+        if (/^data:image\/svg|\.svg(?:[?#]|$)/i.test(url)) context.drawImage(image, 0, 0, size, size);
+        else {
+          const bitmap = await createImageBitmap(image, { resizeWidth: size, resizeHeight: size });
+          context.drawImage(bitmap, 0, 0);
+          bitmap.close();
+        }
+        const { data } = context.getImageData(0, 0, size, size);
+        const edgeOnly = data.subarray(data.length / 6, data.length * 5 / 6).every((v, i) => i % 4 !== 3 || v < 16);
+        Object.assign(picture, { read: true, edgeOnly }, describePixels(data));
+        if (picture.opaque || edgeOnly) repaintPictureUsers(picture);
       } catch {} finally { picture.settled = true; picture.users.clear(); }
     };
     image.src = url;
@@ -751,6 +757,7 @@
     const readable = /^(?:https?|blob|data):/i.test(layer.url) && width > 0 && height > 0;
     const picture = readable ? readPicture(layer.url) : null;
     if (picture?.state === "failed") return "void";
+    if (picture?.edgeOnly && !layer.down && /^(?:100% 100%|contain)$/.test(layer.size)) return null;
     if (picture && element && picture.users.size < 256 && !picture.settled) picture.users.add(element);
     const fills = layer.size === "cover" || layer.size === "100% 100%" || !layer.across && !layer.down && /contain|100%/.test(layer.size);
     // The pixels of a photo from another host can't be read, so nothing more
@@ -2535,7 +2542,8 @@
     const colors = colorsApi(), surface = colors.parseColor(ctx.style(svg).backgroundColor);
     // Inverting the SVG also inverts its own CSS tile, unlike the button
     // around it. Preserve authored tiles and blending/filter effects.
-    if ((surface && surface.a >= .08) || ctx.style(svg).mixBlendMode !== "normal" || ctx.style(svg).filter !== "none") return null;
+    if ((surface && surface.a >= .08 && (surface.a < .95 || colors.luminance(surface) >= .12)) ||
+        ctx.style(svg).mixBlendMode !== "normal" || ctx.style(svg).filter !== "none" || ctx.style(uses[0]).filter !== "none") return null;
     const use = uses[0], target = spriteTarget(svg, use);
     if (!target || target.querySelectorAll("*").length > 128) return null;
     const paints = [];
@@ -2748,6 +2756,68 @@
     for (const child of svg.querySelectorAll(`[${MARK}]`)) out.push([child, {}]);
   }
 
+  const codePictures = new WeakMap();
+  const swatchPictures = new WeakMap();
+  function mediaFace(node) {
+    if (needsCodeFace(node)) return "#fff";
+    if (node.localName !== "img" || !node.complete || !node.naturalWidth || node.width > 120 || node.height > 120 ||
+        !node.closest('button, [role="button"], [role="radio"]') || !isProductMedia(node)) return null;
+    const source = node.currentSrc || node.src;
+    if (swatchPictures.get(node)?.source !== source) {
+      let sample;
+      try { sample = logoSample(node, source); } catch {}
+      const darkCutout = sample?.solid && sample.clear > sample.total * .1 && sample.black > sample.solid * .85;
+      swatchPictures.set(node, { source, face: darkCutout ? "#909090" : null });
+    }
+    return swatchPictures.get(node).face;
+  }
+
+  function needsCodeFace(node) {
+    const tag = node.localName;
+    if (tag !== "img" && tag !== "svg" && tag !== "canvas") return false;
+    const box = tag === "svg" ? node.viewBox?.baseVal : node;
+    if (!box || box.width !== box.height || box.width < (tag === "svg" ? 21 : 72) || box.width > 1024) return false;
+    if (tag === "svg" && node.width?.baseVal?.value < 72) return false;
+    const source = tag === "img" && (node.currentSrc || node.src);
+    if (tag === "img" && (!source || !node.complete || !node.naturalWidth || isProductMedia(node) ||
+        !/^data:image\/(?:png|svg)|\b(?:qr|barcode|code|scan)\b/i.test(source.slice(0, 160) + " " + node.alt))) return false;
+    if (source && codePictures.get(node)?.source === source) return codePictures.get(node).match;
+    const path = tag === "svg" && node.querySelector("path")?.getAttribute("d");
+    if (tag === "svg" && (!path || path.length < 400 || path.length > 250000 || node.querySelector("text,image"))) return false;
+    let match = false;
+    try {
+      const sample = document.createElement("canvas"), size = 128;
+      sample.width = sample.height = size;
+      const ctx = sample.getContext("2d", { willReadFrequently: true });
+      ctx.imageSmoothingEnabled = false;
+      if (path) {
+        ctx.scale(size / box.width, size / box.height);
+        ctx.translate(-box.x, -box.y);
+        ctx.fill(new Path2D(path));
+      } else ctx.drawImage(node, 0, 0, size, size);
+      const data = ctx.getImageData(0, 0, size, size).data;
+      const darkAt = (x, y) => {
+        const i = (y * size + x) * 4;
+        return data[i + 3] >= 128 && Math.max(data[i], data[i + 1], data[i + 2]) < 96;
+      };
+      const finder = (count, pad, right, bottom) => {
+        const at = n => Math.floor(size * (n + pad + .5) / (count + pad * 2));
+        for (let y = 0; y < 7; y++) for (let x = 0; x < 7; x++) {
+          const ring = Math.max(Math.abs(x - 3), Math.abs(y - 3));
+          if (darkAt(at(right ? count - 1 - x : x), at(bottom ? count - 1 - y : y)) !== (ring !== 2)) return false;
+        }
+        return true;
+      };
+      for (let count = 21; !match && count <= size; count += 4) {
+        for (const pad of [0, 4, 2, 1]) {
+          if (finder(count, pad, false, false) && finder(count, pad, true, false) && finder(count, pad, false, true)) { match = true; break; }
+        }
+      }
+    } catch {}
+    if (source) codePictures.set(node, { source, match });
+    return match;
+  }
+
   function decideSvg(svg, ctx, out) {
     if (preservesRobinhoodControl(svg, ctx)) return clearSvgInk(svg, out);
     const mode = modeForElement(svg, ctx);
@@ -2758,6 +2828,7 @@
     if (mode !== "oled" && mode !== "soft" && !nativeIcon) return;
     const rect = svg.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
+    if (needsCodeFace(svg)) { out.push([svg, { bg: "#fff" }]); return; }
     if (rect.width <= 48 && rect.height <= 48 && layeredButtonInk(svg, rect, ctx)) return clearSvgInk(svg, out);
     // Icons in an image creative share its authored light/dark ink.
     let svgBackdrop = backdropOf(svg, ctx);
@@ -2849,10 +2920,13 @@
     if (icon && !staysLight(svgBackdrop) && svg.closest('a,button,[role="button"],[role="radio"]')) {
       const fixed = fixedSpriteInk(svg, ctx);
       if (fixed) {
-        const backdrop = backdropOf(svg, ctx).color, bg = colors.luminance(backdrop), ink = colors.luminance(fixed);
-        const unreadable = mode !== "crush" || (bg < .2 && (Math.max(bg, ink) + .05) / (Math.min(bg, ink) + .05) < 3) || (bg > .6 && colors.chroma(backdrop) < .1);
+        const tile = colors.parseColor(ctx.style(svg).backgroundColor);
+        const tiled = tile?.a >= .95, backdrop = tiled ? tile : svgBackdrop.color;
+        const bg = colors.luminance(backdrop), ink = colors.luminance(fixed);
+        const unreadable = (!tiled && mode !== "crush") || (bg < .2 && (Math.max(bg, ink) + .05) / (Math.min(bg, ink) + .05) < 3) || (bg > .6 && colors.chroma(backdrop) < .1);
         if (unreadable) {
-          out.push([svg, { "icon-invert": "1" }], [svg.querySelector("use"), {}]);
+          const invert = { "icon-invert": "1" };
+          out.push([svg, tiled ? {} : invert], [svg.querySelector("use"), tiled ? invert : {}]);
           return;
         }
       }
@@ -3525,6 +3599,7 @@
 
   function collectMedia(node, list) {
     if (node.localName === "svg") { list.icons.add(node); return; }
+    if (node.localName === "canvas" && node.width === node.height && node.width >= 72 && node.width <= 1024) { list.images.add(node); return; }
     const picture = node.localName === "picture";
     const image = picture ? node.querySelector("img") : node.localName === "img" ? node : null;
     if (image) list.images.add(image);
@@ -4515,6 +4590,12 @@
         // page. Their photos must stop multiplying against the darkened tile
         // too; document polarity does not determine image visibility.
         const found = DARKENING_BLENDS.test(computed.mixBlendMode) ? { blend: "normal" } : {};
+        const face = mediaFace(img);
+        if (face) {
+          imageDecisions.push([img, { bg: face }]);
+          if (img.localName === "img") directImages.push(img);
+          continue;
+        }
         if (img.localName !== "img") { imageDecisions.push([img, found]); continue; }
         const rect = img.getBoundingClientRect();
         const opacity = Number(computed.opacity);
@@ -6371,7 +6452,8 @@
         let sample = null;
         try { sample = logoSample(img, source); } catch {}
         const colorful = sample?.solid ? sample.colorful / sample.solid : 0;
-        drawings.set(source, colorful <= (branded(img) ? .05 : .4) ? "ink" : sample.black / sample.solid > .02 ? "mixed" : "picture");
+        const lowInk = sample?.clear > sample?.total * .1 && sample.muted > sample.solid * .8 && sample.light < sample.solid * .1;
+        drawings.set(source, colorful <= (branded(img) ? .05 : .4) ? "ink" : lowInk || sample.black / sample.solid > .02 ? "mixed" : "picture");
       }
       return drawings.get(source);
     };
@@ -6386,12 +6468,14 @@
       if (!lineIcons.has(source)) {
         let sample = null;
         try { sample = logoSample(img, source); } catch {}
-        lineIcons.set(source, !!sample?.solid && sample.solid / sample.total < .5 && sample.black / sample.solid > .1);
+        lineIcons.set(source, sample || null);
       }
-      return lineIcons.get(source);
+      const sample = lineIcons.get(source);
+      return !!sample?.solid && (sample.solid < sample.total * .5 && sample.black > sample.solid * .1 ||
+        sample.clear > sample.total * .2 && sample.black > sample.solid * .95 && labelled(img.closest('a, [role="link"]')));
     };
     const labelled = (link) => !!link && !!(link.textContent.trim() || link.getAttribute("aria-label"));
-    const mark = (img) => vector(img) && (branded(img) || img.height < 120);
+    const mark = (img) => vector(img) && (branded(img) || img.height < 120) && !isProductMedia(img);
     // Black words in a see-through picture, such as a scanned notice.
     const inkWords = new Map();
     const inkPicture = (img) => {
@@ -6465,7 +6549,7 @@
       return computed.maskImage.startsWith("url(") && computed.backgroundImage === "none";
     };
     return globalThis.OledNightLightInvert.start({
-      colors: colorsApi(), layer: LAYER, preserve: COLOR_CONTROL, surfaceOf: computed => surfaceInfo(computed, colorsApi().gradientBody), writeInline, standIn,
+      colors: colorsApi(), layer: LAYER, preserve: COLOR_CONTROL, surfaceOf: computed => surfaceInfo(computed, colorsApi().gradientBody), writeInline, standIn, mediaFace,
       staysFlipped: (img) => mark(img) && kindOf(img) === "ink" || !vector(img) && (standIn(img) || cutIcon(img) || inkPicture(img) && !isProductMedia(img)),
       needsLift: (img) => mark(img) && kindOf(img) === "mixed" || !vector(img) && (homeArtwork(img) || namedWordmark(img) && img.width <= MAX_WORDMARK_WIDTH && img.height <= 160 || lineIcon(img)) && !isProductMedia(img),
       needsLineLift: (img) => !vector(img) && foreign(img) && img.width >= 12 && img.height >= 12 && img.width <= 160 && img.height <= 160 &&

@@ -525,7 +525,12 @@
 
   // What a gradient puts behind the text of its box, if anything.
   function gradientSurface(value) {
-    return gradientBackdrop(imageLayers(String(value || "")).filter(layer => !drawsLine(layer)).join(","));
+    const layers = imageLayers(String(value || "")).filter(layer => !drawsLine(layer));
+    if (layers.length > 1) {
+      const surfaces = layers.filter(layer => !/^\s*(?:repeating-)?radial-gradient/i.test(layer) || gradientBody(layer));
+      if (surfaces.length) return gradientBackdrop(surfaces.join(","));
+    }
+    return gradientBackdrop(layers.join(","));
   }
 
   // The color in the middle of a gradient's tones: what most of its box looks

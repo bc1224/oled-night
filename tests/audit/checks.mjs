@@ -26,7 +26,8 @@ export function textFindings(on,off,painted){
   if(native!=null&&native<floor)return out;
   if(onRatio<floor&&offRatio>=floor&&(shown==null||shown<floor))out.push({check:'readable',detail:`${onRatio.toFixed(2)}:1 themed, ${offRatio.toFixed(2)}:1 native`});
   const neutral=chroma(offSeen)<.15&&chroma(onSeen)<.15;
-  if(neutral&&chroma(on.backdrop)<.1&&chroma(off.backdrop)<.1&&luminance(on.backdrop)<.2&&nativeTier(off.ink,off.backdrop)===1&&themedTier(onRatio)<1&&(shown==null||themedTier(shown)<1))out.push({check:'emphasis',detail:`main text shown as ${themedTier(onRatio)===.66?'muted':'secondary'} grey (${onRatio.toFixed(2)}:1, native ${offRatio.toFixed(2)}:1)`});
+  const faded=onRatio<offRatio&&(shown==null||native==null||shown<native);
+  if(faded&&neutral&&chroma(on.backdrop)<.1&&chroma(off.backdrop)<.1&&luminance(on.backdrop)<.2&&nativeTier(off.ink,off.backdrop)===1&&themedTier(onRatio)<1&&(shown==null||themedTier(shown)<1))out.push({check:'emphasis',detail:`main text shown as ${themedTier(onRatio)===.66?'muted':'secondary'} grey (${onRatio.toFixed(2)}:1, native ${offRatio.toFixed(2)}:1)`});
   return out;
 }
 
@@ -56,9 +57,9 @@ export function mode(list){const counts=new Map();for(const c of list){const k=k
 export function paintedContrast(png,rect,backdrop){
   const list=pixels(png,rect);if(list.length<4)return null;
   const bg=backdrop||mode(list)?.c;if(!bg)return null;
-  const ink=mode(list.filter(c=>distance(c,bg)>=48));
-  if(!ink||ink.n<Math.max(2,list.length*.02))return{ratio:1,bg,ink:null,share:0};
-  return{ratio:contrast(ink.c,bg),bg,ink:ink.c,share:ink.n/list.length};
+  const best=strongestIn(list,bg);
+  const share=best.ink?list.filter(c=>key(c)===key(best.ink)).length/list.length:0;
+  return{...best,bg,share};
 }
 export function inkContrast(png,rect){
   const bg=ringBackdrop(png,rect);if(!bg)return null;
@@ -76,6 +77,9 @@ export function pixelChange(onPng,onRect,offPng,offRect){
 }
 export function strongestInk(png,rect,backdrop){
   const list=pixels(png,rect);if(list.length<4||!backdrop)return null;
+  return strongestIn(list,backdrop);
+}
+function strongestIn(list,backdrop){
   const counts=new Map();for(const c of list){if(distance(c,backdrop)<48)continue;const k=key(c),e=counts.get(k);if(e)e.n++;else counts.set(k,{c,n:1})}
   let best=null;for(const e of counts.values())if(e.n>=Math.max(2,list.length*.02)){const ratio=contrast(e.c,backdrop);if(!best||ratio>best.ratio)best={ratio,ink:e.c}}
   return best||{ratio:1,ink:null};

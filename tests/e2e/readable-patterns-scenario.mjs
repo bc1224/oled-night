@@ -14,6 +14,11 @@ export async function readablePatternsScenario({ send, page, site, check }) {
     return face;
   };
 
+  await page.go(site("127.0.0.1", "pattern-photo-panels.html"));
+  await page.eval("document.getElementById('underlined').scrollIntoView({block:'center'})");
+  await sleep(250);
+  await readable("a background image that paints only the underline", "underlined", 4);
+  await readable("a background image that fills the label", "chip", 4);
   await page.go(site("127.0.0.1", "pattern-photo-backdrops.html"));
   for (const id of ["empty", "missing", "cover", "repeatCover", "tile", "strip"]) await readable("background images", id);
   await page.eval("Object.assign(document.getElementById('lateBox').style, { backgroundImage: 'url(photo-light.png?late)', backgroundSize: 'cover' })");

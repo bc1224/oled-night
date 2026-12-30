@@ -72,6 +72,10 @@ for (const fill of [
 const DARK_HERO = "linear-gradient(rgb(29, 29, 33) 0px, rgb(29, 29, 33) 25%, rgb(20, 95, 228) 70%, rgb(153, 190, 255) 100%)";
 assert.ok(colors.luminance(colors.gradientBody(DARK_HERO)) < .2);
 assert.ok(colors.luminance(colors.gradientSurface(DARK_HERO)) > .5);
+const CORNER_GLOW = "radial-gradient(at 100% 0%, rgba(255, 244, 150, .5), rgba(0, 0, 0, 0) 50%)";
+const DARK_WASH = "linear-gradient(rgba(12, 14, 16, .01), rgb(12, 14, 16) 85%)";
+assert.ok(colors.luminance(colors.gradientSurface(DARK_WASH + ", " + CORNER_GLOW)) < .1);
+assert.ok(colors.luminance(colors.gradientSurface(CORNER_GLOW + ", linear-gradient(rgb(240, 240, 245), rgb(230, 230, 235))")) > .7);
 assert.ok(colors.luminance(colors.gradientBody("linear-gradient(90deg, rgb(255, 255, 255), rgb(240, 244, 250) 80%, rgb(20, 30, 60))")) > .7);
 assert.ok(colors.luminance(colors.gradientBody("radial-gradient(circle at 20% 0%, rgb(10, 10, 20), rgb(20, 20, 40), rgb(200, 220, 255))")) < .2);
 assert.equal(colors.gradientBody("linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.3))"), null);

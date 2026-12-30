@@ -24,3 +24,11 @@
   const image = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="240" height="48">${lines}</svg>`);
   for (const img of document.querySelectorAll('a img')) img.src = image;
 </script>
+<a href="#collection"><img id="dense" alt="" width="80" height="80">Open collection</a>
+<script>
+  const board = document.createElement("canvas");
+  board.width = board.height = 80;
+  const brush = board.getContext("2d");
+  for (let x = 3; x < 80; x += 16) brush.fillRect(x, 4, 10, 72);
+  document.getElementById("dense").src = board.toDataURL();
+</script>

@@ -188,7 +188,7 @@
   }
 
   const markRules = `
-    [${TURN}="1"] { filter: var(--oln-own-filter, ) ${RESTORE} !important; }
+    [${TURN}="1"], [${TURN}="veil"] { filter: var(--oln-own-filter, ) ${RESTORE} !important; }
     [${TURN}="2"] { filter: var(--oln-own-filter, ) ${FLIP} !important; }
     [${TURN}="deep"] { filter: var(--oln-own-filter, ) var(--oln-photo, url("#${DEEPEN}")) ${RESTORE} !important; }
     [${TURN}="ink"] { filter: url("#oled-night-block-ink") ${RESTORE} !important; }
@@ -216,7 +216,7 @@
     const root = "html[data-oled-night-light-invert]", unread = `:not([${TURN}]):not([${TURN}] *)`;
     return `@layer ${layer} {
       ${root} { filter: ${FLIP_PAGE} !important; color-scheme: light !important; }
-      ${root}[data-oled-night-transparent-frame] { filter: ${FLIP} !important; }
+      ${root}[data-oled-night-transparent-frame], ${root}:has([${TURN}="veil"]) { filter: ${FLIP} !important; }
       ${window === top ? `${root} { min-height: 100vh !important; }` : ""}
       ${root} { scrollbar-color: rgb(58 58 66) #000 !important; }
       ${root} body { scrollbar-color: auto; }
@@ -229,7 +229,7 @@
     }`;
   };
 
-  function start({ colors, layer, preserve, surfaceOf, standIn, staysFlipped, needsLift, needsLineLift, addLiftFilter, writeInline, isDarkPage, onDarkPage, onScene, sheetTargets }) {
+  function start({ colors, layer, preserve, surfaceOf, standIn, mediaFace, staysFlipped, needsLift, needsLineLift, addLiftFilter, writeInline, isDarkPage, onDarkPage, onScene, sheetTargets }) {
     const inside = new WeakMap(), authored = new WeakMap(), scopes = new Set(), waitingHosts = new Set(), queue = new Set();
     // Pictures whose own attributes changed. A small one affects only itself.
     const touched = new Set();
@@ -1112,6 +1112,11 @@
 
     function readElement(element, state, { pending, writes, overlays, kept, raised, canvases, backdrops, states }) {
       if (SKIP.test(element.localName) || idOf(element).startsWith("oled-night-")) return;
+      const face = mediaFace(element);
+      if (face) {
+        writes.push([element, { turn: state.flipped ? "1" : "0", paint: face }]);
+        return;
+      }
       if (element.matches(MEDIA)) {
         const turn = decideMedia(element, state, backdrops);
         // Until it is marked, our own filter hides the page's filter for it.
@@ -1169,6 +1174,8 @@
         }
         if (!moves && !split && style.display !== "contents") {
           marks.turn = flipped ? "1" : "2";
+          if (flipped && facts.position === "fixed" && color?.a < 1 && !image &&
+              element.offsetWidth >= innerWidth * .9 && element.offsetHeight >= innerHeight * .9) marks.turn = "veil";
           if (!facts.stacks && facts.position === "static") uncover(element, raise || 1);
           if (raise) marks.raise = [facts.position === "static" ? "static" : "", raise];
           marks.filter = facts.filter;
@@ -1280,7 +1287,12 @@
       for (const element of [document.documentElement, document.body]) {
         const painted = element.hasAttribute(PAINT);
         if (painted) borrow(element, PAINT);
-        const style = getComputedStyle(element), paint = plainTint(element, style, colors.parseColor(style.backgroundColor));
+        const style = getComputedStyle(element), color = colors.parseColor(style.backgroundColor);
+        let paint = plainTint(element, style, color);
+        if (!paint && color?.a >= .95 && colors.chroma(color) > .2 && style.backgroundImage === "none") {
+          const ink = colors.parseColor(style.color);
+          if (ink && dark(ink) && ratio(ink, color) >= 4.5 && ratio(rgbOf(pageColor(ink)), rgbOf(pageColor(color))) < 4.5) paint = "#fff";
+        }
         if (paint || painted) writes.push([element, { paint }]);
       }
     }
@@ -1491,6 +1503,7 @@
       while (parent && !inside.has(parent)) parent = flatParent(parent);
       const state = inside.get(parent), turn = image.getAttribute(TURN);
       if (stopped || !state || turn === "deep" || turn === "read") return;
+      if (mediaFace(image) || image.hasAttribute(PAINT)) { schedule(image); return; }
       if (recheck) { newer.add(image); newerRoots.set(image, state); }
       setMark(image, TURN, decideMedia(image, state, new Map()));
     });

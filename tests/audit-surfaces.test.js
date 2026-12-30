@@ -10,6 +10,26 @@ const box = { x: 40, y: 30, width: 120, height: 40 };
 const letters = (x, y) => x > 60 && x < 140 && y > 42 && y < 58 && x % 6 < 3;
 const inside = (x, y) => x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + box.height;
 
+test("emphasis only falls when both the computed and painted text lose contrast", async () => {
+  const { textFindings } = await import("./audit/checks.mjs");
+  const grey = n => ({ r: n, g: n, b: n, a: 1 });
+  const label = (ink, bg) => ({ ink: grey(ink), backdrop: grey(bg), size: 15, weight: 400 });
+  const native = label(68, 255), themed = label(190, 0);
+  assert.deepEqual(textFindings(themed, native, { on: 11.3, off: 9.74 }), []);
+  assert.deepEqual(textFindings(themed, themed, { on: 11.3, off: 11.3 }), []);
+  assert.deepEqual(textFindings(label(120, 0), native, { on: 10, off: 9.74 }), []);
+  assert.equal(textFindings(label(120, 0), native, { on: 5, off: 9.74 })[0].check, "emphasis");
+  assert.equal(textFindings(label(70, 0), native, { on: 2, off: 9.74 })[0].check, "readable");
+});
+
+test("antialiased edges do not replace the solid strokes of a chart label", async () => {
+  const { paintedTextFindings } = await import("./audit/checks.mjs");
+  const native = frame((x, y) => letters(x, y) ? [24, 24, 24] : [255, 255, 255]);
+  const label = tone => frame((x, y) => !letters(x, y) ? [0, 0, 0] : x % 6 === 1 ? [tone, tone, tone] : [64, 64, 64]);
+  assert.deepEqual(paintedTextFindings("readable", label(185), box, native, box), []);
+  assert.equal(paintedTextFindings("readable", label(75), box, native, box)[0].check, "readable");
+});
+
 test("text on an image is judged by its painted letters", async () => {
   const { surfaceTextFindings } = await import("./audit/checks.mjs");
   const native = frame((x, y) => letters(x, y) ? [20, 20, 30] : [240, 236, 230]);

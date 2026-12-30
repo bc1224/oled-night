@@ -24,8 +24,33 @@ export async function lightInvertScenario({ send, page, site, check, setSettings
   const keeps = async (label, id, color, by = 8) => { const { face } = await look(id); check(`light invert: ${label}`, near(face, color, by), show(face)); };
   const state = () => page.eval("({ mode: document.documentElement.getAttribute('data-oled-night-mode'), light: document.documentElement.hasAttribute('data-oled-night-light-invert') })");
   const url = file => site("127.0.0.1", file);
+  const checkCodes = async engine => {
+    await page.go(url("pattern-qr-code.html"));
+    const image = await shot();
+    for (const id of ["vector", "picture", "drawn"]) {
+      const box = await rect(id);
+      const cell = n => mode(pixels(image, { x: box.x + box.width * (n + .25) / 41, y: box.y + box.height * 3.25 / 41, width: box.width / 82, height: box.height / 82 })).c;
+      const ink = cell(3), gap = cell(1);
+      check(`${engine}: ${id} code has dark modules on a light face`, gap.r > ink.r && contrast(ink, gap) >= 7, `${show(ink)} on ${show(gap)}`);
+    }
+  };
 
   await setSettings({ lightInvert: true, siteRules: {} });
+  await checkCodes("light invert");
+  await page.go(url("pattern-header-art.html"));
+  const lettering = await look("blue"), product = await look("photo");
+  check("light invert: dark colored lettering is visible on black", lettering.ink.ratio >= 3 && lettering.ink.ink.b > lettering.ink.ink.r, JSON.stringify(lettering.ink));
+  check("light invert: matching product pixels stay native", near(product.ink.ink, { r: 0, g: 53, b: 128 }, 3), JSON.stringify(product.ink));
+  await reads("dense black lines in a transparent link icon stay visible", "dense");
+  await page.go(url("oled-components.html"));
+  const swatch = await look("black-swatch");
+  check("light invert: a black product keeps its own color and a visible silhouette", swatch.ink.ratio >= 3 && near(swatch.ink.ink, { r: 32, g: 32, b: 32 }, 4), JSON.stringify(swatch.ink));
+  await page.go(url("vivid-band-page.html"));
+  await reads("text on an inherited vivid page background stays readable", "plainHeading");
+  await keeps("a distinct vivid panel keeps its own color", "cardAddress", { r: 241, g: 160, b: 105 });
+  await page.go(url("chatgpt-controls.html"));
+  await reads("a fixed dark symbol remains legible on its own dark tile", "darkTile", true);
+  await keeps("a symbol's blue tile retains its color", "blueTile", { r: 20, g: 99, b: 199 });
   await page.go(url("light-invert.html"));
   check("light invert: a light page on Automatic is inverted", (await state()).light, JSON.stringify(await state()));
   await reads("plain copy is light on black", "copy", true);
@@ -297,6 +322,19 @@ export async function lightInvertScenario({ send, page, site, check, setSettings
   check("light invert: a dimming layer darkens the page instead of whitening it", near(veiled.face, { r: 35, g: 52, b: 81 }, 10), show(veiled.face));
   await page.eval("document.documentElement.classList.remove('veiled')");
   await sleep(400);
+  await page.eval(`(() => {
+    const shade = document.createElement('div');
+    shade.id = 'fixedShade';
+    shade.style.cssText = 'position:fixed;inset:0;z-index:2147483645;background:rgba(0,0,0,.5)';
+    document.body.append(shade);
+  })()`);
+  await sleep(500);
+  const { face: dimmedPhoto } = await look("photo");
+  const pageFilter = () => page.eval("getComputedStyle(document.documentElement).filter");
+  check("light invert: a high fixed backdrop dims the photo without covering it", /#oled-night-flip["')]/.test(await pageFilter()) && dimmedPhoto.b > dimmedPhoto.r + 20 && dimmedPhoto.b < PHOTO.b, show(dimmedPhoto));
+  await page.eval("document.getElementById('fixedShade').remove()");
+  await sleep(350);
+  check("light invert: closing a backdrop restores the fast page filter", (await pageFilter()).includes("oled-night-flip-page"));
 
   await reads("the text of a hero whose dark paint is a pseudo element stays readable", "nightText");
   await keeps("a hero whose dark paint is a pseudo element stays dark", "nightText", { r: 11, g: 31, b: 92 }, 4);
@@ -621,4 +659,5 @@ export async function lightInvertScenario({ send, page, site, check, setSettings
   const left = await page.eval(`(() => { const marked = '[data-oled-night-turn],[data-oled-night-raise],[data-oled-night-scrim]'; return { marks: document.querySelectorAll(marked).length + document.getElementById('card').shadowRoot.querySelectorAll(marked).length, styled: [...document.querySelectorAll('[style]')].filter(n => /--ol/.test(n.getAttribute('style'))).length, filter: getComputedStyle(document.documentElement).filter, helpers: document.querySelectorAll('[id^="oled-night"]').length }; })()`);
   check("light invert: turning OLED Night off restores the page", !left.marks && !left.styled && left.filter === "none" && !left.helpers, JSON.stringify(left));
   await setSettings({ extensionEnabled: true, lightInvert: false });
+  await checkCodes("recolor");
 }
