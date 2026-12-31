@@ -1,0 +1,18 @@
+<!doctype html><html class="armed"><head><meta charset="utf-8"><title>Hidden hover reveal</title><style>
+body{margin:0;font:14px Arial,sans-serif;background:#111;color:#e3e3e3}
+table{border-collapse:collapse;width:100%;table-layout:fixed}
+tr{height:40px;background:#1f1f1f}
+tr:hover{background:#262626}
+td{padding:0 6px;white-space:nowrap;overflow:hidden}
+.armed .tools{display:none}.armed tr:hover .tools{display:inline-flex}
+.ic{display:inline-block;width:18px;height:18px;border-radius:50%;background:#3a3a3a;margin:0 2px}
+</style></head><body><table><tbody id="rows"></tbody></table>
+<script>
+const late = location.search.includes('late'), open = location.search.includes('open');
+if (open) document.documentElement.classList.remove('armed');
+const tools = '<span class="ic"><i></i></span>'.repeat(6);
+document.getElementById('rows').innerHTML = Array.from({length: 60}, (_, i) => `<tr id="row${i}">
+<td style="width:30px"><span class="ic"></span></td><td style="width:180px"><b>Name ${i}</b></td>
+<td><span>Line ${i}</span></td><td style="width:200px"><span>Day ${i}</span><span class="tools">${late ? '' : tools}</span></td></tr>`).join('');
+if (late) addEventListener('load', () => setTimeout(() => { for (const bar of document.querySelectorAll('.tools')) bar.innerHTML = tools; }, 300));
+</script><!--hold--></body></html>
