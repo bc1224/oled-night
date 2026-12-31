@@ -3,15 +3,25 @@
 <meta charset="utf-8">
 <title>Overlapping blocks in normal flow</title>
 <style>
-  body { margin: 0; background: white; color: #181818; font: bold 24px/48px system-ui; }
+  body { margin: 0; color: #181818; font: bold 24px/48px system-ui; }
   header { height: 184px; color: white; background: linear-gradient(#123574, #2359aa); }
   header p { margin: 0; padding: 16px; width: fit-content; }
   article { margin: -80px 32px 0; padding: 12px; background: white; }
   a { display: block; color: inherit; width: fit-content; }
   aside { height: 160px; color: white; background: #006642; }
+  section, .deck { display: grid; }
+  footer { position: fixed; z-index: 5; inset: auto 0 0; height: 110px; background: #121212; color: white; transform: translateY(0); box-shadow: 0 -5px 12px rgb(0 0 0 / .2), 0 -10px 20px rgb(0 0 0 / .12), 0 -20px 40px rgb(0 0 0 / .14); }
+  main { padding: 204px 40px 0; height: 1200px; background: white; box-shadow: 0 0 0 100vw white; clip-path: inset(0 -100vw); }
+  .scene { height: 196px; background: center / cover no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='196'%3E%3Cpath fill='%230b6388' d='M0 0h160v196H0z'/%3E%3Ccircle cx='90' cy='90' r='20' fill='white'/%3E%3C/svg%3E"); }
 </style>
 <header><p id="bannerText">Reading list</p></header>
 <article><a href="#latest" id="story">Latest articles</a></article>
 <aside>Collections</aside>
 <article><a href="#collections" id="collection">Saved items</a></article>
+<div class="deck">
+  <section><div id="scene" class="scene"></div></section>
+  <article><a href="#topics" id="topic">Browse topics</a></article>
+</div>
+<main><a href="#more" id="more">More stories</a></main>
+<footer>Preferences</footer>
 </html>

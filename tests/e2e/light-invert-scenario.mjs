@@ -446,16 +446,42 @@ export async function lightInvertScenario({ send, page, site, check, setSettings
     check(`light invert: ${label} still darkens it`, near(spot, black, 12), show(spot));
     await reads(`words after ${label}`, `${name}Words`, true);
   }
+  await reads("a caption in a zero-height wrapper before its photo", "offer");
+  check("light invert: the caption receives clicks above its photo", await page.eval(`(() => {
+    const offer = document.getElementById("offer"), box = offer.getBoundingClientRect();
+    return document.elementFromPoint(box.left + 12, box.top + 12) === offer;
+  })()`));
   await reads("copy below those photos", "copy", true);
 
   await page.go(url("pattern-overlapping-flow.html"));
   await reads("an in-flow link pulled over a gradient stays readable", "story", true);
   await reads("the uncovered part of the gradient keeps readable text", "bannerText");
   await reads("an in-flow link pulled over a solid section stays readable", "collection", true);
+  await reads("a panel overlapping a wrapped background picture stays readable", "topic", true);
+  await keeps("the uncovered photo keeps its color", "scene", { r: 11, g: 99, b: 136 }, 14);
   check("light invert: the overlapping link receives clicks", await page.eval(`(() => {
-    const link = document.getElementById("story"), box = link.getBoundingClientRect();
-    return document.elementFromPoint(box.left + 10, box.top + box.height / 2) === link;
+    return ["story", "topic"].every(id => {
+      const link = document.getElementById(id), box = link.getBoundingClientRect();
+      return document.elementFromPoint(box.left + 10, box.top + box.height / 2) === link;
+    });
   })()`));
+  await reads("a heading above a fixed bar with a shadow stays readable", "more", true);
+  const transparentShadow = () => page.eval('getComputedStyle(document.documentElement).filter === \'url("#oled-night-flip")\'');
+  check("light invert: a wide floating shadow preserves transparency", await transparentShadow());
+  await page.eval('document.querySelector("footer").style.cssText = "background:white;color:#121212"');
+  await sleep(350);
+  check("light invert: a pale bar also preserves the transparency of its shadow", await transparentShadow());
+  await page.eval(`{
+    const host = document.createElement("div");
+    host.id = "notice";
+    host.attachShadow({ mode: "open" }).innerHTML = '<div style="position:fixed;width:320px;height:90px;top:0;background:white;box-shadow:0 8px 30px #0006">Updates</div>';
+    document.querySelector("footer").replaceWith(host);
+  }`);
+  await sleep(350);
+  check("light invert: a small fixed notice in a shadow root also preserves transparency", await transparentShadow());
+  await page.eval('document.getElementById("notice").remove()');
+  await sleep(150);
+  check("light invert: closing the last notice restores the page filter", !(await transparentShadow()));
 
   await page.go(url("pattern-colored-layers.html"));
   await sleep(1200);

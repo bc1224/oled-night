@@ -11,6 +11,8 @@
   .words { position: relative; margin-top: -150px; padding-left: 24px; color: #fff; }
   .words h2 { width: fit-content; margin: 0; font-size: 26px; }
   .spot { position: absolute; left: 24px; top: 20px; width: 60px; height: 40px; }
+  .caption { position: relative; }
+  .caption a { position: absolute; top: 12px; left: 28px; padding: 6px; background: white; color: #17273b; font-weight: bold; }
   main { padding: 24px; height: 900px; }
   main p { width: fit-content; }
 </style>
@@ -29,7 +31,11 @@
     <div class="words"><h2 id="plainWords">Words over a plain shade</h2></div>
     <i class="spot" id="plainSpot"></i>
   </section>
-  <main><p id="copy">Words on the page below.</p></main>
+  <main>
+    <div class="caption"><a id="offer" href="#offer">View the collection</a></div>
+    <div><img alt=""></div>
+    <p id="copy">Words on the page below.</p>
+  </main>
   <script>
     const canvas = document.createElement("canvas");
     canvas.width = 760; canvas.height = 260;

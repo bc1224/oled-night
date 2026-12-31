@@ -7,6 +7,7 @@
   // sections and vivid controls. A light panel inside such a region is turned
   // again. Only these region edges are marked, never ordinary text or cards.
   const TURN = "data-oled-night-turn", RAISE = "data-oled-night-raise", PAINT = "data-oled-night-scrim";
+  const SHADOW = "data-oled-night-floating-shadow";
   const PAGE = "oled-night-flip-page", FILTER = "oled-night-flip", BACK = "oled-night-restore", DEEPEN = "oled-night-deepen";
   const FLIP_PAGE = `url("#${PAGE}")`, FLIP = `url("#${FILTER}")`, RESTORE = `url("#${BACK}")`;
   const MEDIA = "img, video, iframe, embed, object, input[type=image]";
@@ -216,7 +217,7 @@
     const root = "html[data-oled-night-light-invert]", unread = `:not([${TURN}]):not([${TURN}] *)`;
     return `@layer ${layer} {
       ${root} { filter: ${FLIP_PAGE} !important; color-scheme: light !important; }
-      ${root}[data-oled-night-transparent-frame], ${root}:has([${TURN}="veil"]) { filter: ${FLIP} !important; }
+      ${root}[data-oled-night-transparent-frame], ${root}[${SHADOW}], ${root}:has([${TURN}="veil"]) { filter: ${FLIP} !important; }
       ${window === top ? `${root} { min-height: 100vh !important; }` : ""}
       ${root} { scrollbar-color: rgb(58 58 66) #000 !important; }
       ${root} body { scrollbar-color: auto; }
@@ -317,13 +318,21 @@
     const lifts = new WeakMap(), lifted = new Set(), drawnOver = new WeakMap();
     const meets = (a, b) => Math.min(a.right, b.right) > Math.max(a.left, b.left) && Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top);
     function coversFollowingBlock(element) {
-      for (let next = element.nextElementSibling, seen = 0; next && seen < 12; next = next.nextElementSibling, seen++) {
-        if (SKIP.test(next.localName)) continue;
-        const style = getComputedStyle(next);
-        if (style.display === "none" || style.position === "absolute" || style.position === "fixed") continue;
-        const box = next.getBoundingClientRect();
-        if (!box.width || !box.height) continue;
-        return style.position === "static" && meets(element.getBoundingClientRect(), box) && !layering(next, style).stacks;
+      let seen = 0;
+      for (let node = element, depth = 0; node && node !== document.body && depth < 4; node = parentOf(node), depth++) {
+        if (depth) {
+          const wrapper = getComputedStyle(node);
+          if (wrapper.position !== "static" || layering(node, wrapper).stacks) return false;
+        }
+        for (let next = node.nextElementSibling; next; next = next.nextElementSibling) {
+          if (++seen > 12) return false;
+          if (SKIP.test(next.localName)) continue;
+          const style = getComputedStyle(next);
+          if (style.display === "none" || style.position === "absolute" || style.position === "fixed") continue;
+          const box = next.getBoundingClientRect();
+          if (!box.width || !box.height) continue;
+          return style.position === "static" && meets(element.getBoundingClientRect(), box) && !layering(next, style).stacks;
+        }
       }
       return false;
     }
@@ -363,7 +372,7 @@
         chain.push(node);
         for (let next = node.previousElementSibling, seen = 0; next && seen < 12; next = next.previousElementSibling, seen++) {
           for (const [other, style] of placedIn(next, box)) {
-            const r = other.getBoundingClientRect();
+            const r = extent(other);
             // Its parts behind the page would come forward with it.
             if (["::before", "::after"].some(side => { const part = getComputedStyle(other, side); return part.content !== "none" && +part.zIndex < 0; })) continue;
             if (!meets(r, box) || (onTop ??= drawnOnTop(element)).some(mark => meets(mark, r))) continue;
@@ -377,7 +386,7 @@
       if (covered.length) for (const node of chain) {
         for (let next = node.nextElementSibling, seen = 0; next && seen < 12; next = next.nextElementSibling, seen++) {
           for (const [other, style] of placedIn(next, box)) {
-            const r = other.getBoundingClientRect();
+            const r = extent(other);
             if (covered.some(shade => meets(shade, r))) lift(other, style, Math.max(order, reach(other, layering(other, style)).raise));
           }
         }
@@ -1110,6 +1119,12 @@
     const plain = color => `linear-gradient(${color}, ${color})`;
     const negativeOf = picture => [plain("rgb(128 128 128 / .314)"), picture, plain("#fff"), plain("rgb(176 176 176)"), plain("rgb(128 128 128)"), plain("rgb(97 38 244)"), picture].join(", ");
 
+    const floatingShadows = new Set();
+    function syncShadows() {
+      for (const element of floatingShadows) if (!element.isConnected) floatingShadows.delete(element);
+      document.documentElement.toggleAttribute(SHADOW, floatingShadows.size > 0);
+    }
+
     function readElement(element, state, { pending, writes, overlays, kept, raised, canvases, backdrops, states }) {
       if (SKIP.test(element.localName) || idOf(element).startsWith("oled-night-")) return;
       const face = mediaFace(element);
@@ -1163,10 +1178,11 @@
       let next = { flipped, own };
       if (own === flipped) {
         const facts = layering(element, style), { moves, raise } = reach(element, facts);
-        const split = !moves && color && (
-          raise > 1 && style.backgroundImage === "none" && !hasText(element) && isOverlapped(element, raise, facts.position === "static") ||
+        const split = !moves && (
+          color && raise > 1 && style.backgroundImage === "none" && !hasText(element) && isOverlapped(element, raise, facts.position === "static") ||
           !facts.stacks && facts.position === "static" && !style.display.startsWith("inline") &&
-            !DRAWN.test(style.backgroundImage) && coversFollowingBlock(element) && (!childCountOf(element) || !hasText(element))
+            (color && !DRAWN.test(style.backgroundImage) || flipped && image && ONE_PICTURE.test(style.backgroundImage)) &&
+            (!childCountOf(element) || !hasText(element)) && coversFollowingBlock(element)
         );
         if (split) for (const side of ["before", "after"]) {
           const pseudo = getComputedStyle(element, `::${side}`), paint = pseudo.content === "none" ? null : colors.parseColor(pseudo.backgroundColor);
@@ -1218,6 +1234,8 @@
         const color = colors.parseColor(style.color);
         if (pale(color) && !/text/.test(style.webkitBackgroundClip) && !onPlate(element, canvases)) marks.ink = restoreColor(color);
       }
+      if (flipped && style.position === "fixed" && style.boxShadow !== "none" && element.offsetWidth) floatingShadows.add(element);
+      else if (floatingShadows.size) floatingShadows.delete(element);
       if (lifts.has(element) && !marks.raise) marks.raise = ["", lifts.get(element)];
       if (Object.values(marks).some(Boolean) || element.hasAttribute(TURN) || element.hasAttribute(RAISE) || painted) writes.push([element, marks]);
       if (states) states.set(element, next);
@@ -1346,6 +1364,7 @@
     };
 
     function apply(writes) {
+      syncShadows();
       for (const [element, marks] of writes) guard(element, () => {
         setMark(element, TURN, marks.turn);
         setMark(element, RAISE, marks.raise?.[0]);
@@ -1389,6 +1408,7 @@
       frame = timer = 0;
       if (stopped || !document.body) return;
       const begun = performance.now();
+      const starting = !settled && document.readyState === "loading";
       if (isDarkPage()) { onDarkPage(); return; }
       addFilter(document);
       if (!sheet.isConnected) (document.head || document.documentElement).append(sheet);
@@ -1414,7 +1434,7 @@
       if (recheck) for (const [element] of writes) newer.add(element);
       for (const observer of observers) observer.takeRecords();
       flushDone = performance.now();
-      flushCost = flushDone - begun;
+      flushCost = starting ? 0 : flushDone - begun;
     }
 
     // A page that keeps adding content or loading pictures is read in larger
@@ -1433,15 +1453,16 @@
     const looks = new WeakMap();
     // Animations rewrite inline styles every frame; only paint, visibility and
     // placement can change a region.
-    const look = element => { const { backgroundColor, backgroundImage, display, position, visibility } = styleOf(element); return [backgroundColor, backgroundImage, display, position, visibility].join("|"); };
+    const look = element => { const { backgroundColor, backgroundImage, display, position, visibility, boxShadow } = styleOf(element); return [backgroundColor, backgroundImage, display, position, visibility, boxShadow].join("|"); };
     const onMutations = records => {
+      if (floatingShadows.size && records.some(record => record.removedNodes.length)) syncShadows();
       for (const record of records) {
         const node = record.target;
         if (record.type === "childList") {
           for (const added of record.addedNodes) if (added.nodeType === 1 && !idOf(added).startsWith("oled-night-")) queue.add(added);
         } else if (record.attributeName === "style") {
           const now = look(node);
-          if (looks.get(node) === now || !looks.has(node) && now === "||||") continue;
+          if (looks.get(node) === now || !looks.has(node) && now === "|||||") continue;
           looks.set(node, now);
           queue.add(node);
         } else (node.localName === "img" ? touched : queue).add(node);
@@ -1573,6 +1594,7 @@
         if (scope !== document && shadowSheet) try { scope.adoptedStyleSheets = scope.adoptedStyleSheets.filter(item => item !== shadowSheet); } catch {}
       }
       sheet.remove();
+      document.documentElement.removeAttribute(SHADOW);
       document.documentElement.removeAttribute("data-oled-night-light-invert");
     };
   }

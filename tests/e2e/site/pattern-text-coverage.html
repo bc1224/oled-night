@@ -1,0 +1,24 @@
+<!doctype html><meta charset="utf-8"><title>Text measurement with overlapping panels</title>
+<style>
+  body { margin: 0; font: 16px/2 system-ui; background: white; color: #202124 }
+  header { position: sticky; top: 0; background: white; padding: 12px }
+  button { width: 320px; padding: 12px; border: 0; background: #004889; color: white }
+  .long { width: 112px }
+  .shade { position: fixed; inset: 0; background: rgb(0 0 0 / .5) }
+  aside { position: fixed; top: 120px; left: 48%; padding: 12px; background: white }
+  .clip { width: 70px; overflow: hidden }
+  .offscreen { display: block; transform: translateX(200px) }
+  .plain { position: absolute; top: 360px; left: 48%; background: transparent }
+</style>
+<header>Account navigation</header>
+<main>
+  <p>Dimmed content</p>
+  <div class="clip"><span class="offscreen">Outside</span></div>
+</main>
+<div class="shade"></div>
+<aside role="dialog">
+  <button>Continue</button>
+  <div class="long">Items in this collection</div>
+  <p>Visible label</p>
+</aside>
+<div class="plain"></div>

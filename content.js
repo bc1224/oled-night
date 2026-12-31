@@ -2777,13 +2777,12 @@
     if (tag !== "img" && tag !== "svg" && tag !== "canvas") return false;
     const box = tag === "svg" ? node.viewBox?.baseVal : node;
     if (!box || box.width !== box.height || box.width < (tag === "svg" ? 21 : 72) || box.width > 1024) return false;
-    if (tag === "svg" && node.width?.baseVal?.value < 72) return false;
     const source = tag === "img" && (node.currentSrc || node.src);
     if (tag === "img" && (!source || !node.complete || !node.naturalWidth || isProductMedia(node) ||
         !/^data:image\/(?:png|svg)|\b(?:qr|barcode|code|scan)\b/i.test(source.slice(0, 160) + " " + node.alt))) return false;
     if (source && codePictures.get(node)?.source === source) return codePictures.get(node).match;
     const path = tag === "svg" && node.querySelector("path")?.getAttribute("d");
-    if (tag === "svg" && (!path || path.length < 400 || path.length > 250000 || node.querySelector("text,image"))) return false;
+    if (tag === "svg" && (!path || path.length < 400 || path.length > 250000 || node.querySelector("text,image") || node.getBoundingClientRect().width < 72)) return false;
     let match = false;
     try {
       const sample = document.createElement("canvas"), size = 128;

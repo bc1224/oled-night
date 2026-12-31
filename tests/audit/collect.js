@@ -38,33 +38,94 @@
     return s.webkitTextFillColor && s.webkitTextFillColor !== s.color ? s.webkitTextFillColor : s.color;
   }
   function rectOf(node) { const r = Element.prototype.getBoundingClientRect.call(node); return { x: r.x + scrollX, y: r.y + scrollY, width: r.width, height: r.height }; }
-  function covered(node) {
-    const r = Element.prototype.getBoundingClientRect.call(node);
+  const composedParent = node => node.assignedSlot || parentOf(node);
+  function overlayAt(node, x, y) {
+    const ancestors = new Set();
+    for (let n = node; n; n = composedParent(n)) ancestors.add(n);
+    for (const hit of node.getRootNode().elementsFromPoint(x, y)) {
+      if (ancestors.has(hit)) break;
+      let painted = false;
+      const inner = hit.shadowRoot?.elementFromPoint(x, y);
+      for (let layer = inner || hit; layer && !ancestors.has(layer); layer = composedParent(layer)) {
+        const style = getComputedStyle(layer);
+        if (layer.matches('dialog[open], [aria-modal="true"]')) return true;
+        if (style.backgroundColor !== 'rgba(0, 0, 0, 0)' || style.backgroundImage !== 'none' || style.backdropFilter && style.backdropFilter !== 'none') painted = true;
+        if (painted && (style.position === 'fixed' || style.position === 'sticky')) return true;
+      }
+    }
+    return false;
+  }
+  function covered(node, r = Element.prototype.getBoundingClientRect.call(node), letters = false) {
     return [[.5, .5], [.2, .2], [.8, .2], [.2, .8], [.8, .8]].some(([fx, fy]) => {
       const x = r.left + r.width * fx, y = r.top + r.height * fy;
       if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return false;
-      const top = document.elementFromPoint(x, y);
+      const top = node.getRootNode().elementFromPoint?.(x, y);
       if (!top || top === node || node.contains(top) || top.contains(node)) return false;
+      if (letters && overlayAt(node, x, y)) return true;
       const s = getComputedStyle(top), fill = s.backgroundColor.match(/[\d.]+/g)?.map(Number) || [];
       return /^(img|video|canvas|iframe)$/.test(top.localName) || (fill.length === 4 ? fill[3] >= .9 : fill.length === 3);
     });
   }
-  function item(node, kind) {
+  const measuredText = [];
+  function movedText() {
+    const moved = new Set();
+    for (const { id, child, text, rects } of measuredText) {
+      if (!child.isConnected || child.data !== text) { moved.add(id); continue; }
+      const range = document.createRange();
+      range.selectNodeContents(child);
+      const current = range.getClientRects();
+      if (current.length !== rects.length || rects.some((r, i) => Math.abs(current[i].x - r.x) > 1 || Math.abs(current[i].y - r.y) > 1 || Math.abs(current[i].width - r.width) > 1 || Math.abs(current[i].height - r.height) > 1)) moved.add(id);
+    }
+    return [...moved];
+  }
+  function textLines(node) {
+    const rows = [], range = document.createRange();
+    const source = item(node, 'text', true);
+    let left = 0, top = 0, right = document.documentElement.clientWidth, bottom = document.documentElement.clientHeight;
+    for (let n = node; n && n !== document.documentElement; n = composedParent(n)) {
+      const style = getComputedStyle(n);
+      if (style.overflowX === 'visible' && style.overflowY === 'visible') continue;
+      const box = n.getBoundingClientRect();
+      if (style.overflowX !== 'visible') { left = Math.max(left, box.left); right = Math.min(right, box.right); }
+      if (style.overflowY !== 'visible') { top = Math.max(top, box.top); bottom = Math.min(bottom, box.bottom); }
+    }
+    let index = 0;
+    for (const child of node.childNodes) {
+      if (child.nodeType !== Node.TEXT_NODE || !child.data.trim()) continue;
+      range.selectNodeContents(child);
+      const rects = [...range.getClientRects()];
+      measuredText.push({ id: source.id, child, text: child.data, rects });
+      for (const r of rects) {
+        const line = index++;
+        if (!r.width || !r.height || r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth) continue;
+        const clipped = r.left >= right || r.right <= left || r.top >= bottom || r.bottom <= top ||
+          r.bottom > document.documentElement.clientHeight || r.right > document.documentElement.clientWidth;
+        const rect = { x: r.x + scrollX, y: r.y + scrollY, width: r.width, height: r.height };
+        rows.push({ ...source, line, rect, covered: clipped || covered(node, r, true) });
+      }
+    }
+    return rows;
+  }
+  function item(node, kind, perLine = false) {
     const s = getComputedStyle(node), back = backdrop(node), r = Element.prototype.getBoundingClientRect.call(node);
     return { id: idOf(node), kind, what: describe(node), text: (ownText(node) || node.getAttribute('aria-label') || node.textContent || '').trim().slice(0, 40),
       rect: rectOf(node), ink: inkOf(node, s), fill: s.backgroundColor, layers: back.layers, imageBackdrop: back.image, size: parseFloat(s.fontSize), weight: +s.fontWeight || 400,
-      checked: node.matches?.('input') ? node.checked : node.getAttribute('aria-checked') === 'true', inView: r.top >= 0 && r.bottom <= innerHeight * 3, covered: covered(node) };
+      checked: node.matches?.('input') ? node.checked : node.getAttribute('aria-checked') === 'true', inView: r.top >= 0 && r.bottom <= innerHeight * 3, covered: !perLine && covered(node) };
   }
   // How many times the invert engine turns this element's colors. Even is real.
   function flipsOf(node) { let n = 0; for (let p = node; p; p = p.assignedSlot || parentOf(p)) if (/#oled-night-(?:flip|restore)/.test(getComputedStyle(p).filter)) n++; return n; }
   function scan(pictures = false) {
+    measuredText.length = 0;
     const out = [];
     for (const node of all(document)) {
       if (/^(script|style|noscript|template|head|meta|link|title|option)$/.test(node.localName)) continue;
       const r = Element.prototype.getBoundingClientRect.call(node);
       if (!shown(node, r)) continue;
       const svgText = node instanceof SVGElement && /^(text|tspan)$/.test(node.localName);
-      if ((ownText(node) && !(node instanceof SVGElement)) || (svgText && ownText(node))) out.push(item(node, svgText ? 'svgtext' : 'text'));
+      if (ownText(node) && (!(node instanceof SVGElement) || svgText)) {
+        if (pictures && !svgText) out.push(...textLines(node));
+        else out.push(item(node, svgText ? 'svgtext' : 'text'));
+      }
       const graphic = r.width >= 8 && r.height >= 8 && r.width <= 320 && r.height <= 320;
       const clippedImage = graphic && node.childElementCount === 1 && /^(hidden|clip)$/.test(getComputedStyle(node).overflowX) &&
         getComputedStyle(node.firstElementChild).content.startsWith('url(');
@@ -107,7 +168,7 @@
     return () => { clearTimeout(timer); return Math.round(Math.max(longest, performance.now() - last)); };
   }
   let stopGap = null;
-  globalThis.__oledAudit = { scan, again, hoverTargets, visibleText, settle,
+  globalThis.__oledAudit = { scan, again, movedText, hoverTargets, visibleText, settle,
     startGaps() { stopGap = gapMonitor(); return true; }, stopGaps() { const v = stopGap ? stopGap() : null; stopGap = null; return v; },
     active() { return document.documentElement.matches('[data-oled-night-root], [data-oled-night-light-invert]'); } };
 })();

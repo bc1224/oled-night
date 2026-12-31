@@ -94,11 +94,18 @@ async function audit(tab,page,settings){
   const pass=async on=>{
     const shots=[],items=new Map();let last=-1;
     for(let i=0;i<screens;i++){
-      const y=await ev(`(scrollTo(0,${i*height}),scrollY)`);if(y===last)break;last=y;await wait(500);
-      const found=(await ev('__oledAudit.scan(true)')).filter(Boolean),first=readPng(await shot());await wait(300);
+      await ev(`scrollTo({top:${i*height},left:0,behavior:'instant'})`);await wait(500);
+      const {y,list}=await ev('({y:scrollY,list:__oledAudit.scan(true)})');if(y===last)break;last=y;
+      const found=list.filter(Boolean),first=readPng(await shot());await wait(300);
       const bytes=await shot(),second=readPng(bytes);shots.push(second);
+      const moved=new Set(await ev('__oledAudit.movedText()'));
       writeFileSync(join(out,'shots',`${page.name}-${i}-${on?'on':'off'}.png`),bytes);
-      for(const it of found){const top=it.rect.y-y,key=`${it.kind}|${it.id}`;if(top<0||top+it.rect.height>height||items.has(key))continue;const rect={...it.rect,y:top};items.set(key,{...it,screen:i,rect,moving:pixelChange(first,rect,second,rect)>=4})}
+      for(const it of found){
+        const top=it.rect.y-y,key=JSON.stringify([it.kind,it.id,it.line,it.line==null?null:it.text]);
+        const previous=items.get(key);
+        if(top<0||top+it.rect.height>height||previous&&!previous.covered&&!previous.moving)continue;
+        const rect={...it.rect,y:top};items.set(key,{...it,screen:i,rect,moving:moved.has(it.id)||pixelChange(first,rect,second,rect)>=4});
+      }
     }
     return{shots,items};
   };
@@ -106,14 +113,26 @@ async function audit(tab,page,settings){
   await settings({extensionEnabled:false});await ev('scrollTo(0,0)');await wait(1500);
   const off=await pass(false);
   page.screens=on.shots.length;
+  page.textAudit={compared:0,covered:0,unmatched:0,moving:0,coveredOnlyOn:[]};
   for(const [key,item] of on.items){
     const native=off.items.get(key);
-    if(!native||item.covered||native.covered||item.moving||native.moving||Math.abs(native.rect.width-item.rect.width)>2||Math.abs(native.rect.height-item.rect.height)>2)continue;
+    const text=item.kind==='text';
+    if(!native||Math.abs(native.rect.width-item.rect.width)>2||Math.abs(native.rect.height-item.rect.height)>2){if(text)page.textAudit.unmatched++;continue}
+    if(item.moving||native.moving){if(text)page.textAudit.moving++;continue}
+    if(item.covered||native.covered){
+      if(text){
+        page.textAudit.covered++;
+        if(item.covered&&!native.covered)page.textAudit.coveredOnlyOn.push({what:item.what,text:item.text,rect:item.rect,screen:item.screen,nativeRect:native.rect,nativeScreen:native.screen});
+      }
+      continue;
+    }
     // The scroll bar differs between the two, and a late picture has no pair.
-    if(item.rect.x+item.rect.width>width-15)continue;
+    if(!text&&item.rect.x+item.rect.width>width-15)continue;
+    if(text)page.textAudit.compared++;
     const view=[on.shots[item.screen],item.rect,off.shots[native.screen],native.rect];
     const found=item.kind==='text'?surfaceTextFindings('text',...view):item.kind==='svgtext'?paintedTextFindings('text',...view):item.kind==='control'?[...lostShapeFindings(...view),...tintedButtonFindings(...view)]:
       item.kind==='icon'?iconFindings(...view):item.kind==='picture'?pictureFindings(...view,item.turn).map(f=>({...f,flips:item.flips})):[];
-    for(const f of found)page.findings.push({...f,what:item.what,text:item.text,screen:item.screen,rect:Object.fromEntries(Object.entries(item.rect).map(([k,v])=>[k,Math.round(v)])),turn:item.turn});
+    for(const f of found)page.findings.push({...f,what:item.what,text:item.text,screen:item.screen,rect:Object.fromEntries(Object.entries(item.rect).map(([k,v])=>[k,Math.round(v)])),nativeScreen:native.screen,nativeRect:native.rect,turn:item.turn});
   }
+  if(args.includes('--text-details'))page.textLines=[...on.items].filter(([,item])=>item.kind==='text').map(([key,item])=>({item,native:off.items.get(key)}));
 }
