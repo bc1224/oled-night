@@ -1,4 +1,4 @@
-import { contrast, mode, pixels, readPng, ringBackdrop, strongestInk } from "../audit/checks.mjs";
+import { contrast, mode, pixels, readPng, ringBackdrop, strongestInk, topInk } from "../audit/checks.mjs";
 
 const black = { r: 0, g: 0, b: 0 }, show = c => c ? `rgb(${c.r} ${c.g} ${c.b})` : "none";
 const sleep = ms => new Promise(done => setTimeout(done, ms));
@@ -15,10 +15,20 @@ export async function readablePatternsScenario({ send, page, site, check }) {
   };
 
   await page.go(site("127.0.0.1", "pattern-photo-panels.html"));
-  await page.eval("document.getElementById('underlined').scrollIntoView({block:'center'})");
+  await page.eval("document.getElementById('underlined').scrollIntoView({block:'center', behavior:'instant'})");
   await sleep(250);
-  await readable("a background image that paints only the underline", "underlined", 4);
-  await readable("a background image that fills the label", "chip", 4);
+  const labels = await page.eval(`document.fonts.ready.then(() => ["underlined", "chip"].map(id => {
+    const range = document.createRange(), node = document.getElementById(id), d = devicePixelRatio;
+    range.selectNodeContents(node);
+    const r = range.getBoundingClientRect(), label = node.getBoundingClientRect();
+    const top = Math.max(r.top, label.top + 4), bottom = Math.min(r.bottom, label.bottom - 4);
+    return { id, x: r.left * d, y: top * d, width: r.width * d, height: (bottom - top) * d };
+  }))`);
+  const panels = await shot();
+  for (const box of labels) {
+    const ink = topInk(panels, box);
+    check(`background images: ${box.id} is readable`, ink?.ratio >= 4.5, ink ? `${ink.ratio.toFixed(2)}:1 on ${show(ink.face)}` : "no text pixels");
+  }
   await page.go(site("127.0.0.1", "pattern-photo-backdrops.html"));
   for (const id of ["empty", "missing", "cover", "repeatCover", "tile", "strip"]) await readable("background images", id);
   await page.eval("Object.assign(document.getElementById('lateBox').style, { backgroundImage: 'url(photo-light.png?late)', backgroundSize: 'cover' })");

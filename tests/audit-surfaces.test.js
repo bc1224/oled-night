@@ -40,6 +40,18 @@ test("text on an image is judged by its painted letters", async () => {
   assert.deepEqual(surfaceTextFindings("image-text", faint, box, faint, box), []);
 });
 
+test("painted labels need enough contrasting strokes even when the pixels vary in shade", async () => {
+  const { topInk } = await import("./audit/checks.mjs");
+  const label = start => frame((x, y) => {
+    const tone = letters(x, y) ? start + (x + 3 * y) % 100 : 0;
+    return [tone, tone, tone];
+  });
+  assert.ok(topInk(label(135), box).ratio >= 4.5);
+  assert.ok(topInk(label(0), box).ratio < 4.5);
+  assert.equal(topInk(frame(() => [255, 210, 31]), box).ratio, 1);
+  assert.equal(topInk(frame((x, y) => x === 55 ? [255, 255, 255] : [0, 0, 0]), box).ratio, 1);
+});
+
 test("a button that melts into its surroundings is reported", async () => {
   const { lostShapeFindings } = await import("./audit/checks.mjs");
   const face = (fill, around) => frame((x, y) => inside(x, y) ? fill : around);

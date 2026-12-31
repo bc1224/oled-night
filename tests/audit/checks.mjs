@@ -90,7 +90,7 @@ const paintedLetters=(png,rect,face)=>{
   for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){const i=(y*png.width+x)*4;if(contrast({r:png.data[i],g:png.data[i+1],b:png.data[i+2]},face)<4.5)continue;count++;left=Math.min(left,x);top=Math.min(top,y);right=Math.max(right,x);bottom=Math.max(bottom,y)}
   return count<12?null:{x:left-rect.x,y:top-rect.y,width:right-left+1,height:bottom-top+1};
 };
-const topInk=(png,rect)=>{const list=pixels(png,rect),face=mode(list)?.c;if(!face)return null;const ratios=list.map(c=>contrast(c,face)).sort((x,y)=>y-x);return{face,ratio:ratios[Math.floor(ratios.length*.04)]||1}};
+export const topInk=(png,rect)=>{const list=pixels(png,rect),face=mode(list)?.c;if(!face)return null;const ratios=list.map(c=>contrast(c,face)).sort((x,y)=>y-x);return{face,ratio:ratios[Math.floor(ratios.length*.04)]||1}};
 export function surfaceTextFindings(check,onPng,onRect,offPng,offRect){
   const face=mode(pixels(offPng,offRect))?.c,letters=face&&paintedLetters(offPng,offRect,face);if(!letters)return[];
   const at=r=>({x:r.x+letters.x,y:r.y+letters.y,width:letters.width,height:letters.height}),on=topInk(onPng,at(onRect)),off=topInk(offPng,at(offRect));
