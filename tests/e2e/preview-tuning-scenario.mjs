@@ -6,12 +6,17 @@ export async function previewTuningScenario({page, ext, url, check, sleep}) {
     await sleep(32);
     return page.eval(`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
       try{
-        const root=document.documentElement, cells=[...document.querySelectorAll('.c')], cell=cells.find(node=>{const rect=node.getBoundingClientRect();return rect.bottom>0&&rect.top<innerHeight;})||cells[0], style=getComputedStyle(cell);
+        const root=document.documentElement, cell=[...document.querySelectorAll('.c')].find(node=>{const rect=node.getBoundingClientRect();return rect.bottom>0&&rect.top<innerHeight;});
+        if(!cell){resolve({error:'no row on screen'});return;}
+        const style=getComputedStyle(cell);
         resolve({active:root.hasAttribute('data-oled-night-root'),brightness:root.style.getPropertyValue('--oln-light'),strength:root.style.getPropertyValue('--oln-strength'),dim:root.hasAttribute('data-oled-night-dim'),color:style.color});
       }catch(error){resolve({error:String(error)})}
     })))`);
   };
-  await page.eval('scrollTo(0,0)'); await preview({brightness:50}); await painted();
+  const starveIdle = ms => page.eval(`(()=>{const channel=new MessageChannel(),end=performance.now()+${ms};channel.port1.onmessage=()=>{const busy=performance.now()+6;while(performance.now()<busy);if(performance.now()<end)channel.port2.postMessage(0);else channel.port1.close()};channel.port2.postMessage(0);return true})()`);
+  await page.eval("document.querySelector('.row').scrollIntoView({block:'start'})"); await preview({brightness:50});
+  const onScreen=await painted();
+  check('preview probe reads a row on screen', !onScreen.error, JSON.stringify(onScreen));
   await page.eval(`window.previewValues=[];window.previewWatch=new MutationObserver(()=>{
     const value=document.documentElement.style.getPropertyValue('--oln-light');
     if(window.previewValues.at(-1)!==value)window.previewValues.push(value);
@@ -40,9 +45,10 @@ export async function previewTuningScenario({page, ext, url, check, sleep}) {
   await preview({brightness:99}); await preview({globalEnabled:false});
   const disabled=await painted();
   check('disable cancels pending preview paint and restores native text', !disabled.active && disabled.brightness==='' && disabled.color==='rgb(95, 99, 104)', JSON.stringify(disabled));
+  await starveIdle(400);
   await preview({globalEnabled:true,brightness:70,contrast:72,dimImages:false});
   const restored=await painted();
-  check('reenabling after a pending preview paints current settings', restored.active && restored.brightness==='70%' && restored.color==='rgb(146, 146, 146)' && !restored.dim, JSON.stringify(restored));
+  check('reenabling after a pending preview paints the visible rows without waiting for idle time', restored.active && restored.brightness==='70%' && restored.color==='rgb(146, 146, 146)' && !restored.dim, JSON.stringify(restored));
 
   await preview({brightness:99});
   await ext.eval('chrome.storage.sync.set({brightness:55,contrast:72,dimImages:false})');
