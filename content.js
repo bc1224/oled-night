@@ -2,7 +2,7 @@
   "use strict";
   const chrome = globalThis.browser || globalThis.chrome;
 
-  const VERSION = "0.6.123";
+  const VERSION = "0.6.124";
   const Settings = globalThis.OledNightSettings;
   const { childrenOf, childCountOf, childNodesOf, classOf, firstChildOf, idOf, parentOf, styleOf, textOf } = globalThis.OledNightRead;
   const DEFAULTS = Settings.DEFAULTS;

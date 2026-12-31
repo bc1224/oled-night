@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.124
+
+- Fixed a Chrome issue where banners and photos could cover overlapping panels, captions and links. Shadows around floating notices stay transparent.
+- Fixed a bright flash while Chrome loads pages with large background photos.
+- Improved contrast for text on gradients, icons and sign-in codes. Fixed an error when sizing some SVG images.
+- Reduced the work needed when you first move the pointer over a page with a large stylesheet.
+- No new permissions. The separate Chrome theme stays at 1.0.5.
+
 ## 0.6.123
 
 - Light sites in Chrome now go dark by inverting the page, and this is on by default. Photos, video, dark sections, logos and bright brand buttons keep their own colors. To go back, turn off **Invert light pages** in settings. Firefox, Soft Dark and sites that are already dark work as before.
